@@ -21,7 +21,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { openSettings } from './nav'
 import { apiGet } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -39,21 +39,20 @@ interface TaskItem {
   status: string
 }
 
-/** 进虚拟员工模块, 等左栏的工位组渲染出来。 */
+/** 打开设置页 (虚拟员工入口收在设置页的「虚拟员工」组里)。 */
 async function openWorkforce(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await gotoModule(page, 'workforce')
-  await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 10_000 })
+  await openSettings(page)
 }
 
-/** 点左栏里的某个员工 → 进他的工作台。 */
+/** 点设置页工位组里的某个员工 → 进他的工作台。 */
 async function openEmployeeWorkspace(page: Page, employeeId: string): Promise<void> {
   // ⚠️⚠️ 必须**先落到应用里**:
   //   默认 page fixture 的起点是 `about:blank` —— 左栏根本不存在,
-  //   于是 gotoModule 里的 click 一路等到**整条用例**超时(实测 2 分钟),
+  //   于是 click 一路等到**整条用例**超时(实测 2 分钟),
   //   症状是"这条用例很慢", 真因却是"我在一个还没打开的页面上找入口"。
-  //   ⇒ 复用 openWorkforce(它负责 goto + 等左栏), 别自己重写导航。
+  //   ⇒ 复用 openWorkforce(它负责 goto + 进设置页), 别自己重写导航。
   await openWorkforce(page)
 
   // ⚠️⚠️ 必须**先等元素出现**再点:
@@ -61,7 +60,7 @@ async function openEmployeeWorkspace(page: Page, employeeId: string): Promise<vo
   //   "名册还没渲染出这个员工"会让 click 一直等到整条用例超时(实测 2 分钟),
   //   症状是"这条用例很慢", 真因却是"我没等它出现"。
   const railItem = page.getByTestId(`rail-employee-${employeeId}`)
-  await expect(railItem, `左栏没出现员工 ${employeeId} —— 名册可能还没加载`).toBeVisible({
+  await expect(railItem, `设置页没出现员工 ${employeeId} —— 名册可能还没加载`).toBeVisible({
     timeout: 30_000,
   })
   await railItem.click()
@@ -82,7 +81,7 @@ test.describe('员工工作台 · 三页签（浏览器级）', () => {
     await openWorkforce(page)
     const item = page.getByTestId(`rail-employee-${employees[0].employee_id}`)
     // ⚠️ 先等它出现再点(action 默认无超时 ⇒ 直接点会一路等到用例超时)
-    await expect(item, '左栏没出现名册里的员工').toBeVisible({ timeout: 30_000 })
+    await expect(item, '设置页没出现名册里的员工').toBeVisible({ timeout: 30_000 })
     await item.click()
 
     // 页签用 role=tab 定位(antd Tabs)。任务页签的标签带计数, 所以用前缀正则。
@@ -158,8 +157,10 @@ test.describe('员工工作台 · 三页签（浏览器级）', () => {
     await openEmployeeWorkspace(page, first.employee_id)
     await expect(page.locator('h1')).toContainText(first.display_name, { timeout: 15_000 })
 
+    // ⭐ 2026-12-15: 员工入口搬进设置页 ⇒ 换人要先回设置页再点第二位员工
+    await openSettings(page)
     const secondItem = page.getByTestId(`rail-employee-${second.employee_id}`)
-    await expect(secondItem, '左栏没出现第二个员工').toBeVisible({ timeout: 30_000 })
+    await expect(secondItem, '设置页没出现第二个员工').toBeVisible({ timeout: 30_000 })
     await secondItem.click()
     // ⭐ 断言落在**后端给的**展示名上 —— 不是写死某句文案
     await expect(page.locator('h1')).toContainText(second.display_name, { timeout: 15_000 })

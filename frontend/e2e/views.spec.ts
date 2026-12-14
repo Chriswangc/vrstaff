@@ -24,7 +24,7 @@
 
 import { test, expect, type Page, type ConsoleMessage } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoView, gotoModule } from './nav'
+import { gotoView, openSettings } from './nav'
 
 /** 已登录上下文 (globalSetup 已备好 storageState)。 */
 test.use({ storageState: AUTH_STATE_PATH })
@@ -141,28 +141,37 @@ test.describe('跨视图烟测', () => {
     }
   })
 
-  test('⭐ 双模块导航面齐全: 左栏两个模块入口 + 各自分组 + 底部设置区', async ({ page }) => {
+  test('⭐ 知识库模式导航面: 左栏只有标准 RAG 知识库 + 设置; 其余入口都在设置页', async ({ page }) => {
     await page.goto('/')
-    // 知识库模块
-    await expect(page.getByTestId('module-switch-knowledge')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId('module-switch-workforce')).toBeVisible()
-    await expect(page.getByTestId('rail-group-会话')).toBeVisible()
-    await expect(page.getByTestId('rail-group-文档')).toBeVisible()
+    // 左栏只有两个一级入口
+    await expect(page.getByTestId('rail-view-chat')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('rail-settings')).toBeVisible()
+    await expect(page.getByTestId('module-switch-knowledge')).toHaveCount(0)
+    await expect(page.getByTestId('rail-group-会话')).toHaveCount(0)
+    await expect(page.getByTestId('rail-group-文档')).toHaveCount(0)
 
-    // 虚拟员工模块
-    await gotoModule(page, 'workforce')
-    await expect(page.getByTestId('rail-group-工位')).toBeVisible()
-    await expect(page.getByTestId('rail-group-编排')).toBeVisible()
-    await expect(page.getByTestId('rail-group-审批')).toBeVisible()
-    await expect(page.getByTestId('rail-group-观测')).toBeVisible()
-
-    // 工位组内: 主管位 + 名册员工位(数据驱动, 不在注册表)
+    // 进入设置页: 五个分组 + 原各入口都在
+    await openSettings(page)
+    for (const id of ['conversations', 'documents', 'knowledge', 'workforce', 'system']) {
+      await expect(page.getByTestId(`settings-group-${id}`)).toBeVisible()
+    }
+    // 会话列表 / 文档与图谱
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
+    await expect(page.getByTestId('rail-document-manager')).toBeVisible()
+    await expect(page.getByTestId('rail-graph')).toBeVisible()
+    // 知识与检索
+    await expect(page.getByTestId('settings-entry-ontology')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-drawer-retrieval-config')).toBeVisible()
+    // 虚拟员工: 工位组内 主管位 + 名册员工位(数据驱动, 不在注册表) + 各页
+    await expect(page.getByTestId('rail-office')).toBeVisible()
     await expect(page.getByTestId('rail-chief')).toBeVisible()
     await expect(page.getByTestId('rail-employee-it_support')).toBeVisible()
-
-    // 底部设置区 (两模块共享)
-    await expect(page.getByTestId('rail-settings-config')).toBeVisible()
-    await expect(page.getByTestId('rail-settings-extensions')).toBeVisible()
-    await expect(page.getByTestId('rail-settings-admin')).toBeVisible()
+    await expect(page.getByTestId('rail-employees')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-orchestration')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-approvals')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-observability')).toBeVisible()
+    // 系统
+    await expect(page.getByTestId('settings-entry-extensions')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-admin')).toBeVisible()
   })
 })

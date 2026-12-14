@@ -169,34 +169,36 @@ test.describe('2026-11-19 UX-v4 · 布局断言', () => {
     expect(gap, `末行右缘离容器右缘 ${gap}px ⇒ 末行留了半行空缺`).toBeLessThanOrEqual(16)
   })
 
-  test('⭐⭐ P1-13: 1280×800 下「会话」「文档」两个组标题同屏', async ({ page }) => {
+  test('⭐⭐ P1-13: 1280×800 下左栏两个一级入口都在视口内（标准 RAG + 设置）', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
 
-    const convTitle = page.getByTestId('rail-group-title-会话')
-    const docTitle = page.getByTestId('rail-group-title-文档')
-    await expect(convTitle).toBeVisible({ timeout: 30_000 })
+    const chat = page.getByTestId('rail-view-chat')
+    const settings = page.getByTestId('rail-settings')
+    await expect(chat).toBeVisible({ timeout: 30_000 })
+    await expect(settings).toBeVisible()
 
-    let boxes: { conv: { y: number }; doc: { y: number } } | null = null
+    let boxes: { chat: { y: number; bottom: number }; settings: { y: number; bottom: number } } | null = null
     await expect
       .poll(
         async () => {
-          const a = await convTitle.boundingBox()
-          const b = await docTitle.boundingBox()
+          const a = await chat.boundingBox()
+          const b = await settings.boundingBox()
           if (!a || !b) return false
-          boxes = { conv: a, doc: b }
+          boxes = {
+            chat: { y: a.y, bottom: a.y + a.height },
+            settings: { y: b.y, bottom: b.y + b.height },
+          }
           return true
         },
-        { timeout: 20_000, message: '取不到「会话」「文档」两个组标题的位置' },
+        { timeout: 20_000, message: '取不到左栏两个入口的位置' },
       )
       .toBe(true)
 
-    const { conv, doc } = boxes!
-    expect(
-      doc.y,
-      `「文档」组标题在 y=${doc.y}, 视口高 800 ⇒ 被会话列表顶出屏了`,
-    ).toBeLessThan(800)
-    expect(doc.y, '「文档」组标题应当在「会话」组标题下方').toBeGreaterThan(conv.y)
+    const { chat: a, settings: b } = boxes!
+    expect(a.bottom, `标准 RAG 入口底边 ${a.bottom}px 超出视口高 800px`).toBeLessThanOrEqual(800)
+    expect(b.bottom, `设置入口底边 ${b.bottom}px 超出视口高 800px`).toBeLessThanOrEqual(800)
+    expect(b.y, '设置入口应当在标准 RAG 入口下方').toBeGreaterThan(a.y)
   })
 })

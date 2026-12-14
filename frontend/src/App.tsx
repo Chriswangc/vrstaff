@@ -4,11 +4,13 @@
  * ============================================================
  *
  * ┌ TopNav 品牌条 (品牌位 + 用户菜单, **无页面导航**) ──────────────────┐
- * ├ ModuleRail (260px: 模块切换 + 分组 + 底部设置区) ┬ Content 主画布 ┐
- * │   知识库: 会话 / 文档                              │  (无页头)     │
- * │   虚拟员工: 工位 / 编排 / 审批 / 观测               │  [MessageDock] │
- * │                                                   │  [AppDrawer]  │
- * └───────────────────────────────────────────────────┴───────────────┘
+ * ├ ModuleRail (260px: 标准 RAG 知识库 + 设置) ┬ Content 主画布 ────────┐
+ * │   ● 标准 RAG 知识库                         │  (无页头; 设置页承载其余入口) │
+ * │   ── 底部 ── 设置                           │  [MessageDock]      │
+ * │                                             │  [AppDrawer]        │
+ * └─────────────────────────────────────────────┴─────────────────────┘
+ * ⭐ 2026-12-15: 知识库模式左栏只留「标准 RAG 知识库」一个一级页面；
+ *   其余功能入口全部由 SettingsPage 分组折叠承载（功能实现不变）。
  *
  * ⭐⭐ 与上一轮的三栏架构相比, 结构性变化:
  *   1. **模块是一等公民**: `module` 是 state, 两个模块各记各的最后画布,
@@ -40,6 +42,7 @@ import EmployeeWorkspace from './components/EmployeeWorkspace'
 import WorkforceView from './components/WorkforceView'
 import EmployeesPage from './components/pages/EmployeesPage'
 import ChatRetrievalPage from './components/pages/ChatRetrievalPage'
+import SettingsPage from './components/SettingsPage'
 import OntologyView from './components/OntologyView'
 import OrchestrationPage from './components/pages/OrchestrationPage'
 import ObservabilityPage from './components/pages/ObservabilityPage'
@@ -198,13 +201,6 @@ export default function App() {
     [openDrawer, closeDrawer],
   )
 
-  const switchModule = useCallback((m: Module) => {
-    moduleRef.current = m
-    setModule(m)
-    // 窄屏覆盖层: 切模块后左栏收起 (否则左栏盖住新模块的画布)
-    setRailOpen(false)
-  }, [])
-
   const openEmployee = useCallback(
     (employeeId: string) => {
       setActiveEmployeeId(employeeId)
@@ -277,14 +273,10 @@ export default function App() {
         {/* 左栏自带 Sider (width/collapsedWidth 是 props, 读不到 CSS var,
             宽度真相源 = views.ts 的 SIDER_WIDTH / SIDER_COLLAPSED) */}
         <ModuleRail
-          module={module}
           view={view}
-          activeEmployeeId={activeEmployeeId}
           collapsed={navCollapsed}
           onCollapsedChange={setNavCollapsed}
-          onModuleChange={switchModule}
           onNavigate={(v) => navigate(v)}
-          onOpenEmployee={openEmployee}
           /* ⭐ 窄屏: 左栏变覆盖层 (fixed ⇒ 画布占满 100vw) */
           overlay={narrow}
           overlayOpen={narrow && railOpen}
@@ -303,6 +295,15 @@ export default function App() {
             {/* ---------- 知识库模块 ---------- */}
             {view === 'chat' && <ChatRetrievalPage />}
 
+            {/* ⭐ 2026-12-15: 设置页 —— 知识库模式下的其余功能入口 */}
+            {view === 'settings' && (
+              <SettingsPage
+                activeEmployeeId={activeEmployeeId}
+                onNavigate={(v) => navigate(v)}
+                onOpenEmployee={openEmployee}
+              />
+            )}
+
             {view === 'ontology' && <OntologyView />}
 
             {/* ---------- 虚拟员工模块 ---------- */}
@@ -318,7 +319,7 @@ export default function App() {
                   <Empty
                     description={
                       <span className="app-empty-hint">
-                        先从左侧「工位」组选一个员工，或回
+                        先从「设置 → 虚拟员工」的工位里选一个员工，或回
                         <a
                           onClick={() => navigate('employees')}
                           className="app-empty-link"

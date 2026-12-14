@@ -1,0 +1,192 @@
+/* ============================================================
+ * styles/views/settings.css —— 设置页（知识库模式的其余功能入口）
+ *
+ * 纪律：只放类与结构，色值/间距一律 var(--token)；
+ *       无渐变、无胶囊、无辉光；圆角走 var(--radius-*)。
+ * ============================================================ */
+
+.settings-page
+{
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--page-padding);
+  background: var(--bg-app);
+}
+
+.settings-page-inner
+{
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.settings-page-head
+{
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--space-2);
+}
+
+.settings-page-title
+{
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-display);
+  color: var(--text-primary);
+}
+
+.settings-page-subtitle
+{
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+  line-height: var(--leading-body);
+}
+
+.settings-group
+{
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.settings-group-toggle
+{
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--motion-base) var(--vibrancy-ease);
+}
+
+.settings-group-toggle:hover
+{
+  color: var(--text-primary);
+}
+
+.settings-group-title
+{
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-display);
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.settings-group-desc
+{
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  line-height: var(--leading-body);
+}
+
+.settings-group-body
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 0 var(--space-5);
+}
+
+.settings-embed
+{
+  padding: var(--space-2);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.settings-group-list
+{
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.settings-entry
+{
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--motion-base) var(--vibrancy-ease),
+              border-color var(--motion-base) var(--vibrancy-ease),
+              color var(--motion-base) var(--vibrancy-ease);
+}
+
+.settings-entry:hover
+{
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.settings-entry-icon
+{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: var(--text-md);
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.settings-entry-label
+{
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============================================================
+   窄屏档 (PRD F-13-e) —— 断点刻度全站统一: 1200 / 768 / 480
+   ============================================================ */
+@media (max-width: 768px)
+{
+  .settings-page
+  {
+    padding: var(--space-4);
+  }
+
+  .settings-group-toggle
+  {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px)
+{
+  .settings-page
+  {
+    padding: var(--space-3);
+  }
+
+  .settings-group-desc
+  {
+    display: none;
+  }
+
+  .settings-entry
+  {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+}

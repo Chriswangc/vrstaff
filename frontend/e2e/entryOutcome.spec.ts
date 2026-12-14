@@ -31,7 +31,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { gotoView, openSettings } from './nav'
 import { apiGet, apiDocuments, uploadProbeDocument, deleteProbeDocument, type ProbeDocument } from './api'
 import { createRole, createUser, freshContext, loginAs } from './roles'
 
@@ -47,19 +47,18 @@ interface EmployeeItem {
   title: string
 }
 
-/** 进虚拟员工模块, 等左栏渲染出来。 */
+/** 打开设置页 (虚拟员工入口收在设置页的「虚拟员工」组里)。 */
 async function openWorkforce(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await gotoModule(page, 'workforce')
-  await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 10_000 })
+  await openSettings(page)
 }
 
-/** 点左栏里的某个员工 → 进他的工作台。 */
+/** 点设置页工位组里的某个员工 → 进他的工作台。 */
 async function openEmployeeWorkspace(page: Page, employeeId: string): Promise<void> {
   await openWorkforce(page)
   const railItem = page.getByTestId(`rail-employee-${employeeId}`)
-  await expect(railItem, `左栏没出现员工 ${employeeId}`).toBeVisible({ timeout: 30_000 })
+  await expect(railItem, `设置页没出现员工 ${employeeId}`).toBeVisible({ timeout: 30_000 })
   await railItem.click()
   await expect(page.getByRole('tab', { name: '对话' })).toBeVisible({ timeout: 30_000 })
 }
@@ -280,7 +279,7 @@ test.describe('引用来源 · 点下去必须到得了那份文档（浏览器�
       ])
 
       await page.goto('/')
-      await gotoModule(page, 'knowledge')
+      await gotoView(page, 'chat')
       const input = page.getByPlaceholder('输入您的问题...')
       await expect(input).toBeVisible({ timeout: 20_000 })
       await input.fill(`${PREFIX}引用探针问题`)
@@ -352,8 +351,7 @@ test.describe('文档原文件预览（浏览器级）', () => {
       expect(docs.length, '文档列表是空的 —— 没有可交叉核对的行').toBeGreaterThan(0)
 
       await page.goto('/')
-      await gotoModule(page, 'knowledge')
-      await page.getByTestId('rail-document-manager').click()
+      await gotoView(page, 'docs')
       const table = page.getByTestId('app-drawer-document')
       await expect(table, '文档总表抽屉没打开').toBeVisible({ timeout: 30_000 })
 
@@ -400,8 +398,7 @@ test.describe('文档原文件预览（浏览器级）', () => {
 
     try {
       await page.goto('/')
-      await gotoModule(page, 'knowledge')
-      await page.getByTestId('rail-document-manager').click()
+      await gotoView(page, 'docs')
       const table = page.getByTestId('app-drawer-document')
       await expect(table).toBeVisible({ timeout: 30_000 })
 
@@ -422,37 +419,22 @@ test.describe('文档原文件预览（浏览器级）', () => {
 })
 
 // ============================================================
-// 四、设置区不切模块
+// 四、设置页承载的系统入口
 // ============================================================
 
-test.describe('设置区 · 不换模块（浏览器级）', () => {
-  test('⭐⭐ 在虚拟员工模块点「拓展」: 模块不许被换掉', async ({ page }) => {
-    await openWorkforce(page)
-    await expect(page.getByTestId('module-switch-workforce')).toHaveAttribute(
-      'aria-selected',
-      'true',
-      { timeout: 10_000 },
-    )
+test.describe('设置页 · 系统入口（浏览器级）', () => {
+  test('⭐⭐ 从设置页点「拓展」: 拓展页渲染出来, 左栏「设置」保持选中', async ({ page }) => {
+    await page.goto('/')
+    await openSettings(page)
+    await expect(page.getByTestId('rail-settings')).toHaveAttribute('aria-current', 'page')
 
-    await page.getByTestId('rail-settings-extensions').click()
+    await page.getByTestId('settings-entry-extensions').click()
 
-    // ⭐ 画布换成了拓展页, 但**模块不许换** ——
-    //   设置区视图的 module 是 null (views.ts), 归属当前模块。
-    await expect(
-      page.getByTestId('module-switch-workforce'),
-      '点「拓展」把用户换到了另一个模块 ⇒ 画布被悄悄换掉了',
-    ).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 })
-    await expect(page.getByTestId('module-switch-knowledge')).toHaveAttribute(
-      'aria-selected',
-      'false',
-      { timeout: 10_000 },
-    )
-
-    // 左栏仍属于虚拟员工模块 (工位/编排/审批/观测那几组)
-    await expect(
-      page.getByTestId('rail-view-orchestration'),
-      '点「拓展」后左栏换成了别的模块的分组',
-    ).toBeVisible({ timeout: 15_000 })
+    // ⭐ 画布换成了拓展页, 左栏的「设置」入口保持选中
+    //   (设置页承载的所有页面都归设置区域)
+    await expect(page.getByTestId('rail-settings')).toHaveAttribute('aria-current', 'page', {
+      timeout: 15_000,
+    })
 
     // 拓展页本身确实渲染出来了 (不是点了个寂寞)
     await expect(

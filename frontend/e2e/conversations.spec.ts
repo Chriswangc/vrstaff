@@ -22,7 +22,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { openSettings } from './nav'
 import { apiGet } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -35,11 +35,11 @@ interface ConversationItem {
   owner_id?: string
 }
 
-/** 进知识库模块, 等左栏渲染出「会话」组。 */
+/** 打开设置页 (会话列表在设置页的「会话」组里)。 */
 async function openKnowledge(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await gotoModule(page, 'knowledge')
+  await openSettings(page)
   await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
 }
 
@@ -93,6 +93,9 @@ async function countMineAcrossPages(
 async function createConversation(page: Page, title: string): Promise<void> {
   const before = await convItems(page).count()
   await page.getByRole('button', { name: /新建会话/ }).click()
+  // ⭐ 2026-12-15: 新建后 onOpened 切回标准 RAG 知识库画布 ⇒ 回设置页看列表
+  await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+  await openSettings(page)
   await expect(convItems(page)).toHaveCount(before + 1, { timeout: 20_000 })
   // 新会话默认标题是占位名; 重命名到目标标题
   await renameFirst(page, title)
@@ -114,14 +117,16 @@ async function renameFirst(page: Page, title: string): Promise<void> {
 }
 
 test.describe('会话组 · 生命周期（浏览器级）', () => {
-  test('⭐ 新建会话 → 出现在列表里, 并且是当前活跃会话', async ({ page }) => {
+  test('⭐ 新建会话 → 回到对话画布, 设置页列表里也多了这一条且活跃', async ({ page }) => {
     await openKnowledge(page)
     const before = await convItems(page).count()
 
     await page.getByRole('button', { name: /新建会话/ }).click()
-
+    // ⭐ 新建后自动切回标准 RAG 知识库画布 (会话本体在对话页)
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+    // ⭐ 回设置页看列表: 多了一条, 且新建的是当前活跃会话
+    await openSettings(page)
     await expect(convItems(page)).toHaveCount(before + 1, { timeout: 20_000 })
-    // 新建的那条必须是**活跃**的(否则"新建"只是往列表里塞了一条, 当前对话没切过去)
     await expect(convItems(page).first()).toHaveClass(/ant-conversations-item-active/, {
       timeout: 10_000,
     })
@@ -147,7 +152,7 @@ test.describe('会话组 · 生命周期（浏览器级）', () => {
     // 刷新后还在(且名字没丢) —— 只改界面不改后端的话, 刷新就会打回原形
     await page.reload()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
     await expect(convItems(page).filter({ hasText: title }).first()).toBeVisible({
       timeout: 20_000,
     })
@@ -206,7 +211,7 @@ test.describe('会话组 · 生命周期（浏览器级）', () => {
     //     而**不是**产品把计数算错了(实测 4 种组合下都能复现为绿)。
     await page.reload()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
     // 等**自己那条**出现 ⇒ 既证明列表加载完了, 也证明这条会话真的落库了
     await expect(convItems(page).filter({ hasText: title }).first()).toBeVisible({ timeout: 20_000 })
 
@@ -256,16 +261,16 @@ test.describe('会话组 · 生命周期（浏览器级）', () => {
     }
   })
 
-  test('⭐ 切到别的模块再切回来 → 会话列表还在(不丢不重)', async ({ page, request }) => {
+  test('⭐ 切到标准 RAG 知识库再回设置 → 会话列表还在(不丢不重)', async ({ page, request }) => {
     await openKnowledge(page)
     const title = `E2E 跨模块 ${Date.now()}`
     await createConversation(page, title)
     const before = await convItems(page).count()
 
-    await gotoModule(page, 'workforce')
-    await expect(page.getByTestId('rail-office')).toBeVisible({ timeout: 15_000 })
+    await page.getByTestId('rail-view-chat').click()
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 15_000 })
 
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
     await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
     await expect(convItems(page)).toHaveCount(before, { timeout: 20_000 })
     await expect(convItems(page).filter({ hasText: title }).first()).toBeVisible({ timeout: 15_000 })

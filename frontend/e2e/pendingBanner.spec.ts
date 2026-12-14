@@ -29,7 +29,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { openSettings } from './nav'
 import { apiGet, apiPost, apiDelete } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -50,18 +50,18 @@ interface ConversationRow {
   pending_interrupt?: boolean
 }
 
-/** 进知识库模块, 等左栏渲染出来。 */
+/** 打开设置页 (会话列表在设置页的「会话」组里)。 */
 async function openKnowledge(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await gotoModule(page, 'knowledge')
+  await openSettings(page)
   await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
 }
 
-/** 新建一个会话并等它出现在列表里。 */
+/** 新建一个会话 (新建后自动切回标准 RAG 知识库画布) 并等对话输入框就绪。 */
 async function newConversation(page: Page): Promise<void> {
   await page.getByRole('button', { name: /新建会话/ }).click()
-  await expect(page.locator('.ant-conversations-item').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
 }
 
 /** 发一条消息。 */

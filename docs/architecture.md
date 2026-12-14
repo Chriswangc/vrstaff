@@ -278,9 +278,10 @@ AO 的 `/ingest` · `/ingest/delete` · `/semantic/reset` 全部非阻塞 ⇒ VR
 - 新表（内联 `CREATE TABLE IF NOT EXISTS`，无迁移框架）：`tasks` / `task_events`（append-only 审计）/ `task_actions`（幂等+审计）/ `task_approvals` / `org_facts` / `task_queue`
 - RBAC 新权限位（`app/rbac.py`——注意在 app 根不在 auth/ 下）：`task:read` / `task:create` / `action:approve`（仅 admin）/ `action:execute`（admin+editor，驱动运行器与巡检）。**审批权与执行权分离**：editor 能发起能执行，不能批
 - 前端员工体系（员工是一等对象）：
-  `components/pages/`（`ChatRetrievalPage`（知识库画布）/ `EmployeesPage`（名册卡阵画布）/
+  `components/pages/`（`ChatRetrievalPage`（标准 RAG 知识库画布）/ `EmployeesPage`（名册卡阵画布）/
   `OrchestrationPage`（ActionBus 审计流水 + 任务台；DAG 画布已删）/ `ObservabilityPage`）、
-  `shell/`（`ModuleRail.tsx`（左栏 + 模块切换 + 唯一名册轮询挂载点）/ `ModuleSwitch.tsx` /
+  `components/SettingsPage.tsx`（设置页：会话 / 文档与知识图谱 / 知识与检索 / 虚拟员工 / 系统分组折叠承载）/
+  `shell/`（`ModuleRail.tsx`（左栏：标准 RAG 知识库 + 设置入口 + 唯一名册轮询挂载点；旧 `ModuleSwitch.tsx` 已删）/
   `RailGroup.tsx` / `ConversationRailGroup.tsx` / `DocumentRailGroup.tsx` /
   `StationRailGroup.tsx` / `navigation.ts`（导航规则全局单主））、
   `TopNav.tsx`（细品牌条：品牌位 + 用户菜单）/ `MessageDock.tsx`（纯通知 FAB）/
@@ -296,7 +297,7 @@ AO 的 `/ingest` · `/ingest/delete` · `/semantic/reset` 全部非阻塞 ⇒ VR
   `views.ts`（视图注册表·`Module` + 四槽位 `NavSlot` + `CANVAS_TAB_VIEWS` 深链表 + 侧栏宽度真相源）、
   `theme/antdTheme.ts`（`buildThemeConfig()` 常量工厂）+ `theme/tokens.gen.ts`（单表）、
   `styles/tokens.css`（中性灰单主题设计系统，唯一真相源）+ `styles/shell.css`（全局外壳样式层）+
-  `styles/office.css`（虚拟办公室样式层）+ **`styles/views/*.css`（视图样式层·六份）**、
+  `styles/office.css`（虚拟办公室样式层）+ **`styles/views/*.css`（视图样式层·七份，含 `settings.css`）**、
   API 封装 `frontend/src/api/tasks.ts` + `frontend/src/api/office.ts`
 
 ### C2. 管理页（RBAC 操作面）的字段语义（2026-10-20 修复，**先读这一节再改 `app/api/admin.py`**）

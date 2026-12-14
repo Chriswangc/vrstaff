@@ -27,10 +27,10 @@
  *   <outDir>/light-<view>.png / dark-<view>.png   每视图 × 两主题
  *   控制台输出每个视图新增的 console error 数(应为 0)
  *
- * ⚠️ 2026-10-29 双模块 IA 后的导航钩子:
- *   导航面只剩左栏一条 —— 顶部两个模块入口 (module-switch-*) + 模块内分组
- *   (rail-*) + 底部设置区 (rail-settings-*)。深链视图 (tasks/dashboard) 由
- *   编排页/观测页的页签承载。
+ * ⚠️ 2026-12-15 知识库模式布局收敛:
+ *   左栏只剩两个入口 —— 「标准 RAG 知识库」(rail-view-chat) 与「设置」(rail-settings)。
+ *   会话 / 文档与图谱 / 本体 / 检索配置 / 虚拟员工全部 / 拓展 / 管理
+ *   都从设置页 (settings-entry-* / rail-*) 进入。
  */
 
 import { chromium } from '@playwright/test'
@@ -103,18 +103,18 @@ const empId = await page.evaluate(async () => {
 console.log('EMPLOYEE:', empId)
 
 /**
- * ⭐ 2026-10-29 双模块 IA 后的导航钩子:
- *   导航面只剩**左栏一条** —— 顶部两个模块入口 + 模块内分组 + 底部设置区。
- *   知识库: 会话(对话) / 文档; 虚拟员工: 工位(办公室/主管/员工位/全部员工)
- *   / 编排 / 审批 / 观测; 设置区(拓展/管理)在左栏底部。
+ * ⭐ 2026-12-15 知识库模式布局收敛后的导航钩子:
+ *   左栏只有「标准 RAG 知识库」(rail-view-chat) 与「设置」(rail-settings)。
+ *   其余入口全部在设置页里 —— 先点 rail-settings 打开设置页再点对应入口。
  */
-const MODULE_SWITCH = {
-  knowledge: 'module-switch-knowledge',
-  workforce: 'module-switch-workforce',
+async function openSettings() {
+  await page.getByTestId('rail-settings').click({ timeout: 8000 })
+  await page.getByTestId('settings-page').waitFor({ state: 'visible', timeout: 8000 })
+  await page.waitForTimeout(400)
 }
 
-async function gotoModule(m) {
-  await page.getByTestId(MODULE_SWITCH[m]).click({ timeout: 8000 })
+async function gotoChat() {
+  await page.getByTestId('rail-view-chat').click({ timeout: 8000 })
   await page.waitForTimeout(400)
 }
 
@@ -123,60 +123,62 @@ async function gotoModule(m) {
  * key = 截图名, value = 进入函数。
  */
 const SHOTS = {
-  // ---------- 知识库 ----------
+  // ---------- 标准 RAG 知识库 ----------
   chat: async () => {
-    await gotoModule('knowledge')
+    await gotoChat()
   },
+  // ---------- 设置页加载的原有页面 ----------
   docs: async () => {
-    await gotoModule('knowledge')
+    await openSettings()
     await page.getByTestId('rail-document-manager').click({ timeout: 8000 })
   },
   graph: async () => {
-    await gotoModule('knowledge')
+    await openSettings()
     await page.getByTestId('rail-graph').click({ timeout: 8000 })
   },
   // ---------- 虚拟员工 ----------
   office: async () => {
-    await gotoModule('workforce')
+    await openSettings()
     await page.getByTestId('rail-office').click({ timeout: 8000 })
   },
   chief: async () => {
-    await gotoModule('workforce')
+    await openSettings()
     await page.getByTestId('rail-chief').click({ timeout: 8000 })
   },
   employees: async () => {
-    await gotoModule('workforce')
+    await openSettings()
     await page.getByTestId('rail-employees').click({ timeout: 8000 })
   },
   orchestration: async () => {
-    await gotoModule('workforce')
-    await page.getByTestId('rail-view-orchestration').click({ timeout: 8000 })
+    await openSettings()
+    await page.getByTestId('settings-entry-orchestration').click({ timeout: 8000 })
   },
   approvals: async () => {
-    await gotoModule('workforce')
-    await page.getByTestId('rail-view-approvals').click({ timeout: 8000 })
+    await openSettings()
+    await page.getByTestId('settings-entry-approvals').click({ timeout: 8000 })
   },
   observability: async () => {
-    await gotoModule('workforce')
-    await page.getByTestId('rail-view-observability').click({ timeout: 8000 })
+    await openSettings()
+    await page.getByTestId('settings-entry-observability').click({ timeout: 8000 })
   },
   // ---------- 深链 (画布不变, 只切页签) ----------
   tasks: async () => {
-    await gotoModule('workforce')
-    await page.getByTestId('rail-view-orchestration').click({ timeout: 8000 })
+    await openSettings()
+    await page.getByTestId('settings-entry-orchestration').click({ timeout: 8000 })
     await page.getByText('任务台', { exact: true }).click({ timeout: 8000 })
   },
   dashboard: async () => {
-    await gotoModule('workforce')
-    await page.getByTestId('rail-view-observability').click({ timeout: 8000 })
+    await openSettings()
+    await page.getByTestId('settings-entry-observability').click({ timeout: 8000 })
     await page.getByText('运行大盘', { exact: true }).click({ timeout: 8000 })
   },
-  // ---------- 设置区 ----------
+  // ---------- 系统 ----------
   extensions: async () => {
-    await page.getByTestId('rail-settings-extensions').click({ timeout: 8000 })
+    await openSettings()
+    await page.getByTestId('settings-entry-extensions').click({ timeout: 8000 })
   },
   workspace: async () => {
-    await gotoModule('workforce')
+    await openSettings()
     await page.getByTestId(`rail-employee-${empId}`).click({ timeout: 8000 })
   },
 }
@@ -236,7 +238,7 @@ const ALL_SHOTS = [
 try {
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForTimeout(1200)
-  await gotoModule('workforce')
+  await openSettings()
   await page.getByTestId('rail-office').click({ timeout: 8000 })
   await page.waitForTimeout(2200)
   const running = await page

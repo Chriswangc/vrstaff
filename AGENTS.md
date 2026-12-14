@@ -166,7 +166,7 @@ cd backend && python scripts/download_models.py
 - **⭐ 评估集随包走**: 答案文本套件输入源 = **包**声明的 `packs/<id>/eval/golden.yaml`；检查层在 `app/evaluation/pack_golden.py`，三条判据全是**确定性**的 ⇒ 不需要真模型就能证明"接线通"。
   ⚠️ **两个入口两个常量**：答案文本套件读**包**；动作守门套件读**仓库级** `specs/task-action-golden-set.json`。⚠️ **判据的性质决定能不能否决**：脱敏率（确定性）一票否决；条款覆盖率 / 转人工落点（模型相关）只报不否决；分母为 0 的指标返回 `None`（不是 0/100）。
 - **无路由多视图前端**，`frontend/src/views.ts` 是唯一真相源（加视图只改这一个文件）：
-  - ⭐ **双模块 IA**（SPEC `specs/ia-restyle-spec.md`）：左栏顶部两个模块入口（知识库 / 虚拟员工，水平分段）+ **单左栏**（按模块渲染分组，底部设置区）+ 主画布（**无页头标题条**）+ **右抽屉**（详情走抽屉）+ MessageDock 降级为纯通知 FAB（**不跳页**）。
+  - ⭐ **知识库模式布局收敛**（2026-12-15）：左栏只保留「标准 RAG 知识库」(`chat`) + 底部「设置」(`settings`) 两个入口；会话 / 文档管理 / 知识图谱 / 本体 / 检索配置 / 虚拟员工全部页面 / 拓展 / 管理全部收进设置页（`components/SettingsPage.tsx`，按 `views.ts::SETTINGS_GROUPS` 分组、可折叠）+ 主画布（**无页头标题条**）+ **右抽屉**（详情走抽屉）+ MessageDock 降级为纯通知 FAB（**不跳页**）。旧模块切换器 `ModuleSwitch.tsx` 已退场。
   - ⭐ `CANVAS_TAB_VIEWS = { orchestration:'tasks', observability:'dashboard' }` 是深链的**单一真相源**；⭐ 导航规则全局单主：`shell/navigation.ts::resolveNavigation()`，`App.tsx` 的 `navigate()` **只调它**。
   - ⭐ **抽屉外壳归 `AppDrawer.tsx`、内容归各组件**；抽屉**非模态**（`mask={false}`）。
   - ⭐ **演示档纪律**: 演示数据必须带 `DemoBadge` 角标（守卫 `tests/demoBadgeGuard.test.tsx`）。

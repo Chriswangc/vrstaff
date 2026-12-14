@@ -53,8 +53,11 @@ export default function TopNav({ narrow = false, railOpen = false, onToggleRail 
    * ⚠️ 为什么不抽成组件内常量再引用: 那只是把字面量换了个地方存,
    *   守卫判"落点 == MODULES[].defaultView"时会失去意义。守卫要判的是
    *   **同一个函数**算出来的结果 (见 tests/brandLanding.test.tsx)。
+   *
+   * ⭐ 2026-12-15: 知识库模式只保留「标准 RAG 知识库」一个一级页面，
+   *   品牌位回到知识库模块默认画布 (chat)。
    */
-  const brandLanding = defaultViewOf('workforce')
+  const brandLanding = defaultViewOf('knowledge')
 
   return (
     <header className="topnav" data-testid="topnav">

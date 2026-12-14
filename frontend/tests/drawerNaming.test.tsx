@@ -4,25 +4,23 @@
  * ============================================================
  *
  * ⭐⭐ 守的是 PRD F-11-a: 「检索配置」这一目的地, 界面上**全局同名**
- *   (左栏 / 对话工具条 / 抽屉标题三处一致), 名字取自注册表**单一出处**。
+ *   (设置页入口 / 抽屉标题两处一致), 名字取自注册表**单一出处**。
  *
- * 缺陷 (PRD F-11 证据): 同一个抽屉有三个名字 ——
- *   左栏底部「全局配置」/ 对话工具条「检索配置」/ 抽屉标题「全局配置」
- *   ⇒ 用户以为是三样东西。
+ * ⭐ 2026-12-15: 检索配置入口从对话工具条 + 左栏底部移进设置页
+ *   (设置 → 知识与检索 → 检索配置)，名字仍只从 DRAWER_LABELS 读。
  *
  * ⭐⭐ 纪律: **文案只写一份** (views.ts::DRAWER_LABELS), 别的文件**只读不存**。
  *   ⇒ 本守卫同时守两件事:
- *     ① 三个界面上的名字**逐字相同**;
- *     ② 三个界面**都不许自己抄一份**字面量 (抄了就会漂)。
- *
- * ⭐⭐ 本守卫必须能**自己红**: 它断言的是"名字只有一处出处"。
+ *     ① 两个界面上的名字**逐字相同**;
+ *     ② 两个界面**都不许自己抄一份**字面量 (抄了就会漂)。
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
-import ModuleRail from '../src/shell/ModuleRail'
+import { App as AntApp } from 'antd'
+import SettingsPage from '../src/components/SettingsPage'
 import AppDrawer from '../src/components/AppDrawer'
 import { useDrawerStore } from '../src/stores/drawer'
 import { useAuthStore } from '../src/stores/auth'
@@ -31,18 +29,26 @@ import { useOfficeStore } from '../src/stores/office'
 import { useNavigationStore } from '../src/stores/navigation'
 import { DRAWER_LABELS } from '../src/views'
 
+vi.mock('../src/api/documents', () => ({
+  getDocuments: vi.fn(async () => ({ documents: [] })),
+  uploadDocument: vi.fn(),
+  deleteDocument: vi.fn(),
+  updateDocumentPermissions: vi.fn(),
+  fetchDocumentFile: vi.fn(),
+  fetchDocumentPreview: vi.fn(),
+}))
+
 const SRC = join(__dirname, '..', 'src')
 
-/** 三个界面各自的文件 —— 任何一个自己抄了字面量, 这里就会红。 */
+/** 界面各自的文件 —— 任何一个自己抄了字面量, 这里就会红。 */
 const CONSUMERS: { file: string; label: string }[] = [
-  { file: join(SRC, 'shell', 'ModuleRail.tsx'), label: '左栏底部设置区' },
-  { file: join(SRC, 'components', 'pages', 'ChatRetrievalPage.tsx'), label: '对话画布工具条' },
+  { file: join(SRC, 'components', 'SettingsPage.tsx'), label: '设置页入口' },
   { file: join(SRC, 'components', 'AppDrawer.tsx'), label: '抽屉标题' },
 ]
 
 beforeEach(() => {
   useDrawerStore.setState({ kind: null, payload: {} })
-  useAuthStore.setState({ user: { id: 'u1', username: 'u1', roles: ['viewer'] } as any })
+  useAuthStore.setState({ user: { id: 'u1', username: 'u1', roles: ['viewer'], permissions: [] } as any })
   useWorkforceStore.setState({ employees: [] })
   useOfficeStore.setState({
     employees: [],
@@ -58,20 +64,20 @@ describe('抽屉目的地的名字只有一个出处 (PRD F-11)', () => {
   it('⭐⭐⭐ 注册表里有这个目的地的名字', () => {
     expect(DRAWER_LABELS['retrieval-config']).toBeTruthy()
     // 6 种抽屉 kind 都有名字 (抽屉家族不允许有"没名字"的那一种)
-    // ⭐⭐ 2026-12-10 本体模块: 新增第 6 种 `ontology-detail` ⇒ 同步登记。
-    for (const kind of [
+    const kinds: (keyof typeof DRAWER_LABELS)[] = [
       'document',
       'graph',
       'retrieval-config',
       'notification',
       'employee',
       'ontology-detail',
-    ]) {
+    ]
+    for (const kind of kinds) {
       expect(DRAWER_LABELS[kind], `${kind} 没有名字`).toBeTruthy()
     }
   })
 
-  it('⭐⭐⭐ 三个界面**都不许自己抄一份**字面量 (抄了就会漂)', () => {
+  it('⭐⭐⭐ 两个界面**都不许自己抄一份**字面量 (抄了就会漂)', () => {
     for (const c of CONSUMERS) {
       const src = readFileSync(c.file, 'utf-8')
       expect(
@@ -86,20 +92,13 @@ describe('抽屉目的地的名字只有一个出处 (PRD F-11)', () => {
     }
   })
 
-  it('⭐⭐⭐ 左栏底部设置区的名字 = 注册表里的名字', () => {
+  it('⭐⭐⭐ 设置页入口的名字 = 注册表里的名字', () => {
     render(
-      <ModuleRail
-        module="knowledge"
-        view="chat"
-        activeEmployeeId={null}
-        collapsed={false}
-        onCollapsedChange={() => {}}
-        onModuleChange={() => {}}
-        onNavigate={() => {}}
-        onOpenEmployee={() => {}}
-      />,
+      <AntApp>
+        <SettingsPage activeEmployeeId={null} onNavigate={() => {}} onOpenEmployee={() => {}} />
+      </AntApp>,
     )
-    const item = screen.getByTestId('rail-settings-config')
+    const item = screen.getByTestId('settings-entry-drawer-retrieval-config')
     expect(item.textContent?.trim()).toBe(DRAWER_LABELS['retrieval-config'])
   })
 
@@ -113,20 +112,13 @@ describe('抽屉目的地的名字只有一个出处 (PRD F-11)', () => {
     })
   })
 
-  it('⭐⭐ 点左栏入口 ⇒ 开的正是这个目的地', () => {
+  it('⭐⭐ 点设置页入口 ⇒ 开的正是这个目的地', () => {
     render(
-      <ModuleRail
-        module="knowledge"
-        view="chat"
-        activeEmployeeId={null}
-        collapsed={false}
-        onCollapsedChange={() => {}}
-        onModuleChange={() => {}}
-        onNavigate={() => {}}
-        onOpenEmployee={() => {}}
-      />,
+      <AntApp>
+        <SettingsPage activeEmployeeId={null} onNavigate={() => {}} onOpenEmployee={() => {}} />
+      </AntApp>,
     )
-    screen.getByTestId('rail-settings-config').click()
+    screen.getByTestId('settings-entry-drawer-retrieval-config').click()
     expect(useDrawerStore.getState().kind).toBe('retrieval-config')
   })
 })

@@ -22,7 +22,8 @@ import { useWorkflowsStore } from '../src/stores/workflows'
 import { useWorkforceStore } from '../src/stores/workforce'
 import * as workflowsApi from '../src/api/workflows'
 import * as tasksApi from '../src/api/tasks'
-import type { TaskItem, WorkflowItem } from '../src/api/tasks'
+import type { TaskItem } from '../src/api/tasks'
+import type { WorkflowItem } from '../src/api/workflows'
 
 const WORKFLOW: WorkflowItem = {
   workflow_id: 'wf_test',

@@ -24,7 +24,7 @@
 
 import { test, expect, type Page, type Browser } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule, gotoView } from './nav'
+import { gotoView, openSettings } from './nav'
 import { adminToken, apiGetStatus } from './api'
 
 test.describe.configure({ timeout: 120_000 })
@@ -80,15 +80,18 @@ test.describe('权限门 · 非 admin 账号（浏览器级）', () => {
     try {
       await loginAs(viewerPage, username, password)
 
+      // ⭐ 2026-12-15: 管理/拓展入口收在设置页里 ⇒ 先进设置页再核对
+      await openSettings(viewerPage)
+
       // ⭐ 判据: **看不见**, 不是"不存在"(display:none 的元素仍在 DOM 里)
       await expect(
-        viewerPage.getByTestId('rail-settings-admin'),
+        viewerPage.getByTestId('settings-entry-admin'),
         'viewer 也能看到「管理」入口 —— 权限门没生效',
       ).toHaveCount(0, { timeout: 10_000 })
 
       // ⭐ 反向: 其它入口必须还在 —— 否则就成了"viewer 什么都看不见"
-      await expect(viewerPage.getByTestId('rail-settings-extensions')).toBeVisible({ timeout: 10_000 })
-      await expect(viewerPage.getByTestId('module-switch-knowledge')).toBeVisible({ timeout: 10_000 })
+      await expect(viewerPage.getByTestId('settings-entry-extensions')).toBeVisible({ timeout: 10_000 })
+      await expect(viewerPage.getByTestId('rail-view-chat')).toBeVisible({ timeout: 10_000 })
     } finally {
       await viewerCtx.close()
     }
@@ -176,7 +179,7 @@ test.describe('权限门 · admin 侧（浏览器级）', () => {
   test('⭐ admin 仍然看得到「管理」入口(门不能把 admin 也关在外面)', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-    await gotoModule(page, 'workforce')
-    await expect(page.getByTestId('rail-settings-admin')).toBeVisible({ timeout: 15_000 })
+    await openSettings(page)
+    await expect(page.getByTestId('settings-entry-admin')).toBeVisible({ timeout: 15_000 })
   })
 })

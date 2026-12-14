@@ -38,9 +38,19 @@ interface Props {
   groupTitle: string
   /** 点图标按钮 ⇒ 展开左栏 (折叠态装不下列表, 只能把人带回展开态) */
   onExpand?: () => void
+  /**
+   * ⭐ 2026-12-15: 会话列表现在住在设置页里 —— 选中或新建会话后
+   *   需要切回「标准 RAG 知识库」画布，否则用户看不到对话本体。
+   */
+  onOpened?: () => void
 }
 
-export default function ConversationRailGroup({ collapsed, groupTitle, onExpand }: Props) {
+export default function ConversationRailGroup({
+  collapsed,
+  groupTitle,
+  onExpand,
+  onOpened,
+}: Props) {
   const conversations = useConversationStore((s) => s.conversations)
   const activeId = useConversationStore((s) => s.activeConversationId)
   const convActions = useConversationStore.getState()
@@ -74,12 +84,14 @@ export default function ConversationRailGroup({ collapsed, groupTitle, onExpand 
         convActions.setActive(id)
         convActions.fetchMessages(id)
         useChatStore.getState().resetTransient()
+        onOpened?.()
       }}
       onCreate={() => {
         // ⭐ 8-V: 新建同理 —— 上一轮还在跑的话, 新会话会顶着"正在生成"。
         useChatStore.getState().abortOnSwitch()
         convActions.create()
         useChatStore.getState().resetTransient()
+        onOpened?.()
       }}
       onDelete={(id) => {
         // ⭐⭐⭐ 8-V: 删掉**正在生成**的那条会话 ⇒ 必须先中止它的流。

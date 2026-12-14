@@ -31,8 +31,10 @@ import { useNavigationStore } from '../src/stores/navigation'
 
 const SRC = join(__dirname, '..', 'src')
 
-/** 品牌位的默认落点 —— 取自注册表, 不是测试里另写一份。 */
-const WORKFORCE_DEFAULT = MODULES.find((m) => m.id === 'workforce')?.defaultView
+/** 品牌位的默认落点 —— 取自注册表, 不是测试里另写一份。
+ *  ⭐ 2026-12-15: 知识库模式只保留「标准 RAG 知识库」一个一级页面，
+ *     品牌位落到知识库模块的默认画布 (chat)。 */
+const KNOWLEDGE_DEFAULT = MODULES.find((m) => m.id === 'knowledge')?.defaultView
 
 describe('TopNav 品牌位落点 (PRD F-04-c)', () => {
   beforeEach(() => {
@@ -43,18 +45,18 @@ describe('TopNav 品牌位落点 (PRD F-04-c)', () => {
     cleanup()
   })
 
-  it('注册表里必须有 workforce 模块的默认画布 (前置条件)', () => {
-    expect(WORKFORCE_DEFAULT, 'views.ts 里没有 workforce 模块 ⇒ 判据无法成立').toBeTruthy()
+  it('注册表里必须有 knowledge 模块的默认画布 (前置条件)', () => {
+    expect(KNOWLEDGE_DEFAULT, 'views.ts 里没有 knowledge 模块 ⇒ 判据无法成立').toBeTruthy()
   })
 
-  it('⭐⭐ 点击品牌位 ⇒ 落到 MODULES 的 workforce 默认画布', () => {
+  it('⭐⭐ 点击品牌位 ⇒ 落到 MODULES 的 knowledge 默认画布', () => {
     const { container } = render(<TopNav />)
     const brand = container.querySelector('.topnav-brand')
     expect(brand, '顶栏没有品牌位 ⇒ 判据无法成立').toBeTruthy()
 
     fireEvent.click(brand as HTMLElement)
 
-    expect(useNavigationStore.getState().pendingView).toBe(WORKFORCE_DEFAULT)
+    expect(useNavigationStore.getState().pendingView).toBe(KNOWLEDGE_DEFAULT)
   })
 
   it('⭐⭐ 键盘 Enter 落到**同一个**落点 (不能只有鼠标能到)', () => {
@@ -64,7 +66,7 @@ describe('TopNav 品牌位落点 (PRD F-04-c)', () => {
 
     fireEvent.keyDown(brand as HTMLElement, { key: 'Enter' })
 
-    expect(useNavigationStore.getState().pendingView).toBe(WORKFORCE_DEFAULT)
+    expect(useNavigationStore.getState().pendingView).toBe(KNOWLEDGE_DEFAULT)
   })
 
   it('⭐⭐⭐ 源码层: TopNav 不再硬编码品牌位落点', () => {

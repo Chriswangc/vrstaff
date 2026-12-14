@@ -32,7 +32,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoView, gotoModule } from './nav'
+import { gotoView, openSettings } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -44,36 +44,39 @@ const CHIEF_HOME = 'chief-home'
 // ============================================================
 
 test.describe('应用左栏（浏览器级）', () => {
-  test('⭐ 模块切换是**水平**排布（竖排 → 横排, 2026-10-29 用户要求）', async ({ page }) => {
+  test('⭐ 知识库模式左栏只剩两个入口: 标准 RAG 知识库 + 底部设置', async ({ page }) => {
     await page.goto('/')
-    const knowledge = page.getByTestId('module-switch-knowledge')
-    const workforce = page.getByTestId('module-switch-workforce')
-    await expect(knowledge).toBeVisible({ timeout: 20_000 })
-    await expect(workforce).toBeVisible()
+    const chat = page.getByTestId('rail-view-chat')
+    const settings = page.getByTestId('rail-settings')
+    await expect(chat).toBeVisible({ timeout: 20_000 })
+    await expect(settings).toBeVisible()
 
-    const [kb, wf] = await Promise.all([knowledge.boundingBox(), workforce.boundingBox()])
-    expect(kb, '模块入口应有布局盒').not.toBeNull()
-    expect(wf, '模块入口应有布局盒').not.toBeNull()
+    // 旧 IA 的模块切换器 / 分组 / 底部多设置项都已退场
+    await expect(page.getByTestId('module-switch-knowledge')).toHaveCount(0)
+    await expect(page.getByTestId('module-switch-workforce')).toHaveCount(0)
+    await expect(page.getByTestId('rail-group-会话')).toHaveCount(0)
+    await expect(page.getByTestId('rail-group-文档')).toHaveCount(0)
+    await expect(page.getByTestId('rail-group-工位')).toHaveCount(0)
 
-    // ⭐ 断言的是**几何关系**而不是 class 名:
-    //   水平排布 ⇒ 两者垂直中心几乎相同、水平方向分开;
-    //   竖排 ⇒ 垂直中心相差一整行高度, 水平方向重合。
-    // ⇒ 有人改回竖排, 这条会红。
-    const verticalDelta = Math.abs((kb!.y + kb!.height / 2) - (wf!.y + wf!.height / 2))
-    expect(verticalDelta, '两个模块入口应在同一行（垂直中心重合）').toBeLessThan(4)
-    expect(Math.abs(kb!.x - wf!.x), '两个模块入口应在水平方向分开').toBeGreaterThan(10)
+    // 左栏里只有这两枚条目
+    await expect(page.locator('.rail-item')).toHaveCount(2)
+
+    // ⭐ 几何关系: 设置固定在左栏底部 (在标准 RAG 知识库下方)
+    const [a, b] = await Promise.all([chat.boundingBox(), settings.boundingBox()])
+    expect(a, '标准 RAG 知识库入口应有布局盒').not.toBeNull()
+    expect(b, '设置入口应有布局盒').not.toBeNull()
+    expect(b!.y, '设置入口应在标准 RAG 知识库下方').toBeGreaterThan(a!.y)
   })
 
-  test('⭐ 折叠态: 头部不溢出（切换器 + 折叠钮都得在左栏内可点）', async ({ page }) => {
+  test('⭐ 折叠态: 头部与两枚入口不溢出（都在左栏内可点）', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: '折叠侧栏' }).click()
 
-    // 折叠后左栏只剩 64px ⇒ 头部三个元素挤一行必然被裁掉
-    //   （旧的竖排实现就已经在溢出边缘, 横排后更明显）⇒ 这里钉住"都在框内"。
+    // 折叠后左栏只剩 64px ⇒ 元素挤一行必然被裁掉 ⇒ 这里钉住"都在框内"。
     const rail = await page.getByTestId('module-rail').boundingBox()
     expect(rail).not.toBeNull()
-    for (const id of ['module-switch-knowledge', 'module-switch-workforce']) {
+    for (const id of ['rail-view-chat', 'rail-settings']) {
       const box = await page.getByTestId(id).boundingBox()
       expect(box, `${id} 应有布局盒`).not.toBeNull()
       expect(box!.x, `${id} 不应溢出左栏左边界`).toBeGreaterThanOrEqual(rail!.x - 1)
@@ -87,30 +90,35 @@ test.describe('应用左栏（浏览器级）', () => {
     )
   })
 
-  test('折叠后仍能点得到主管与员工, 展开后名字回来', async ({ page }) => {
+  test('折叠态只剩图标(有可访问名) —— 展开后文字回来', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
-    await expect(page.getByTestId('rail-chief')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('rail-employee-hr_assistant')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('rail-view-chat')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('rail-settings')).toBeVisible()
 
-    // 展开态: 员工名字是可见文字(工位是固定座位, 名字是主要识别方式)
-    await expect(page.getByTestId('rail-employee-hr_assistant')).toContainText('HR 助理')
+    // 展开态: 文字标签可见
+    await expect(page.getByTestId('rail-view-chat')).toContainText('标准 RAG 知识库')
+    await expect(page.getByTestId('rail-settings')).toContainText('设置')
 
     // 折叠 —— 走真实按钮, 不是改 store
     await page.getByRole('button', { name: '折叠侧栏' }).click()
 
-    // ⭐ 折叠后**工位还在**(只是名字藏起来了): 折叠是省空间, 不是赶人走
-    await expect(page.getByTestId('rail-employee-hr_assistant')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByTestId('rail-employee-hr_assistant')).not.toContainText('HR 助理')
+    // ⭐ 折叠后两枚入口**还在**(只是文字藏起来了): 折叠是省空间, 不是赶人走
+    await expect(page.getByTestId('rail-view-chat')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('rail-view-chat')).not.toContainText('标准 RAG 知识库')
+    await expect(page.getByTestId('rail-settings')).not.toContainText('设置')
+    // 可访问名不能丢
+    await expect(page.getByTestId('rail-view-chat')).toHaveAttribute('aria-label', '标准 RAG 知识库')
+    await expect(page.getByTestId('rail-settings')).toHaveAttribute('aria-label', '设置')
 
     // 展开回来
     await page.getByRole('button', { name: '展开侧栏' }).click()
-    await expect(page.getByTestId('rail-employee-hr_assistant')).toContainText('HR 助理')
+    await expect(page.getByTestId('rail-view-chat')).toContainText('标准 RAG 知识库')
+    await expect(page.getByTestId('rail-settings')).toContainText('设置')
   })
 
-  test('左栏点员工 → 进的是**那个员工**的工作台', async ({ page }) => {
+  test('设置页工位组点员工 → 进的是**那个员工**的工作台', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     await page.getByTestId('rail-employee-hr_assistant').click()
 
     // 落地标志 = 该员工工作台的头像/名字, 而不是"某个工作台"
@@ -148,49 +156,68 @@ test.describe('应用左栏（浏览器级）', () => {
     }
   })
 
-  test('左栏点主管 → 进主管首页(不是某个员工的工作台)', async ({ page }) => {
+  test('设置页工位组点主管 → 进主管首页(不是某个员工的工作台)', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     await page.getByTestId('rail-chief').click()
     await expect(page.getByTestId(CHIEF_HOME)).toBeVisible({ timeout: 20_000 })
   })
 
-  test('⭐⭐ 模块切换: 左栏分组**整体替换**(不是两套入口并排)', async ({ page }) => {
+  test('⭐⭐ 设置页承载其余全部入口: 五个分组 + 可折叠展开', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
 
-    // 知识库 = 会话 + 文档
-    await expect(page.getByTestId('rail-group-会话')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('rail-group-文档')).toBeVisible()
-    // 虚拟员工的分组**不在**知识库里
-    await expect(page.getByTestId('rail-group-工位')).toHaveCount(0)
+    for (const id of ['conversations', 'documents', 'knowledge', 'workforce', 'system']) {
+      await expect(page.getByTestId(`settings-group-${id}`)).toBeVisible({ timeout: 20_000 })
+    }
+    // 组内的动态列表 / 静态入口 / 抽屉入口都在设置页里
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
+    await expect(page.getByTestId('rail-document-manager')).toBeVisible()
+    await expect(page.getByTestId('rail-graph')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-ontology')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-drawer-retrieval-config')).toBeVisible()
+    await expect(page.getByTestId('rail-office')).toBeVisible()
+    await expect(page.getByTestId('rail-chief')).toBeVisible()
+    await expect(page.getByTestId('rail-employees')).toBeVisible()
+    await expect(page.getByTestId('rail-employee-it_support')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-orchestration')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-approvals')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-observability')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-extensions')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-admin')).toBeVisible()
 
-    // 切到虚拟员工 → 分组整体换掉
-    await gotoModule(page, 'workforce')
-    await expect(page.getByTestId('rail-group-工位')).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('rail-group-编排')).toBeVisible()
-    await expect(page.getByTestId('rail-group-审批')).toBeVisible()
-    await expect(page.getByTestId('rail-group-观测')).toBeVisible()
-    await expect(page.getByTestId('rail-group-会话')).toHaveCount(0)
+    // 折叠 / 展开走真实按钮 (aria-expanded 同步)
+    const toggle = page.getByTestId('settings-group-toggle-conversations')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByTestId('sidebar-embedded')).toHaveCount(0)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
   })
 
-  test('⭐⭐ 两个模块**各记各的画布** —— 来回切不丢位置', async ({ page }) => {
+  test('⭐⭐ 从设置页进虚拟员工页面后, 左栏「设置」仍保持选中; 回标准 RAG 后选中切换', async ({ page }) => {
     await page.goto('/')
 
-    // 虚拟员工 → 编排
+    // 设置页 → 编排
     // ⭐ 2026-12-05 切片 1 (SPEC 决策 60): DAG 画布已删除 ⇒ 编排页的标志性
     //   元素改成审计流水的说明文案 (orch-description)。
-    await gotoModule(page, 'workforce')
-    await page.getByTestId('rail-view-orchestration').click()
+    await openSettings(page)
+    await page.getByTestId('settings-entry-orchestration').click()
     await expect(page.getByTestId('orch-description')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('rail-settings')).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByTestId('rail-view-chat')).not.toHaveAttribute('aria-current', 'page')
 
-    // 切到知识库 → 对话
-    await gotoModule(page, 'knowledge')
+    // 回标准 RAG 知识库 → 选中切回标准 RAG 入口
+    await page.getByTestId('rail-view-chat').click()
     await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('rail-view-chat')).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByTestId('rail-settings')).not.toHaveAttribute('aria-current', 'page')
 
-    // ⭐ 切回虚拟员工 → **还在编排**(位置没丢)
-    await gotoModule(page, 'workforce')
-    await expect(page.getByTestId('orch-description')).toBeVisible({ timeout: 20_000 })
+    // 再回设置 → 仍是设置页 (入口从设置页进, 不被重置成别的画布)
+    await page.getByTestId('rail-settings').click()
+    await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 20_000 })
   })
 })
 
@@ -233,7 +260,7 @@ test.describe('顶栏瘦身（浏览器级）', () => {
 test.describe('主管首页（浏览器级）', () => {
   test('渲染出身份卡 / 能力条 / 团队速览三个区块', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     await page.getByTestId('rail-chief').click()
 
     await expect(page.getByTestId('chief-hero')).toBeVisible({ timeout: 20_000 })
@@ -252,7 +279,7 @@ test.describe('主管首页（浏览器级）', () => {
 
   test('⭐ 团队卡片点击 → 落到**该员工**的工作台', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     await page.getByTestId('rail-chief').click()
     await expect(page.getByTestId('chief-team-section')).toBeVisible({ timeout: 20_000 })
 
@@ -265,7 +292,7 @@ test.describe('主管首页（浏览器级）', () => {
 
   test('快捷入口「任务台」→ 真的落到任务台', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     await page.getByTestId('rail-chief').click()
     await expect(page.getByTestId('chief-quicklink-tasks')).toBeVisible({ timeout: 20_000 })
 
@@ -275,7 +302,7 @@ test.describe('主管首页（浏览器级）', () => {
 
   test('⭐ 常见问题点击 → 落到对话视图, 且问题**真的被带过去并发出去了**', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     await page.getByTestId('rail-chief').click()
 
     // 常见问题区是数据驱动(profile 的建议词): 没有就不渲染, 有了就必须能点
@@ -322,7 +349,7 @@ test.describe('主管首页（浏览器级）', () => {
 
   test('「开始对话」→ 进主管对话, 输入框是空的(没被别的问题污染)', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     await page.getByTestId('rail-chief').click()
     await page.getByTestId('chief-start-chat').click()
 
@@ -359,8 +386,7 @@ test.describe('通知入口（浏览器级）', () => {
 
   test('⭐⭐ 通知**不发生任何画布跳转**(本轮的核心语义)', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'workforce')
-    await page.getByTestId('rail-view-orchestration').click()
+    await gotoView(page, 'orchestration')
     await expect(page.getByTestId('orch-description')).toBeVisible({ timeout: 20_000 })
 
     await page.getByTestId('message-dock-fab').click()
@@ -407,8 +433,8 @@ test.describe('通知入口（浏览器级）', () => {
     // ⭐ antd Drawer 默认带全屏遮罩, 它会拦掉左栏点击 ⇒
     //   "打开抽屉 → 想切模块"这条路被堵死。本轮 IA 的意义就是让切换变便宜,
     //   一个遮罩就能把它堵回去 ⇒ mask={false}。
-    await page.getByTestId('module-switch-workforce').click({ timeout: 10_000 })
-    await expect(page.getByTestId('rail-group-工位')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('rail-settings').click({ timeout: 10_000 })
+    await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 10_000 })
   })
 })
 
@@ -417,19 +443,19 @@ test.describe('通知入口（浏览器级）', () => {
 // ============================================================
 
 test.describe('全局抽屉（浏览器级）', () => {
-  test('⭐ 文档组 → 文档管理 → 右抽屉(不是换画布)', async ({ page }) => {
+  test('⭐ 设置页 → 文档管理 → 右抽屉(不是换画布)', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
     await page.getByTestId('rail-document-manager').click()
 
     await expect(page.getByTestId('app-drawer-document')).toBeVisible({ timeout: 15_000 })
-    // 画布**没换** —— 知识库模块的主表面仍然是对话
-    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible()
+    // 画布**没换** —— 仍然是设置页
+    await expect(page.getByTestId('settings-page')).toBeVisible()
   })
 
-  test('⭐ 文档组 → 知识图谱 → 70vw 宽抽屉', async ({ page }) => {
+  test('⭐ 设置页 → 知识图谱 → 70vw 宽抽屉', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
     await page.getByTestId('rail-graph').click()
 
     const drawer = page.getByTestId('app-drawer-graph')
@@ -445,9 +471,10 @@ test.describe('全局抽屉（浏览器级）', () => {
     ).toBeGreaterThan(0.6)
   })
 
-  test('⭐ 底部设置区 → 全局配置 → 检索配置抽屉', async ({ page }) => {
+  test('⭐ 设置页 → 检索配置 → 检索配置抽屉', async ({ page }) => {
     await page.goto('/')
-    await page.getByTestId('rail-settings-config').click()
+    await openSettings(page)
+    await page.getByTestId('settings-entry-drawer-retrieval-config').click()
 
     await expect(page.getByTestId('app-drawer-retrieval-config')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('retrieval-config')).toBeVisible()
@@ -455,7 +482,8 @@ test.describe('全局抽屉（浏览器级）', () => {
 
   test('⭐ 演示档控件必须挂 DemoBadge —— 把演示数据当真实数据展示比不展示更糟', async ({ page }) => {
     await page.goto('/')
-    await page.getByTestId('rail-settings-config').click()
+    await openSettings(page)
+    await page.getByTestId('settings-entry-drawer-retrieval-config').click()
 
     const panel = page.getByTestId('retrieval-config')
     await expect(panel).toBeVisible({ timeout: 15_000 })
@@ -469,7 +497,8 @@ test.describe('全局抽屉（浏览器级）', () => {
 
   test('开关能真的切换状态(不是装饰)', async ({ page }) => {
     await page.goto('/')
-    await page.getByTestId('rail-settings-config').click()
+    await openSettings(page)
+    await page.getByTestId('settings-entry-drawer-retrieval-config').click()
 
     const sw = page.getByTestId('overview-perm-switch')
     await expect(sw).toBeVisible({ timeout: 15_000 })
@@ -482,7 +511,8 @@ test.describe('全局抽屉（浏览器级）', () => {
 
   test('模型服务商选择器能选到别的档位', async ({ page }) => {
     await page.goto('/')
-    await page.getByTestId('rail-settings-config').click()
+    await openSettings(page)
+    await page.getByTestId('settings-entry-drawer-retrieval-config').click()
 
     const select = page.getByTestId('overview-provider-select')
     await expect(select).toBeVisible({ timeout: 15_000 })

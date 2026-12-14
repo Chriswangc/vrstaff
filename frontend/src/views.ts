@@ -3,13 +3,14 @@
  * views.ts — 视图注册表 (单一真相源)
  * ============================================================
  *
- * ⭐⭐ 2026-10-29 双模块 IA 重塑 (specs/ia-restyle-spec.md):
+ * ⭐⭐ 2026-10-29 双模块 IA 重塑 (specs/ia-restyle-spec.md) →
+ *    ⭐ 2026-12-15 知识库模式布局收敛:
  *   ┌ TopNav (细品牌条: 品牌位 + 用户菜单, **无页面导航**) ────────────────────┐
  *   ├ ModuleRail (260px) ┬ Content (主画布, **无页头标题条**) ────┬ Drawer ┐
- *   │ [知识库][虚拟员工] ← 模块切换器 (栏顶)                     │        │
- *   │  知识库: 会话 / 文档                                       │        │
- *   │  虚拟员工: 工位 / 编排 / 审批 / 观测                        │        │
- *   │  ── 底部 ── 检索配置 / 拓展 / 管理                          │        │
+ *   │  ● 标准 RAG 知识库                                      │        │
+ *   │  ── 底部 ── 设置                                        │        │
+ *   │  设置页承载: 会话 / 文档与知识图谱 / 知识与检索（本体 +  │        │
+ *   │  检索配置）/ 虚拟员工（工位 + 编排/审批/观测）/ 系统      │        │
  *   └────────────────────────────────────────────────────────────┴────────┘
  *
  *   ⚠️ 推翻 2026-10-26 的「三栏 + 六大一级页」(见 specs/brand-restyle-spec.md 顶部标注)。
@@ -52,7 +53,7 @@ export const SIDER_COLLAPSED = 64
 
 export type View =
   | 'employees'      // 虚拟员工 · 画布: 全部员工名册卡阵
-  | 'chat'           // 知识库 · 画布: 主管受理链路 (不带 employee_id)
+  | 'chat'           // 知识库 · 画布: 标准 RAG 知识库 (对话检索)
   | 'orchestration'  // 虚拟员工 · 画布: 任务编排 (ActionBus 审计 + 任务台)
   | 'docs'           // 知识库 · 抽屉: 文档预览与管理
   | 'observability'  // 虚拟员工 · 画布: 观测 & 验收
@@ -64,8 +65,9 @@ export type View =
   | 'dashboard'      // 虚拟员工 · 画布(深链): 概览大盘 (观测页页签)
   | 'graph'          // 知识库 · 抽屉: 知识图谱 (70vw 宽抽屉)
   | 'ontology'       // 知识库 · 画布: 本体 (术语表 / 图谱 / 数据源)
-  | 'extensions'     // 设置区: 拓展
-  | 'admin'          // 设置区: 管理 (admin 角色)
+  | 'settings'       // 设置页: 其余功能入口的分组折叠入口
+  | 'extensions'     // 设置页内: 拓展
+  | 'admin'          // 设置页内: 管理 (admin 角色)
 
 /** 两大模块。切换器只有这两个入口 (SPEC R1-Q1)。 */
 export type Module = 'knowledge' | 'workforce'
@@ -109,11 +111,11 @@ export interface ViewDef {
 export const VIEWS: Record<View, ViewDef> = {
   // ---------- 知识库模块 ----------
   chat: {
-    label: '对话检索',
+    label: '标准 RAG 知识库',
     icon: MessageOutlined,
     nav: 'canvas',
     module: 'knowledge',
-    title: '智能对话检索',
+    title: '标准 RAG 知识库',
   },
   docs: {
     label: '文档',
@@ -209,6 +211,13 @@ export const VIEWS: Record<View, ViewDef> = {
   },
 
   // ---------- 设置区 (两模块共享) ----------
+  settings: {
+    label: '设置',
+    icon: SettingOutlined,
+    nav: 'settings',
+    module: null,
+    title: '设置',
+  },
   extensions: {
     label: '拓展',
     icon: ApiOutlined,
@@ -269,22 +278,11 @@ export interface RailGroupDef {
 
 export const RAIL_GROUPS: RailGroupDef[] = [
   // ---------- 知识库 ----------
-  // ⭐⭐ 2026-11-19 批次 UX-v2 (设计 IA-4): 「对话检索」是知识库模块的
-  //   **主画布**, 此前只有"会话列表里的某一条"能指向它 ⇒ 会话列表为空时,
-  //   左栏里**没有任何东西**指向当前画布 (用户不知道自己在对话页)。
-  //   ⇒ 给它一个**常驻静态入口**; 「会话」组退成它下面的历史列表。
-  //   ⚠️ 可达性契约不破: `chat` 同时出现在静态项与 LIST_VIEWS.conversations
-  //      里 ⇒ 可达集合(去重后)仍然**恰好 14 个 view id**。
-  // ⭐⭐ 2026-12-10 本体模块: 本体进**这个已有的组** (不新开一组) ——
-  //   左栏只减不增: 再开一个「本体」组会让知识库模块多出一条分组线。
-  { id: 'knowledge-home', module: 'knowledge', title: '知识库', canvas: ['chat', 'ontology'] },
-  { id: 'conversations', module: 'knowledge', title: '会话', list: 'conversations' },
-  { id: 'documents', module: 'knowledge', title: '文档', list: 'documents' },
-  // ---------- 虚拟员工 ----------
-  { id: 'stations', module: 'workforce', title: '工位', list: 'stations' },
-  { id: 'orchestration', module: 'workforce', title: '编排', canvas: ['orchestration'] },
-  { id: 'approvals', module: 'workforce', title: '审批', canvas: ['approvals'] },
-  { id: 'observability', module: 'workforce', title: '观测', canvas: ['observability'] },
+  // ⭐⭐ 2026-12-15 「知识库模式只留一个一级页面」：
+  //   左栏的主入口只剩「标准 RAG 知识库」(chat)。
+  //   会话 / 文档 / 图谱 / 本体 / 检索配置 / 虚拟员工 / 系统全部
+  //   移进设置页 (SETTINGS_GROUPS)，由设置页分组折叠承载。
+  { id: 'knowledge-home', module: 'knowledge', title: '知识库', canvas: ['chat'] },
 ]
 
 /**
@@ -299,8 +297,63 @@ export const LIST_VIEWS: Record<RailList, View[]> = {
   stations: ['office', 'chief', 'workspace', 'employees'],
 }
 
-/** 设置区视图 (左栏底部, 两模块共享)。 */
-export const SETTINGS_VIEWS: View[] = ['extensions', 'admin']
+/** 左栏底部设置区入口（两模块共享）—— 其余功能都从设置页进入。 */
+export const SETTINGS_VIEWS: View[] = ['settings']
+
+/**
+ * ⭐⭐ 设置页分组（单一真相源）：
+ *   知识库模式左栏只保留「标准 RAG 知识库」一个一级页面，
+ *   其余所有功能入口都移进设置页，按组呈现、可折叠展开。
+ *
+ *   · `list`：动态列表承载的入口（会话 / 文档与图谱 / 工位）
+ *   · `views`：静态页面入口（点击后切回原画布视图）
+ *   · `drawers`：抽屉型入口（名字取自 DRAWER_LABELS）
+ *
+ * ⚠️ 这里只声明入口归属，不改动任何被承载页面的实现。
+ */
+export interface SettingsGroupDef {
+  id: string
+  title: string
+  description: string
+  list?: RailList
+  views?: View[]
+  drawers?: DrawerDestination[]
+}
+
+export const SETTINGS_GROUPS: SettingsGroupDef[] = [
+  {
+    id: 'conversations',
+    title: '会话',
+    description: '历史会话与新建会话，选中后回到标准 RAG 知识库继续对话',
+    list: 'conversations',
+  },
+  {
+    id: 'documents',
+    title: '文档与知识图谱',
+    description: '文档列表、文档管理与知识图谱',
+    list: 'documents',
+  },
+  {
+    id: 'knowledge',
+    title: '知识与检索',
+    description: '本体与检索配置',
+    views: ['ontology'],
+    drawers: ['retrieval-config'],
+  },
+  {
+    id: 'workforce',
+    title: '虚拟员工',
+    description: '办公室场景、主管、员工工作台、编排、审批与观测',
+    list: 'stations',
+    views: ['orchestration', 'approvals', 'observability'],
+  },
+  {
+    id: 'system',
+    title: '系统',
+    description: '拓展与管理',
+    views: ['extensions', 'admin'],
+  },
+]
 
 /**
  * ⭐⭐ 抽屉目的地的**唯一名字出处** (2026-11-19 批次 UX-v3 · PRD F-11)。
@@ -320,7 +373,15 @@ export const SETTINGS_VIEWS: View[] = ['extensions', 'admin']
  *   那会给注册表加 5 个 view id ⇒ 破「14 个 view id 一个都可达」的红线
  *   ⇒ 需要技术总监单独裁定 (本批在交付报告里记为待裁定)。
  */
-export const DRAWER_LABELS: Record<string, string> = {
+export type DrawerDestination =
+  | 'document'
+  | 'graph'
+  | 'retrieval-config'
+  | 'notification'
+  | 'employee'
+  | 'ontology-detail'
+
+export const DRAWER_LABELS: Record<DrawerDestination, string> = {
   document: '文档',
   graph: '知识图谱',
   'retrieval-config': '检索配置',
@@ -384,4 +445,25 @@ export function railGroupsOf(module: Module): RailGroupDef[] {
 /** 某模块的默认画布 */
 export function defaultViewOf(module: Module): View {
   return MODULES.find((m) => m.id === module)?.defaultView ?? 'chat'
+}
+
+/**
+ * 该视图是否属于「设置区域」（含设置页本身与其承载的所有页面）。
+ *
+ * 知识库模式下左栏只有「标准 RAG 知识库」(chat) 一个一级页面；
+ * 其余任何视图都只能从设置页进入 ⇒ 左栏的「设置」入口在这些视图下保持选中。
+ */
+export function isSettingsArea(view: View): boolean {
+  return view !== defaultViewOf('knowledge')
+}
+
+/** 设置页承载的全部视图入口（静态 views + 动态 list + 画布内页签深链）。 */
+export function settingsHostedViews(): View[] {
+  const out = new Set<View>()
+  for (const g of SETTINGS_GROUPS) {
+    for (const v of g.views ?? []) out.add(v)
+    if (g.list) for (const v of LIST_VIEWS[g.list]) out.add(v)
+  }
+  for (const v of Object.values(CANVAS_TAB_VIEWS)) out.add(v)
+  return [...out]
 }

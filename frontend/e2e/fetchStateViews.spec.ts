@@ -33,7 +33,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoView, gotoModule } from './nav'
+import { gotoView, openSettings } from './nav'
 import { apiGet } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -123,9 +123,9 @@ test.describe('⭐⭐⭐ 计数的三态: 取不到 / 还没取过 / 真值必�
 
     const hits = await failApi(page, '/api/tasks')
     await openApp(page)
-    await gotoModule(page, 'workforce')
+    await openSettings(page)
     const railItem = page.getByTestId(`rail-employee-${emp!.employee_id}`)
-    await expect(railItem, '左栏没出现这个员工 —— 名册可能还没加载').toBeVisible({ timeout: 30_000 })
+    await expect(railItem, '设置页没出现这个员工 —— 名册可能还没加载').toBeVisible({ timeout: 30_000 })
     await railItem.click()
 
     // ⭐⭐⭐ 前置: 拦截必须**命中** ——

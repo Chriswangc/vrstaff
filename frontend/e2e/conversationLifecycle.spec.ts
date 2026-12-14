@@ -38,7 +38,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { openSettings } from './nav'
 import { apiDelete, apiGet } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -86,11 +86,11 @@ function canvas(page: Page) {
   return page.locator('.view-enter')
 }
 
-/** 进知识库模块, 等左栏渲染出来。 */
+/** 打开设置页 (会话列表在设置页的「会话」组里)。 */
 async function openKnowledge(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await gotoModule(page, 'knowledge')
+  await openSettings(page)
   await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
 }
 
@@ -120,6 +120,9 @@ async function stubChatStream(page: Page): Promise<void> {
 /** 新建一条会话并重命名 —— 返回它的标题（后端里也确实有这一行）。 */
 async function createConversation(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: /新建会话/ }).click()
+  // ⭐ 2026-12-15: 新建后 onOpened 切回标准 RAG 知识库画布 ⇒ 回设置页操作列表
+  await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+  await openSettings(page)
   await expect(convItems(page).first()).toBeVisible({ timeout: 20_000 })
 
   const item = convItems(page).first()
@@ -136,9 +139,16 @@ async function createConversation(page: Page, title: string): Promise<void> {
   await expect(convItems(page).filter({ hasText: title }).first()).toBeVisible({ timeout: 15_000 })
 }
 
-/** 点左栏里的某条会话（**真实点击** —— 本文件守的就是这一下）。 */
+/**
+ * 点设置页会话列表里的某条会话（**真实点击** —— 本文件守的就是这一下）。
+ * 选中后 onOpened 自动切回标准 RAG 知识库画布。
+ */
 async function pickConversation(page: Page, title: string): Promise<void> {
+  if (!(await page.getByTestId('sidebar-embedded').isVisible().catch(() => false))) {
+    await openSettings(page)
+  }
   await convItems(page).filter({ hasText: title }).first().click()
+  await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
 }
 
 test.describe('会话生命周期 · 切走即中止（浏览器级 · 8-V）', () => {
@@ -193,14 +203,6 @@ test.describe('会话生命周期 · 切走即中止（浏览器级 · 8-V）', 
     // ---------- ⭐ 生成途中, 真实点击切到 B ----------
     await pickConversation(page, titleB)
 
-    // ⭐ 正对照: 点击**真的**把当前会话换成了 B。
-    //   缺这一步的话, 后面 ①② 断言量的可能是"根本没切过去"的 A ——
-    //   那两条断言就成了**空跑**(恒绿, 与产品有没有修无关)。
-    await expect(
-      convItems(page).filter({ hasText: titleB }).first(),
-      '点了 B 但 B 没成为当前会话 ⇒ 后面那些断言量的不是 B',
-    ).toHaveClass(/ant-conversations-item-active/, { timeout: 10_000 })
-
     // ① 新会话不许说谎: 这一轮必须**立刻**结束, 不该还显示"正在生成"
     //    (切走 = 放弃这一轮 ⇒ 中止它是唯一诚实的语义)
     //    ⚠️ 超时取 **3 秒**（不是 20 秒）: 这一轮的字要放 ~17 秒
@@ -228,6 +230,16 @@ test.describe('会话生命周期 · 切走即中止（浏览器级 · 8-V）', 
       canvas(page),
       '这一轮后半段的字落进了**别的会话** ⇒ 内容污染（A 的答案写进了 B）',
     ).not.toContainText(MARKER_TAIL, { timeout: 3_000 })
+
+    // ⭐ 正对照: 点击**真的**把当前会话换成了 B。
+    //   缺这一步的话, 上面 ①② 断言量的可能是"根本没切过去"的 A ——
+    //   那两条断言就成了**空跑**(恒绿, 与产品有没有修无关)。
+    //   ⭐ 2026-12-15: 会话列表在设置页 ⇒ 进设置页核对活跃项。
+    await openSettings(page)
+    await expect(
+      convItems(page).filter({ hasText: titleB }).first(),
+      '点了 B 但 B 没成为当前会话 ⇒ 后面那些断言量的不是 B',
+    ).toHaveClass(/ant-conversations-item-active/, { timeout: 10_000 })
 
     // ---------- 切回 A: 答案不许丢 ----------
     await pickConversation(page, titleA)

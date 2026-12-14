@@ -24,7 +24,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { openSettings } from './nav'
 import { apiGet } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -49,7 +49,8 @@ test.describe('对话链路 · 降级档（浏览器级）', () => {
   test('⭐⭐ 向量路不可用时: 提问仍然得到回答, 且会话真的落库', async ({ page, request }) => {
     await page.goto('/')
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-    await gotoModule(page, 'knowledge')
+    // ⭐ 2026-12-15: 会话列表搬进设置页 ⇒ 先进设置页看列表并新建会话
+    await openSettings(page)
     await expect(page.getByTestId('sidebar-embedded')).toBeVisible({ timeout: 15_000 })
 
     // ---------- 1. 新建会话 ----------
@@ -60,7 +61,13 @@ test.describe('对话链路 · 降级档（浏览器级）', () => {
     //   (与 conversations.spec.ts 用的是同一套写法)
     const beforeCount = await page.locator('.ant-conversations-item').count()
     await page.getByRole('button', { name: /新建会话/ }).click()
+    // ⭐ 新建后 onOpened 切回标准 RAG 知识库画布 (对话输入框就绪)
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
+    await openSettings(page)
     await expect(page.locator('.ant-conversations-item')).toHaveCount(beforeCount + 1, { timeout: 20_000 })
+    // 回对话画布继续提问
+    await page.getByTestId('rail-view-chat').click()
+    await expect(page.getByPlaceholder('输入您的问题...')).toBeVisible({ timeout: 20_000 })
 
     // ---------- 2. 提问 ----------
     // ⭐ 标记放在**开头**: 自动命名取"首条消息前 20 字"(stores/conversation.ts),
@@ -110,6 +117,8 @@ test.describe('对话链路 · 降级档（浏览器级）', () => {
     expect(conv!.message_count, '落库的消息数不对(用户问 + 助手答 应该是 2)').toBe(2)
 
     // ---------- 5. ⭐⭐ 自动命名真的落库了 (D-2 的浏览器级证据) ----------
+    // ⭐ 2026-12-15: 会话列表在设置页里 ⇒ 进设置页核对标题
+    await openSettings(page)
     const railItem = page.locator('.ant-conversations-item').filter({ hasText: marker }).first()
     await expect(railItem, '左栏找不到本次提问对应的会话项').toBeVisible({ timeout: 20_000 })
     // ⭐⭐ 8-W: 左栏里的标题是**自动命名落库后**才写进去的 ——
@@ -133,7 +142,7 @@ test.describe('对话链路 · 降级档（浏览器级）', () => {
     // ---------- 6. 刷新后还在, 标题也没丢 ----------
     await page.reload()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
     await expect(page.locator('.ant-conversations-item').filter({ hasText: railTitle }).first()).toBeVisible({
       timeout: 20_000,
     })

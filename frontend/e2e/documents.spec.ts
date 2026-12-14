@@ -28,7 +28,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { openSettings } from './nav'
 import { apiDocuments, uploadProbeDocument, deleteProbeDocument, type ProbeDocument } from './api'
 
 test.use({ storageState: AUTH_STATE_PATH })
@@ -49,12 +49,11 @@ const BODY = [
   '3. 财务复核',
 ].join('\n')
 
-/** 进知识库模块 (左栏会渲染「会话」与「文档」两组)。 */
+/** 打开设置页 (文档列表与文档管理/知识图谱入口在设置页的「文档与知识图谱」组里)。 */
 async function openKnowledge(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await gotoModule(page, 'knowledge')
-  await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 10_000 })
+  await openSettings(page)
 }
 
 /** 左栏里某份文档的条目。 */

@@ -211,9 +211,8 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
   })
 
   it('⭐ 本批点名的 9 个类名已逐条处置 (不再是有类名无规则)', () => {
-    // 补规则的 6 个
+    // 补规则的 5 个（module-switch-label 随 ModuleSwitch 组件在 2026-12-15 退场）
     const fixed = [
-      'module-switch-label',
       'workforce-obs-funnel-column',
       'admin-user-menu-role-hint',
       'office-desk-skeleton',

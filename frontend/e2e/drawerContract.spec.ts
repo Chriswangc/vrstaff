@@ -67,13 +67,13 @@ async function openDetectionDrawer(page: Page): Promise<void> {
 // ============================================================
 
 test.describe('抽屉契约 · 非模态（浏览器级）', () => {
-  test('⭐⭐⭐ 抽屉开着时左栏照样能点 —— 切模块的路没被遮罩堵死', async ({ page }) => {
+  test('⭐⭐⭐ 抽屉开着时左栏照样能点 —— 去设置页的路没被遮罩堵死', async ({ page }) => {
     await openDetectionDrawer(page)
 
     // ⚠️ 若这里有全屏遮罩, 这次点击会被遮罩吃掉 ⇒ Playwright 会一直等
     //   (元素"可见"但点不到) ⇒ 用例超时 ⇒ 红。
-    await page.getByTestId('module-switch-workforce').click({ timeout: 10_000 })
-    await expect(page.getByTestId('rail-group-工位')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('rail-settings').click({ timeout: 10_000 })
+    await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 10_000 })
   })
 
   test('⭐⭐ 页面上**没有**抽屉遮罩这一层', async ({ page }) => {

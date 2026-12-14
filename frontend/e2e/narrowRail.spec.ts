@@ -25,7 +25,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoModule } from './nav'
+import { openSettings } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -99,26 +99,37 @@ test.describe('窄屏 · 左栏让位 (浏览器级)', () => {
     await expect(page.getByTestId('module-rail')).toBeHidden({ timeout: 10_000 })
   })
 
-  test('⭐⭐ 可达性四路并集在窄屏下**不减少** (会话/文档/编排/设置区都还在)', async ({ page }) => {
+  test('⭐⭐ 可达性并集在窄屏下**不减少** (左栏两入口 + 设置页承载其余功能)', async ({ page }) => {
     const menu = page.getByTestId('topnav-menu')
     await expect(menu).toBeVisible({ timeout: 20_000 })
     await menu.click()
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 10_000 })
 
-    // 静态入口 (对话检索 / 编排 / 审批 / 观测) + 动态列表组 + 设置区
+    // 左栏两个入口都在覆盖层里
     await expect(page.getByTestId('rail-view-chat')).toBeVisible()
-    await expect(page.getByTestId('rail-group-会话')).toBeVisible()
-    await expect(page.getByTestId('rail-group-文档')).toBeVisible()
-    await expect(page.getByTestId('rail-settings-config')).toBeVisible()
+    await expect(page.getByTestId('rail-settings')).toBeVisible()
 
-    // 虚拟员工模块的入口也在
-    await page.getByTestId('module-switch-workforce').click()
-    await expect(page.getByTestId('rail-view-orchestration')).toBeVisible()
-    await expect(page.getByTestId('rail-view-approvals')).toBeVisible()
-    await expect(page.getByTestId('rail-view-observability')).toBeVisible()
+    // 点设置 ⇒ 覆盖层收起, 设置页在画布里
+    await page.getByTestId('rail-settings').click()
+    await expect(page.getByTestId('module-rail-scrim')).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 10_000 })
+
+    // 其余功能入口在设置页里 (会话/文档/本体/虚拟员工各页)
+    await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
+    await expect(page.getByTestId('rail-document-manager')).toBeVisible()
+    await expect(page.getByTestId('rail-graph')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-ontology')).toBeVisible()
+    await expect(page.getByTestId('rail-office')).toBeVisible()
+    await expect(page.getByTestId('rail-chief')).toBeVisible()
+    await expect(page.getByTestId('rail-employees')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-orchestration')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-approvals')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-observability')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-extensions')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-admin')).toBeVisible()
   })
 
-  test('⭐⭐⭐ 左栏底部设置区在**视口内**(左栏内部滚动, 设置区不被顶出去)', async ({ page }) => {
+  test('⭐⭐⭐ 左栏底部设置入口在**视口内**(左栏内部滚动, 设置入口不被顶出去)', async ({ page }) => {
     const menu = page.getByTestId('topnav-menu')
     await expect(menu).toBeVisible({ timeout: 20_000 })
     await menu.click()
@@ -126,14 +137,14 @@ test.describe('窄屏 · 左栏让位 (浏览器级)', () => {
 
     // ⚠️ 只断言"元素存在"是**弱判据**: 它被祖先的 overflow:hidden 裁掉时
     //   Playwright 仍然认为它"可见" ⇒ 必须量它**是否落在视口内**。
-    const settings = page.getByTestId('rail-settings-config')
+    const settings = page.getByTestId('rail-settings')
     await expect(settings).toBeVisible()
     const vp = page.viewportSize()!
     const box = await settings.boundingBox()
-    expect(box, '设置区没有布局盒').toBeTruthy()
+    expect(box, '设置入口没有布局盒').toBeTruthy()
     expect(
       box!.y + box!.height,
-      `设置区底边 ${box!.y + box!.height}px 超出视口高 ${vp.height}px ⇒ 窄屏下少了一路入口`,
+      `设置入口底边 ${box!.y + box!.height}px 超出视口高 ${vp.height}px ⇒ 窄屏下少了一路入口`,
     ).toBeLessThanOrEqual(vp.height)
   })
 })
@@ -145,7 +156,8 @@ test.describe('窄屏 · 左栏让位 (浏览器级)', () => {
 test.describe('切画布 ⇒ 抽屉让位 (浏览器级)', () => {
   test('⭐⭐⭐ 知识图谱抽屉开着时点画布入口 ⇒ 抽屉关闭, 画布可见', async ({ page }) => {
     await page.goto('/')
-    await gotoModule(page, 'knowledge')
+    // ⭐ 2026-12-15: 知识图谱入口收在设置页里 ⇒ 先进设置页再开图谱抽屉
+    await openSettings(page)
 
     await page.getByTestId('rail-graph').click()
     const drawer = page.getByTestId('app-drawer-graph')
@@ -177,20 +189,19 @@ test.describe('切画布 ⇒ 抽屉让位 (浏览器级)', () => {
 // ============================================================
 
 test.describe('左栏密度 · 一条对齐轴 (浏览器级)', () => {
-  test('⭐⭐⭐ 所有左栏条目的文字左缘**完全相同** (此前 18 / 38 / 46 三条)', async ({ page }) => {
+  test('⭐⭐⭐ 左栏两枚条目的文字左缘**完全相同** (此前 18 / 38 / 46 三条)', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
-    await gotoModule(page, 'workforce')
-    // 名册出来才有"头像条目"(此前头像 20px ⇒ 文字左缘多出 8px)
-    await expect(page.getByTestId('rail-employees')).toBeVisible({ timeout: 20_000 })
+    // ⭐ 2026-12-15: 左栏只剩「标准 RAG 知识库」+「设置」两枚条目
+    await expect(page.getByTestId('rail-settings')).toBeVisible({ timeout: 20_000 })
 
     const edges = await page.evaluate(() =>
-      Array.from(document.querySelectorAll('.rail-item-label')).map((el) =>
+      Array.from(document.querySelectorAll('.module-rail .rail-item-label')).map((el) =>
         Math.round(el.getBoundingClientRect().left),
       ),
     )
 
-    expect(edges.length, '左栏里没量到条目文字').toBeGreaterThan(3)
+    expect(edges.length, '左栏里没量到条目文字').toBeGreaterThan(1)
     const distinct = [...new Set(edges)]
     expect(
       distinct.length,
@@ -206,22 +217,22 @@ test.describe('左栏密度 · 一条对齐轴 (浏览器级)', () => {
 // ============================================================
 
 test.describe('左栏设置区 · 不被顶出视口 (浏览器级)', () => {
-  test('⭐⭐⭐ 知识库模块(会话列表最长)下, 设置区仍在视口内', async ({ page }) => {
+  test('⭐⭐⭐ 设置页(内容很长)下, 左栏设置入口仍在视口内', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
-    await gotoModule(page, 'knowledge')
+    await openSettings(page)
 
     // ⚠️ "元素存在"是弱判据 (被 overflow:hidden 裁掉时 Playwright 仍说可见)
     //   ⇒ 必须量它**是否落在视口内**。
-    const settings = page.getByTestId('rail-settings-config')
+    const settings = page.getByTestId('rail-settings')
     await expect(settings).toBeVisible({ timeout: 20_000 })
     const vp = page.viewportSize()!
     const box = await settings.boundingBox()
-    expect(box, '设置区没有布局盒').toBeTruthy()
+    expect(box, '设置入口没有布局盒').toBeTruthy()
     expect(
       box!.y + box!.height,
-      `设置区底边 ${box!.y + box!.height}px 超出视口高 ${vp.height}px ⇒ ` +
-        '左栏的 flex 链又断了(会话列表把 body 撑高, 设置区被顶出视口)',
+      `设置入口底边 ${box!.y + box!.height}px 超出视口高 ${vp.height}px ⇒ ` +
+        '左栏的 flex 链又断了(内容把 body 撑高, 设置入口被顶出视口)',
     ).toBeLessThanOrEqual(vp.height)
   })
 })
@@ -233,7 +244,6 @@ test.describe('通知 FAB · 不许压住发送键 (浏览器级)', () => {
   test('⭐⭐⭐ 1280px 下 FAB 与发送按钮重叠面积 = 0', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
-    await gotoModule(page, 'knowledge')
 
     const fab = page.getByTestId('message-dock-fab')
     await expect(fab).toBeVisible({ timeout: 20_000 })
