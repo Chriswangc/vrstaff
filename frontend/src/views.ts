@@ -4,13 +4,15 @@
  * ============================================================
  *
  * ⭐⭐ 2026-10-29 双模块 IA 重塑 (specs/ia-restyle-spec.md) →
- *    ⭐ 2026-12-15 知识库模式布局收敛:
+ *    ⭐ 2026-12-15 知识库模式布局收敛（知识库 / 虚拟员工仍是两个并列模块）:
  *   ┌ TopNav (细品牌条: 品牌位 + 用户菜单, **无页面导航**) ────────────────────┐
  *   ├ ModuleRail (260px) ┬ Content (主画布, **无页头标题条**) ────┬ Drawer ┐
- *   │  ● 标准 RAG 知识库                                      │        │
+ *   │ [知识库][虚拟员工] ← 模块切换器 (栏顶, 可切换)            │        │
+ *   │  知识库: 标准 RAG 知识库                                │        │
+ *   │  虚拟员工: 工位 / 编排 / 审批 / 观测                     │        │
  *   │  ── 底部 ── 设置                                        │        │
- *   │  设置页承载: 会话 / 文档与知识图谱 / 知识与检索（本体 +  │        │
- *   │  检索配置）/ 虚拟员工（工位 + 编排/审批/观测）/ 系统      │        │
+ *   │  设置页(知识库侧其余入口): 会话 / 文档与知识图谱 /       │        │
+ *   │  知识与检索（本体 + 检索配置）/ 系统（拓展 + 管理）      │        │
  *   └────────────────────────────────────────────────────────────┴────────┘
  *
  *   ⚠️ 推翻 2026-10-26 的「三栏 + 六大一级页」(见 specs/brand-restyle-spec.md 顶部标注)。
@@ -277,19 +279,28 @@ export interface RailGroupDef {
 }
 
 export const RAIL_GROUPS: RailGroupDef[] = [
-  // ---------- 知识库 ----------
+  // ---------- 知识库：只留一个一级页面 ----------
   // ⭐⭐ 2026-12-15 「知识库模式只留一个一级页面」：
   //   左栏的主入口只剩「标准 RAG 知识库」(chat)。
-  //   会话 / 文档 / 图谱 / 本体 / 检索配置 / 虚拟员工 / 系统全部
-  //   移进设置页 (SETTINGS_GROUPS)，由设置页分组折叠承载。
+  //   会话 / 文档 / 图谱 / 本体 / 检索配置 / 系统全部移进设置页
+  //   (SETTINGS_GROUPS)，由设置页分组折叠承载。
   { id: 'knowledge-home', module: 'knowledge', title: '知识库', canvas: ['chat'] },
+
+  // ---------- 虚拟员工：与知识库并列的另一个大模块 ----------
+  // ⭐⭐ 2026-12-15 修正: 「知识库」与「虚拟员工」是并列的两个大模块、
+  //   可在左栏顶部切换 ⇒ 虚拟员工自己的导航留在本模块左栏里，
+  //   不塞进设置页 (设置页只承载知识库侧收进去的入口)。
+  { id: 'stations', module: 'workforce', title: '工位', list: 'stations' },
+  { id: 'orchestration', module: 'workforce', title: '编排', canvas: ['orchestration'] },
+  { id: 'approvals', module: 'workforce', title: '审批', canvas: ['approvals'] },
+  { id: 'observability', module: 'workforce', title: '观测', canvas: ['observability'] },
 ]
 
 /**
  * 动态列表渲染器**负责的视图** (单一真相源: 渲染器与守卫共用这张表)。
  *
  * ⭐ 为什么单独一张表: 列表型入口 (会话 / 文档 / 名册) 的条目是**运行时数据**,
- *   不在 RAIL_GROUPS 里静态列出。守卫要用它机械核对「14 个 view id 一个都可达」。
+ *   不在 RAIL_GROUPS 里静态列出。守卫要用它机械核对「全部 view id 一个都可达」。
  */
 export const LIST_VIEWS: Record<RailList, View[]> = {
   conversations: ['chat'],
@@ -303,9 +314,11 @@ export const SETTINGS_VIEWS: View[] = ['settings']
 /**
  * ⭐⭐ 设置页分组（单一真相源）：
  *   知识库模式左栏只保留「标准 RAG 知识库」一个一级页面，
- *   其余所有功能入口都移进设置页，按组呈现、可折叠展开。
+ *   知识库侧其余功能入口都移进设置页，按组呈现、可折叠展开。
+ *   （虚拟员工是与知识库并列的另一个大模块，导航留在自己的模块左栏里，
+ *   不归设置页。）
  *
- *   · `list`：动态列表承载的入口（会话 / 文档与图谱 / 工位）
+ *   · `list`：动态列表承载的入口（会话 / 文档与图谱）
  *   · `views`：静态页面入口（点击后切回原画布视图）
  *   · `drawers`：抽屉型入口（名字取自 DRAWER_LABELS）
  *
@@ -339,13 +352,6 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
     description: '本体与检索配置',
     views: ['ontology'],
     drawers: ['retrieval-config'],
-  },
-  {
-    id: 'workforce',
-    title: '虚拟员工',
-    description: '办公室场景、主管、员工工作台、编排、审批与观测',
-    list: 'stations',
-    views: ['orchestration', 'approvals', 'observability'],
   },
   {
     id: 'system',
@@ -448,22 +454,22 @@ export function defaultViewOf(module: Module): View {
 }
 
 /**
- * 该视图是否属于「设置区域」（含设置页本身与其承载的所有页面）。
+ * 该视图是否属于「设置区域」（含设置页本身与其承载的所有知识库侧页面）。
  *
  * 知识库模式下左栏只有「标准 RAG 知识库」(chat) 一个一级页面；
- * 其余任何视图都只能从设置页进入 ⇒ 左栏的「设置」入口在这些视图下保持选中。
+ * 其余知识库侧视图都只能从设置页进入 ⇒ 左栏的「设置」入口在这些视图下
+ * 保持选中。虚拟员工模块的页面有自己的左栏导航、不归设置区域。
  */
 export function isSettingsArea(view: View): boolean {
-  return view !== defaultViewOf('knowledge')
+  return view !== defaultViewOf('knowledge') && moduleOf(view, 'knowledge') === 'knowledge'
 }
 
-/** 设置页承载的全部视图入口（静态 views + 动态 list + 画布内页签深链）。 */
+/** 设置页承载的全部视图入口（静态 views + 动态 list）。 */
 export function settingsHostedViews(): View[] {
   const out = new Set<View>()
   for (const g of SETTINGS_GROUPS) {
     for (const v of g.views ?? []) out.add(v)
     if (g.list) for (const v of LIST_VIEWS[g.list]) out.add(v)
   }
-  for (const v of Object.values(CANVAS_TAB_VIEWS)) out.add(v)
   return [...out]
 }

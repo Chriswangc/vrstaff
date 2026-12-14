@@ -210,14 +210,16 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
     expect(empty, '这些豁免没写理由').toEqual([])
   })
 
-  it('⭐ 本批点名的 9 个类名已逐条处置 (不再是有类名无规则)', () => {
-    // 补规则的 5 个（module-switch-label 随 ModuleSwitch 组件在 2026-12-15 退场）
+  it('⭐ 本批点名的 6 个类名已逐条处置 (不再是有类名无规则)', () => {
+    // 补规则的 6 个（module-switch-label: ModuleSwitch 随双模块切换恢复，
+    // 规则在 shell.css 的 .module-switch-label）
     const fixed = [
       'workforce-obs-funnel-column',
       'admin-user-menu-role-hint',
       'office-desk-skeleton',
       'office-chair',
       'office-mug',
+      'module-switch-label',
     ]
     const still = fixed.filter((n) => !explained(n))
     expect(still, '这些类名还没被处置').toEqual([])

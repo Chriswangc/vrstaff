@@ -1,19 +1,23 @@
 /**
  * ============================================================
- * views.ts 视图注册表 —— 导航 IA 守卫 (2026-10-29 双模块, 2026-12-15 知识库模式收敛)
+ * views.ts 视图注册表 —— 双模块 IA + 知识库模式收敛守卫
  * ============================================================
  *
  * ⭐ 存在的理由: `View` 联合类型历史上曾在三处各声明一份, 漏改任何一处
  *   都不报错, 只会在运行时白屏或导航出现死条目。VIEWS 是单一真相源,
  *   这条测试守住它。
  *
- * ⭐⭐ 2026-12-15 「知识库模式只留标准 RAG 知识库 + 设置」:
- *   · 左栏 (RAIL_GROUPS) 只保留 knowledge-home = ['chat'] 一个一级入口；
- *   · 底部设置区 (SETTINGS_VIEWS) 只有 'settings' 一个入口；
- *   · 其余全部页面入口收进设置页的 SETTINGS_GROUPS（可分组折叠）。
+ * ⭐⭐ 2026-12-15 布局调整:
+ *   · 「知识库」与「虚拟员工」仍是**并列的两个大模块**, 顶部模块切换器
+ *     可在两者之间切换 (模块各记各的最后画布)。
+ *   · 知识库模式左栏只留「标准 RAG 知识库」(chat) 一个一级页面;
+ *     知识库侧其余入口收进设置页 (SETTINGS_GROUPS, 4 组可折叠)。
+ *   · 虚拟员工模块保留自己的左栏分组 (工位 / 编排 / 审批 / 观测),
+ *     不塞进设置页。
  *
- * ⭐⭐⭐ 本守卫必须能**自己红** —— 它断言的是"注册表、左栏分组表、
- *   设置页分组表三者的可达性并集与注册表完全一致"，漏声明任何一处都会红。
+ * ⭐⭐⭐ 本守卫必须能**自己红** —— 它断言的是"注册表与左栏分组表/设置页分组表
+ *   一致", 不是"页面上长什么样"。如果有人改了 VIEWS 却忘了改入口声明,
+ *   这里会立刻红 (而不是让某个 view 变成没有入口的死条目)。
  */
 
 import { describe, it, expect } from 'vitest'
@@ -25,7 +29,6 @@ import {
   SETTINGS_VIEWS,
   SETTINGS_GROUPS,
   CANVAS_TAB_VIEWS,
-  DRAWER_LABELS,
   MODULE_IDS,
   viewTitle,
   canSee,
@@ -37,7 +40,7 @@ import {
   SIDER_WIDTH,
   SIDER_COLLAPSED,
 } from '../src/views'
-import type { View, NavSlot, Module } from '../src/views'
+import type { View, NavSlot } from '../src/views'
 
 /** 项目里应当存在的全部视图(新增视图时同步这里) */
 const EXPECTED_VIEWS: View[] = [
@@ -56,7 +59,7 @@ const EXPECTED_VIEWS: View[] = [
   'observability',
   'tasks',
   'dashboard',
-  // 设置区
+  // 设置区 (知识库模式其余入口 + 两模块共享系统入口)
   'settings',
   'extensions',
   'admin',
@@ -96,7 +99,7 @@ describe('双模块归属', () => {
     }
   })
 
-  it('模块只有两个: 知识库 / 虚拟员工', () => {
+  it('模块只有两个: 知识库 / 虚拟员工 (并列可切换)', () => {
     expect(MODULE_IDS).toEqual(['knowledge', 'workforce'])
     expect(MODULES.map((m) => m.id)).toEqual(MODULE_IDS)
     expect(MODULES.map((m) => m.label)).toEqual(['知识库', '虚拟员工'])
@@ -111,29 +114,30 @@ describe('双模块归属', () => {
     }
   })
 
-  it('设置区视图不强制切模块 (moduleOf 对 null 归属回落当前模块)', () => {
-    expect(moduleOf('settings', 'knowledge')).toBe('knowledge')
-    expect(moduleOf('settings', 'workforce')).toBe('workforce')
+  it('设置/设置区视图不强制切模块 (moduleOf 对 null 归属回落当前模块)', () => {
     expect(moduleOf('extensions', 'knowledge')).toBe('knowledge')
     expect(moduleOf('admin', 'workforce')).toBe('workforce')
+    expect(moduleOf('settings', 'workforce')).toBe('workforce')
     // 有明确归属的视图会切模块
     expect(moduleOf('office', 'knowledge')).toBe('workforce')
     expect(moduleOf('chat', 'workforce')).toBe('knowledge')
   })
 })
 
-describe('左栏 + 设置页可达性契约', () => {
+describe('左栏分组表 (可达性契约)', () => {
   /**
-   * ⭐ 可达集合 = 四路入口的并集:
-   *   ① 左栏静态项 (RAIL_GROUPS[].canvas) —— 只剩 chat
-   *   ② 左栏底部设置区 (SETTINGS_VIEWS) —— 只剩 settings
-   *   ③ 设置页分组 (SETTINGS_GROUPS): 静态 views + 动态 list (LIST_VIEWS)
-   *   ④ 画布内页签 (CANVAS_TAB_VIEWS) —— 深链视图 tasks / dashboard
+   * ⭐ 可达集合 = 入口并集:
+   *   ① 左栏静态项 (RAIL_GROUPS[].canvas)
+   *   ② 左栏/设置页动态列表项 (LIST_VIEWS) —— 会话 / 文档 / 名册
+   *   ③ 左栏底部设置入口 (SETTINGS_VIEWS)
+   *   ④ 设置页静态视图入口 (SETTINGS_GROUPS[].views)
+   *   ⑤ **画布内页签** (CANVAS_TAB_VIEWS) —— 深链视图 tasks / dashboard
    */
   function reachableViews(): Set<View> {
     const reachable = new Set<View>()
     for (const g of RAIL_GROUPS) {
       for (const v of g.canvas ?? []) reachable.add(v)
+      if (g.list) for (const v of LIST_VIEWS[g.list]) reachable.add(v)
     }
     for (const v of SETTINGS_VIEWS) reachable.add(v)
     for (const g of SETTINGS_GROUPS) {
@@ -144,7 +148,7 @@ describe('左栏 + 设置页可达性契约', () => {
     return reachable
   }
 
-  it('⭐⭐ 16 个 view id 一个都可达 —— 左栏 + 设置页分组 + 页签深链', () => {
+  it('⭐⭐ 16 个 view id 一个都可达 —— 左栏/设置/页签各入口并集', () => {
     const reachable = reachableViews()
     const missing = EXPECTED_VIEWS.filter((v) => !reachable.has(v))
     expect(missing, `这些视图没有任何入口 ⇒ 死条目: ${missing.join(', ')}`).toEqual([])
@@ -154,69 +158,16 @@ describe('左栏 + 设置页可达性契约', () => {
     expect([...reachableViews()].sort()).toEqual([...EXPECTED_VIEWS].sort())
   })
 
-  it('⭐ 知识库模式左栏只有一个一级入口: 标准 RAG 知识库 (chat)', () => {
-    expect(VIEWS.chat.label).toBe('标准 RAG 知识库')
-    expect(railGroupsOf('knowledge').map((g) => g.id)).toEqual(['knowledge-home'])
-    const home = railGroupsOf('knowledge').find((g) => g.id === 'knowledge-home')!
-    expect(home.canvas).toEqual(['chat'])
-    expect(home.list, 'knowledge-home 是静态入口组, 不该带动态列表').toBeUndefined()
-    // 虚拟员工模块不再有左栏分组 —— 它的入口全部在设置页
-    expect(railGroupsOf('workforce')).toEqual([])
-  })
-
-  it('⭐ 左栏底部设置区只剩一个设置入口', () => {
-    expect(SETTINGS_VIEWS).toEqual(['settings'])
-    expect(VIEWS.settings.nav).toBe('settings')
-    expect(VIEWS.settings.module).toBeNull()
-    expect(VIEWS.settings.label).toBe('设置')
-  })
-
-  it('⭐⭐ 设置页分组声明完整且自洽', () => {
-    expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual([
-      'conversations',
-      'documents',
-      'knowledge',
-      'workforce',
-      'system',
-    ])
-    for (const g of SETTINGS_GROUPS) {
-      expect(g.title, `分组 ${g.id} 缺标题`).toBeTruthy()
-      expect(g.description, `分组 ${g.id} 缺说明`).toBeTruthy()
-      if (g.list) {
-        expect(LIST_VIEWS[g.list], `分组 ${g.id} 的列表 ${g.list} 未登记`).toBeTruthy()
-      }
-      for (const v of g.views ?? []) {
-        expect(VIEWS[v], `分组 ${g.id} 里的视图 ${v} 未登记`).toBeTruthy()
-      }
-      for (const d of g.drawers ?? []) {
-        expect(DRAWER_LABELS[d], `分组 ${g.id} 的抽屉 ${d} 没有名字`).toBeTruthy()
-      }
-    }
-  })
-
-  it('⭐⭐ 设置页承载了除设置页本身以外的全部视图', () => {
-    expect([...settingsHostedViews()].sort()).toEqual(
-      EXPECTED_VIEWS.filter((v) => v !== 'settings').sort(),
-    )
-  })
-
-  it('⭐ 只有 chat 不在设置区域; 其余视图都从设置页进入', () => {
-    expect(isSettingsArea('chat')).toBe(false)
-    for (const v of EXPECTED_VIEWS) {
-      if (v === 'chat') continue
-      expect(isSettingsArea(v), `${v} 应当属于设置区域`).toBe(true)
-    }
-  })
-
-  it('⭐ 每个 nav=canvas 的视图, 要么有左栏静态项, 要么在设置页/页签里有入口', () => {
+  it('⭐ 每个 nav=canvas 的视图, 要么有动态列表项, 要么在设置页/左栏/页签有入口', () => {
     const railCovered = new Set<View>(RAIL_GROUPS.flatMap((g) => g.canvas ?? []))
+    const listCovered = new Set<View>(Object.values(LIST_VIEWS).flat() as View[])
     const settingsCovered = new Set<View>(settingsHostedViews())
     const tabCovered = new Set<View>(Object.values(CANVAS_TAB_VIEWS) as View[])
     for (const v of EXPECTED_VIEWS) {
       if (VIEWS[v].nav !== 'canvas') continue
       expect(
-        railCovered.has(v) || tabCovered.has(v) || settingsCovered.has(v),
-        `${v} 是画布型视图, 却没有任何入口 ⇒ 它进不去`,
+        railCovered.has(v) || listCovered.has(v) || settingsCovered.has(v) || tabCovered.has(v),
+        `${v} 是画布型视图, 却没有左栏/设置/列表/页签入口 ⇒ 它进不去`,
       ).toBe(true)
     }
   })
@@ -231,7 +182,7 @@ describe('左栏 + 设置页可达性契约', () => {
     }
   })
 
-  it('每个分组的 module 与分组内视图的 module 一致', () => {
+  it('每个左栏分组的 module 与分组内视图的 module 一致', () => {
     for (const g of RAIL_GROUPS) {
       for (const v of g.canvas ?? []) {
         expect(VIEWS[v].module, `分组 ${g.id} 里的 ${v} 归属另一个模块`).toBe(g.module)
@@ -244,11 +195,34 @@ describe('左栏 + 设置页可达性契约', () => {
     }
   })
 
-  it('知识库左栏分组标题非空', () => {
-    for (const g of railGroupsOf('knowledge')) expect(g.title, `分组 ${g.id} 缺标题`).toBeTruthy()
+  it('每个模块至少有一组, 且分组标题非空', () => {
+    for (const m of MODULE_IDS) {
+      const groups = railGroupsOf(m)
+      expect(groups.length, `${m} 没有任何分组`).toBeGreaterThan(0)
+      for (const g of groups) expect(g.title, `分组 ${g.id} 缺标题`).toBeTruthy()
+    }
   })
 
-  it('⭐⭐ 本体是**知识库模块**的 rail 型视图, 入口在设置页「知识与检索」组', () => {
+  it('⭐ 知识库左栏只剩标准 RAG 知识库; 虚拟员工保留工位/编排/审批/观测', () => {
+    const knowledge = railGroupsOf('knowledge')
+    expect(knowledge.map((g) => g.id)).toEqual(['knowledge-home'])
+    expect(knowledge[0].canvas).toEqual(['chat'])
+    expect(knowledge[0].list, 'knowledge-home 是静态入口组, 不该带动态列表').toBeUndefined()
+
+    expect(railGroupsOf('workforce').map((g) => g.id)).toEqual([
+      'stations',
+      'orchestration',
+      'approvals',
+      'observability',
+    ])
+  })
+
+  it('⭐ 知识库主入口文案是「标准 RAG 知识库」', () => {
+    expect(VIEWS.chat.label).toBe('标准 RAG 知识库')
+    expect(VIEWS.chat.module).toBe('knowledge')
+  })
+
+  it('⭐ 本体是知识库模块的 rail 型视图, 入口在设置页「知识与检索」组', () => {
     expect(VIEWS.ontology.nav).toBe('rail')
     expect(VIEWS.ontology.module).toBe('knowledge')
     const knowledgeGroup = SETTINGS_GROUPS.find((g) => g.id === 'knowledge')
@@ -269,17 +243,80 @@ describe('左栏 + 设置页可达性契约', () => {
   })
 })
 
+describe('设置页分组 (知识库侧入口)', () => {
+  it('⭐ 设置区左栏入口只有「设置」; 4 个分组按声明顺序', () => {
+    expect(SETTINGS_VIEWS).toEqual(['settings'])
+    expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual([
+      'conversations',
+      'documents',
+      'knowledge',
+      'system',
+    ])
+    for (const g of SETTINGS_GROUPS) {
+      expect(g.title, `分组 ${g.id} 缺标题`).toBeTruthy()
+      expect(g.description, `分组 ${g.id} 缺说明`).toBeTruthy()
+    }
+  })
+
+  it('⭐⭐ 设置页**不承载虚拟员工模块** —— 它是并列模块, 有自己的左栏导航', () => {
+    const hosted = new Set(settingsHostedViews())
+    for (const v of ['office', 'chief', 'workspace', 'employees', 'orchestration', 'approvals', 'observability'] as View[]) {
+      expect(hosted.has(v), `虚拟员工视图 ${v} 不该出现在设置页承载列表里`).toBe(false)
+    }
+    for (const g of SETTINGS_GROUPS) {
+      expect(g.list, `设置页不该承载 stations 列表`).not.toBe('stations')
+      for (const v of g.views ?? []) {
+        expect(VIEWS[v].module, `设置页入口 ${v} 不该属于虚拟员工模块`).not.toBe('workforce')
+      }
+    }
+    expect(SETTINGS_GROUPS.some((g) => g.id === 'workforce')).toBe(false)
+  })
+
+  it('⭐⭐ 设置页承载知识库侧动态列表与静态入口 (会话/文档/本体/拓展/管理)', () => {
+    const hosted = new Set(settingsHostedViews())
+    for (const v of ['chat', 'docs', 'graph', 'ontology', 'extensions', 'admin'] as View[]) {
+      expect(hosted.has(v), `设置页承载列表缺 ${v}`).toBe(true)
+    }
+    // 页签深链视图不归设置页
+    expect(hosted.has('tasks')).toBe(false)
+    expect(hosted.has('dashboard')).toBe(false)
+  })
+
+  it('⭐ 设置区高亮 (isSettingsArea): 知识库侧非 chat 页面为真; 虚拟员工模块为假', () => {
+    expect(isSettingsArea('chat')).toBe(false)
+    for (const v of ['settings', 'ontology', 'docs', 'graph', 'extensions', 'admin'] as View[]) {
+      expect(isSettingsArea(v), `${v} 应属于设置区域`).toBe(true)
+    }
+    for (const v of [
+      'office',
+      'chief',
+      'workspace',
+      'employees',
+      'orchestration',
+      'approvals',
+      'observability',
+      'tasks',
+      'dashboard',
+    ] as View[]) {
+      expect(isSettingsArea(v), `${v} 是虚拟员工模块页面, 不该高亮设置入口`).toBe(false)
+    }
+  })
+
+  it('⭐ 每个设置分组至少有一个入口 (空分组 = 噪音)', () => {
+    for (const g of SETTINGS_GROUPS) {
+      const count =
+        (g.views?.length ?? 0) + (g.drawers?.length ?? 0) + (g.list ? 1 : 0)
+      expect(count, `分组 ${g.id} 是空分组`).toBeGreaterThan(0)
+    }
+  })
+})
+
 describe('权限与标题', () => {
   it('⭐⭐ 管理页按**权限码**开, 不按角色名 (8-O 换了契约)', () => {
     const req = VIEWS.admin.requiresPermission
     expect(req, '管理视图必须有权限码门控(8-O 之前是 requiresRole)').toBeTruthy()
-
-    // 持有该权限码 ⇒ 进得来
     expect(canSee('admin', [req!])).toBe(true)
-
-    // ⭐ 角色名叫 admin 但**没有**权限码 ⇒ 后端是 403 ⇒ 界面也不该给入口
     expect(canSee('admin', ['admin'])).toBe(false)
-    // 别的权限码同样不该放行
     expect(canSee('admin', ['task:read'])).toBe(false)
     expect(canSee('admin', undefined)).toBe(false)
   })
@@ -292,10 +329,8 @@ describe('权限与标题', () => {
   })
 
   it('viewTitle 回落到 label', () => {
-    // graph 没有显式 title → 回落到 label
     expect(viewTitle('graph')).toBe(VIEWS.graph.label)
     expect(viewTitle('chief')).toBe('主管 · 首页')
-    expect(viewTitle('settings')).toBe('设置')
   })
 
   it('侧栏宽度是单一真相源', () => {

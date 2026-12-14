@@ -1,23 +1,26 @@
 /**
  * ============================================================
- * shell/ModuleRail.tsx — 应用左栏 (知识库模式只留标准 RAG + 设置)
+ * shell/ModuleRail.tsx — 应用左栏 (知识库 / 虚拟员工双模块可切换)
  * ============================================================
  *
- * ┌ 知识库模式 (2026-12-15) ─────────────────────────────────┐
- * │ ● 标准 RAG 知识库                                        │
+ * ┌ 模块切换器 (知识库 / 虚拟员工) ──────────────────────────┐
+ * │ 知识库: 标准 RAG 知识库                                   │
+ * │ 虚拟员工: 工位 / 编排 / 审批 / 观测                        │
  * │ ── 底部 ── 设置                                          │
  * └──────────────────────────────────────────────────────────┘
  *
- * ⭐⭐ 本轮布局调整:
- *   知识库模式下左栏只保留一个一级页面「标准 RAG 知识库」(chat)；
- *   会话 / 文档 / 图谱 / 本体 / 检索配置 / 虚拟员工 / 系统全部移进
- *   设置页 (components/SettingsPage.tsx)，分组折叠承载。
- *   这里不再渲染模块切换器、分组列表或底部多项设置区 —— 左栏只剩
- *   两个入口，降低导航面噪声。
+ * ⭐⭐ 2026-12-15 布局调整:
+ *   · 「知识库」与「虚拟员工」是**并列的两个大模块**, 左栏顶部
+ *     ModuleSwitch 可随时切换 (模块各记各的最后画布)。
+ *   · 知识库模式左栏只保留一个一级页面「标准 RAG 知识库」(chat)；
+ *     会话 / 文档与图谱 / 本体 / 检索配置 / 拓展 / 管理移进
+ *     设置页 (components/SettingsPage.tsx)，分组折叠承载。
+ *   · 虚拟员工模块保留自己的导航分组 (工位 / 编排 / 审批 / 观测)。
+ *   · 底部统一一枚「设置」入口 (两模块共享)。
  *
  * ⭐ 本组件仍是**名册 30s 轮询的唯一挂载点**:
- *   工位列表搬进设置页之后仍然需要定期刷新忙闲状态；左栏常驻挂载，
- *   由它起一个 30s 计时器即可（保持"唯一触发点"这条纪律）。
+ *   工位列表随模块切换渲染、并已进入设置页以外的独立模块；
+ *   左栏常驻挂载，由它起一个 30s 计时器即可 (保持"唯一触发点"这条纪律)。
  */
 
 import { useEffect } from 'react'
@@ -25,20 +28,33 @@ import { Layout } from 'antd'
 import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  MessageOutlined,
   SettingOutlined,
 } from '@ant-design/icons'
+import ModuleSwitch from './ModuleSwitch'
 import { RailGroup, RailItem } from './RailGroup'
+import StationRailGroup from './StationRailGroup'
 import { useWorkforceStore } from '../stores/workforce'
-import { SIDER_WIDTH, SIDER_COLLAPSED, VIEWS, isSettingsArea, type View } from '../views'
+import {
+  SIDER_WIDTH,
+  SIDER_COLLAPSED,
+  VIEWS,
+  isSettingsArea,
+  railGroupsOf,
+  type Module,
+  type View,
+} from '../views'
 
 const { Sider } = Layout
 
 interface Props {
+  module: Module
   view: View
+  activeEmployeeId: string | null
   collapsed: boolean
   onCollapsedChange: (c: boolean) => void
+  onModuleChange: (m: Module) => void
   onNavigate: (v: View) => void
+  onOpenEmployee: (employeeId: string) => void
   /**
    * ⭐ 2026-11-19 批次 UX-v2 (PRD F-03): 窄屏 (<768px) 时左栏不再是
    *   常驻 260px, 而是**覆盖层抽屉** (fixed, 画布占满 100vw)。
@@ -51,16 +67,21 @@ interface Props {
 }
 
 export default function ModuleRail({
+  module,
   view,
+  activeEmployeeId,
   collapsed,
   onCollapsedChange,
+  onModuleChange,
   onNavigate,
+  onOpenEmployee,
   overlay = false,
   overlayOpen = false,
   onOverlayClose,
 }: Props) {
   const employees = useWorkforceStore((s) => s.employees)
   const loadRoster = useWorkforceStore((s) => s.loadRoster)
+  const groups = railGroupsOf(module)
 
   /* ⭐ 覆盖层形态下**永远是展开的**: 覆盖层本来就是"按需唤出"的,
      再让用户在里面去折叠一次没有意义 (而且折叠态 64px 装不下列表)。
@@ -105,6 +126,7 @@ export default function ModuleRail({
         data-testid="module-rail"
       >
         <div className="module-rail-head">
+          <ModuleSwitch module={module} collapsed={railCollapsed} onModuleChange={onModuleChange} />
           <button
             type="button"
             className="module-rail-collapse"
@@ -116,19 +138,46 @@ export default function ModuleRail({
         </div>
 
         <div className="module-rail-body">
-          <RailGroup title="知识库" collapsed={railCollapsed} hideTitle>
-            <RailItem
-              label={VIEWS.chat.label}
-              icon={<MessageOutlined />}
-              active={view === 'chat'}
-              collapsed={railCollapsed}
-              onClick={() => onNavigate('chat')}
-              testId="rail-view-chat"
-            />
-          </RailGroup>
+          {groups.map((g) => {
+            /* ⭐ 2026-11-19 批次 UX-v2 (设计 IA-1 / P0-2):
+               **单条目组不渲染组标题** —— 静态单条目组只出条目;
+               带动态列表的组(工位)保留标题 (它是**分组**, 不是一条入口)。 */
+            const singleItem = !g.list && g.canvas?.length === 1
+            return (
+              <RailGroup key={g.id} title={g.title} collapsed={railCollapsed} hideTitle={singleItem}>
+                {g.list === 'stations' && (
+                  <StationRailGroup
+                    view={view}
+                    activeEmployeeId={activeEmployeeId}
+                    collapsed={railCollapsed}
+                    onNavigate={onNavigate}
+                    onOpenEmployee={onOpenEmployee}
+                  />
+                )}
+                {g.canvas?.map((v) => {
+                  /* ⚠️ JSX 不接受 `<VIEWS[v].icon />` (计算属性不是 JSX 成员表达式)
+                     ⇒ 先取出组件类型再渲染。 */
+                  const Icon = VIEWS[v].icon
+                  return (
+                    <RailItem
+                      key={v}
+                      /* ⭐ 条目文案取**注册表** (VIEWS[v].label), 不再取组标题 ——
+                         文案的唯一出处是 views.ts (单一真相源)。 */
+                      label={VIEWS[v].label}
+                      icon={<Icon />}
+                      active={view === v}
+                      collapsed={railCollapsed}
+                      onClick={() => onNavigate(v)}
+                      testId={`rail-view-${v}`}
+                    />
+                  )
+                })}
+              </RailGroup>
+            )
+          })}
         </div>
 
-        {/* ---------- 底部唯一设置入口 ---------- */}
+        {/* ---------- 底部唯一设置入口 (两模块共享) ---------- */}
         <div className="module-rail-foot">
           <RailItem
             label={VIEWS.settings.label}

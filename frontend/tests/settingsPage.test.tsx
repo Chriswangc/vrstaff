@@ -4,11 +4,13 @@
  * ============================================================
  *
  * 守的性质 (2026-12-15 布局调整):
- *   1. 其余功能入口都按 SETTINGS_GROUPS 分组住在设置页里;
+ *   1. 知识库侧其余功能入口都按 SETTINGS_GROUPS 分组住在设置页里;
  *   2. 分组可折叠/展开 (aria-expanded + 内容真消失/回来);
  *   3. 点页面入口 → onNavigate 收到原 view id;
- *   4. 动态列表 (会话 / 文档 / 工位) 仍由原组件承载 —— 不复制第二份;
- *   5. 管理入口按 role:manage 权限码过滤。
+ *   4. 动态列表 (会话 / 文档) 仍由原组件承载 —— 不复制第二份;
+ *   5. 管理入口按 role:manage 权限码过滤;
+ *   6. 虚拟员工是**并列模块**、有自己左栏导航 ⇒ 不在设置页里
+ *      (设置页不渲染工位/编排/审批/观测入口)。
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -41,28 +43,34 @@ beforeEach(() => {
 function renderSettings(over: Partial<React.ComponentProps<typeof SettingsPage>> = {}) {
   return render(
     <AntApp>
-      <SettingsPage activeEmployeeId={null} onNavigate={() => {}} onOpenEmployee={() => {}} {...over} />
+      <SettingsPage onNavigate={() => {}} {...over} />
     </AntApp>,
   )
 }
 
 describe('SettingsPage · 分组与入口', () => {
-  it('⭐⭐ 设置页包含全部声明的分组', () => {
+  it('⭐⭐ 设置页包含全部声明的分组 (4 组, 不含虚拟员工模块)', () => {
     renderSettings()
     for (const g of SETTINGS_GROUPS) {
       expect(screen.getByTestId(`settings-group-${g.id}`), `缺分组 ${g.id}`).toBeTruthy()
       expect(screen.getByTestId(`settings-group-toggle-${g.id}`)).toBeTruthy()
     }
+    expect(SETTINGS_GROUPS.map((g) => g.id)).toEqual([
+      'conversations',
+      'documents',
+      'knowledge',
+      'system',
+    ])
   })
 
   it('⭐⭐ 静态视图入口都渲染出来, 点击后 onNavigate 收到原 view id', () => {
     const seen: View[] = []
     renderSettings({ onNavigate: (v) => seen.push(v) })
-    for (const v of ['ontology', 'orchestration', 'approvals', 'observability', 'extensions'] as View[]) {
+    for (const v of ['ontology', 'extensions'] as View[]) {
       const entry = screen.getByTestId(`settings-entry-${v}`)
       fireEvent.click(entry)
     }
-    expect(seen).toEqual(['ontology', 'orchestration', 'approvals', 'observability', 'extensions'])
+    expect(seen).toEqual(['ontology', 'extensions'])
   })
 
   it('⭐⭐ 检索配置入口开抽屉 (名字来自 DRAWER_LABELS)', () => {
@@ -71,14 +79,25 @@ describe('SettingsPage · 分组与入口', () => {
     expect(useDrawerStore.getState().kind).toBe('retrieval-config')
   })
 
-  it('⭐⭐ 动态列表由原组件承载: 会话/文档/工位入口都在设置页里', () => {
+  it('⭐⭐ 动态列表由原组件承载: 会话/文档入口都在设置页里', () => {
     renderSettings()
     expect(screen.getByTestId('sidebar-embedded')).toBeTruthy()
     expect(screen.getByTestId('rail-document-manager')).toBeTruthy()
     expect(screen.getByTestId('rail-graph')).toBeTruthy()
-    expect(screen.getByTestId('rail-office')).toBeTruthy()
-    expect(screen.getByTestId('rail-chief')).toBeTruthy()
-    expect(screen.getByTestId('rail-employees')).toBeTruthy()
+  })
+
+  it('⭐⭐ 虚拟员工入口不在设置页 (它是并列模块, 走左栏顶部模块切换)', () => {
+    renderSettings()
+    for (const id of [
+      'rail-office',
+      'rail-chief',
+      'rail-employees',
+      'settings-entry-orchestration',
+      'settings-entry-approvals',
+      'settings-entry-observability',
+    ]) {
+      expect(screen.queryByTestId(id), `设置页不该出现虚拟员工入口 ${id}`).toBeNull()
+    }
   })
 })
 

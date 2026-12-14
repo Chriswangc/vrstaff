@@ -172,7 +172,7 @@ const CASES = [
         to: "  documents: ['docs'],",
       },
     ],
-    expect: '14 个 view id 一个都可达',
+    expect: 'view id 一个都可达',
     why: '少一个入口 ⇒ view 变成死条目',
   },
   {

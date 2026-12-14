@@ -99,13 +99,16 @@ test.describe('窄屏 · 左栏让位 (浏览器级)', () => {
     await expect(page.getByTestId('module-rail')).toBeHidden({ timeout: 10_000 })
   })
 
-  test('⭐⭐ 可达性并集在窄屏下**不减少** (左栏两入口 + 设置页承载其余功能)', async ({ page }) => {
+  test('⭐⭐ 可达性并集在窄屏下**不减少** (双模块可切换 + 设置页承载知识库侧其余功能)', async ({ page }) => {
     const menu = page.getByTestId('topnav-menu')
+    const rail = page.getByTestId('module-rail')
     await expect(menu).toBeVisible({ timeout: 20_000 })
     await menu.click()
-    await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 10_000 })
+    await expect(rail).toBeVisible({ timeout: 10_000 })
 
-    // 左栏两个入口都在覆盖层里
+    // 顶部模块切换器 (知识库 / 虚拟员工并列) + 知识库左栏两入口
+    await expect(page.getByTestId('module-switch-knowledge')).toBeVisible()
+    await expect(page.getByTestId('module-switch-workforce')).toBeVisible()
     await expect(page.getByTestId('rail-view-chat')).toBeVisible()
     await expect(page.getByTestId('rail-settings')).toBeVisible()
 
@@ -114,19 +117,29 @@ test.describe('窄屏 · 左栏让位 (浏览器级)', () => {
     await expect(page.getByTestId('module-rail-scrim')).toHaveCount(0, { timeout: 10_000 })
     await expect(page.getByTestId('settings-page')).toBeVisible({ timeout: 10_000 })
 
-    // 其余功能入口在设置页里 (会话/文档/本体/虚拟员工各页)
+    // 知识库侧其余入口在设置页里 (会话/文档/本体/系统)
     await expect(page.getByTestId('sidebar-embedded')).toBeVisible()
     await expect(page.getByTestId('rail-document-manager')).toBeVisible()
     await expect(page.getByTestId('rail-graph')).toBeVisible()
     await expect(page.getByTestId('settings-entry-ontology')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-extensions')).toBeVisible()
+    await expect(page.getByTestId('settings-entry-admin')).toBeVisible()
+
+    // 虚拟员工是并列模块: 从覆盖层顶部切过去, 自己的导航分组都在
+    await menu.click()
+    await expect(rail).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('module-switch-workforce').click()
+    // 切模块会收起覆盖层 ⇒ 需要时再唤出
+    if (!(await rail.isVisible().catch(() => false))) {
+      await menu.click()
+    }
+    await expect(rail).toBeVisible({ timeout: 10_000 })
     await expect(page.getByTestId('rail-office')).toBeVisible()
     await expect(page.getByTestId('rail-chief')).toBeVisible()
     await expect(page.getByTestId('rail-employees')).toBeVisible()
-    await expect(page.getByTestId('settings-entry-orchestration')).toBeVisible()
-    await expect(page.getByTestId('settings-entry-approvals')).toBeVisible()
-    await expect(page.getByTestId('settings-entry-observability')).toBeVisible()
-    await expect(page.getByTestId('settings-entry-extensions')).toBeVisible()
-    await expect(page.getByTestId('settings-entry-admin')).toBeVisible()
+    await expect(page.getByTestId('rail-view-orchestration')).toBeVisible()
+    await expect(page.getByTestId('rail-view-approvals')).toBeVisible()
+    await expect(page.getByTestId('rail-view-observability')).toBeVisible()
   })
 
   test('⭐⭐⭐ 左栏底部设置入口在**视口内**(左栏内部滚动, 设置入口不被顶出去)', async ({ page }) => {

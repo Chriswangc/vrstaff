@@ -20,9 +20,9 @@
       · 删 .topnav-pages/.topnav-page* (顶栏不再承担页面导航)
       · 删 .station-*       (工位栏组件已删, 并入左栏「工位」组)
       · 删 .msgdock-panel/.msgdock-item* (通知面板改走右抽屉)
-      · 新增 .module-rail-* / .rail-* / .notification-*
-   ⚠️ 2026-12-15 知识库模式布局收敛: 左栏只剩标准 RAG 知识库 + 设置两枚入口
-      · 删 .module-switch-* (ModuleSwitch 组件退场)
+      · 新增 .module-rail-* / .rail-* / .module-switch-* / .notification-*
+   ⚠️ 2026-12-15 知识库模式布局收敛: 知识库侧左栏只剩标准 RAG 知识库 + 设置;
+      虚拟员工仍是并列模块, 顶部模块切换器 (.module-switch-*) 保留
       · 删 .canvas-toolbar (对话页检索工具条退场, 检索配置入口收进设置页)
    ============================================================ */
 
@@ -31,7 +31,8 @@
    ------------------------------------------------------------
    ⭐ 纪律同上: 只放类, 色值一律 var()。
    ⭐ 2026-10-29: 顶栏瘦身为品牌条 —— 只剩品牌位 + 用户菜单。
-     页面导航全部下放到左栏（2026-12-15 起只留标准 RAG 知识库 + 设置）。
+     页面导航全部下放到左栏的模块切换器与分组（2026-12-15 起知识库模式
+     左栏只留标准 RAG 知识库 + 设置，虚拟员工仍是并列模块）。
    ============================================================ */
 
 .topnav {
@@ -204,21 +205,107 @@
 }
 
 /* ============================================================
-   折叠态左栏头部 (2026-12-15)
+   模块切换器 (ModuleSwitch)
    ------------------------------------------------------------
-   ⭐ 模块切换器已随「知识库模式只留标准 RAG + 设置」移进设置页；
-     折叠态头部只剩折叠钮 ⇒ 竖排居中, 与条目图标轴对齐。
+   ⭐ 2026-10-29 用户要求: 知识库 / 虚拟员工 由**竖排**改成**水平按钮排布**。
+     竖排的代价有两个: ① 左栏头部被撑成两行高, 与下面的分组标题抢注意力;
+     ② 还要额外挂一个"当前模块名"标题才说清自己在哪 —— 而激活分段上的
+        文字本身就写着模块名, 那个标题纯属重复。
+     ⇒ 横排之后: 头部一行高, 两个入口一眼扫完, 标题随之删除。
+   ⭐ 视觉语言: 一条**轨道**(--bg-hover 浅灰) + 两个**分段**,
+     激活段白底浮起(--bg-canvas + --shadow-xs) —— 与左栏其它
+     "弱底 + 发丝边 + 极淡投影"的控件同款。
    ============================================================ */
 
-.module-rail.ant-layout-sider-collapsed .module-rail-head {
+.module-switch {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+}
+
+.module-switch-item {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  gap: var(--space-2);
+  /* ⭐ 等宽: 两个模块字数不同(知识库 3 字 / 虚拟员工 4 字),
+     不等宽会让轨道歪掉, 且切换时视觉重心在跳。 */
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color var(--motion-base) var(--vibrancy-ease), color var(--motion-base) var(--vibrancy-ease);
+}
+
+.module-switch-item:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+/* 模块名文字。
+   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
+   文字靠继承按钮的 font-size/color, 而轨道在窄屏/折叠态很窄,
+   "知识库"与"虚拟员工"字数不同 ⇒ 谁先被截断是**运气**。
+   ⇒ 规则写明: 文字可以省略号, 但**图标永远保留**(先丢字不丢图标)。 */
+.module-switch-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 激活态: 白底浮起 (分段控件的通用语言) */
+.module-switch-item-active {
+  background: var(--bg-canvas);
+  color: var(--brand-text);
+  font-weight: 500;
+  box-shadow: var(--shadow-xs);
+}
+
+/* 折叠态 (64px 图标条): 头部一行塞不下"两个分段 + 折叠钮"
+   ⇒ 头部转竖排: 分段行在上, 折叠钮在下; 分段本身保持**横排**
+   (用户要的是水平排布, 折叠态也遵守)。 */
+.module-rail.ant-layout-sider-collapsed .module-rail-head {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   padding: 8px 4px;
 }
 
 /* ⚠️ 展开态的折叠钮靠 `margin-left:auto` 顶到右端;
-   折叠态头部只剩它自己 ⇒ 归零否则会偏右而不是居中。 */
+   折叠态头部转**竖排**后, auto margin 会把它顶到右边而不是居中 ⇒ 归零。 */
 .module-rail.ant-layout-sider-collapsed .module-rail-collapse {
   margin-left: 0;
+}
+
+.module-rail.ant-layout-sider-collapsed .module-switch {
+  width: 100%;
+  gap: var(--space-1);
+  /* ⚠️ 轨道底**保留**: 左栏本身是白的(--bg-canvas), 去掉轨道的话
+     激活段 = 白底 + 极淡投影, 当前在哪个模块几乎看不出来。
+     灰色轨道 + 白色激活段才读得出"选中的是哪一个"。 */
+  padding: var(--space-1);
+}
+
+.module-rail.ant-layout-sider-collapsed .module-switch-item {
+  padding: 0;
+  height: 24px;
 }
 
 /* ============================================================

@@ -4,13 +4,15 @@
  * ============================================================
  *
  * ┌ TopNav 品牌条 (品牌位 + 用户菜单, **无页面导航**) ──────────────────┐
- * ├ ModuleRail (260px: 标准 RAG 知识库 + 设置) ┬ Content 主画布 ────────┐
- * │   ● 标准 RAG 知识库                         │  (无页头; 设置页承载其余入口) │
- * │   ── 底部 ── 设置                           │  [MessageDock]      │
- * │                                             │  [AppDrawer]        │
+ * ├ ModuleRail (260px: 模块切换 + 分组 + 设置) ┬ Content 主画布 ────────┐
+ * │  [知识库][虚拟员工]                        │  (无页头; 知识库侧其余入口  │
+ * │  知识库: 标准 RAG 知识库                    │   由 SettingsPage 承载)    │
+ * │  虚拟员工: 工位 / 编排 / 审批 / 观测         │  [MessageDock]      │
+ * │  底部: 设置                                │  [AppDrawer]        │
  * └─────────────────────────────────────────────┴─────────────────────┘
- * ⭐ 2026-12-15: 知识库模式左栏只留「标准 RAG 知识库」一个一级页面；
- *   其余功能入口全部由 SettingsPage 分组折叠承载（功能实现不变）。
+ * ⭐ 2026-12-15: 知识库与虚拟员工仍是**并列的两个大模块**、左栏顶部可切换；
+ *   知识库模式左栏只留「标准 RAG 知识库」一个一级页面，其余知识库侧入口
+ *   由 SettingsPage 分组折叠承载（功能实现不变）；虚拟员工保留自己的左栏导航。
  *
  * ⭐⭐ 与上一轮的三栏架构相比, 结构性变化:
  *   1. **模块是一等公民**: `module` 是 state, 两个模块各记各的最后画布,
@@ -201,6 +203,14 @@ export default function App() {
     [openDrawer, closeDrawer],
   )
 
+  /** 切换顶部模块 (知识库 / 虚拟员工)。各模块各自记住最后画布。 */
+  const switchModule = useCallback((m: Module) => {
+    moduleRef.current = m
+    setModule(m)
+    // 窄屏覆盖层: 切模块后左栏收起 (否则左栏盖住新模块的画布)
+    setRailOpen(false)
+  }, [])
+
   const openEmployee = useCallback(
     (employeeId: string) => {
       setActiveEmployeeId(employeeId)
@@ -273,10 +283,14 @@ export default function App() {
         {/* 左栏自带 Sider (width/collapsedWidth 是 props, 读不到 CSS var,
             宽度真相源 = views.ts 的 SIDER_WIDTH / SIDER_COLLAPSED) */}
         <ModuleRail
+          module={module}
           view={view}
+          activeEmployeeId={activeEmployeeId}
           collapsed={navCollapsed}
           onCollapsedChange={setNavCollapsed}
+          onModuleChange={switchModule}
           onNavigate={(v) => navigate(v)}
+          onOpenEmployee={openEmployee}
           /* ⭐ 窄屏: 左栏变覆盖层 (fixed ⇒ 画布占满 100vw) */
           overlay={narrow}
           overlayOpen={narrow && railOpen}
@@ -295,14 +309,8 @@ export default function App() {
             {/* ---------- 知识库模块 ---------- */}
             {view === 'chat' && <ChatRetrievalPage />}
 
-            {/* ⭐ 2026-12-15: 设置页 —— 知识库模式下的其余功能入口 */}
-            {view === 'settings' && (
-              <SettingsPage
-                activeEmployeeId={activeEmployeeId}
-                onNavigate={(v) => navigate(v)}
-                onOpenEmployee={openEmployee}
-              />
-            )}
+            {/* ⭐ 2026-12-15: 设置页 —— 知识库模式下收进来的其余功能入口 */}
+            {view === 'settings' && <SettingsPage onNavigate={(v) => navigate(v)} />}
 
             {view === 'ontology' && <OntologyView />}
 
@@ -319,7 +327,7 @@ export default function App() {
                   <Empty
                     description={
                       <span className="app-empty-hint">
-                        先从「设置 → 虚拟员工」的工位里选一个员工，或回
+                        先从左侧「工位」组选一个员工，或回
                         <a
                           onClick={() => navigate('employees')}
                           className="app-empty-link"

@@ -95,7 +95,7 @@ describe('抽屉目的地的名字只有一个出处 (PRD F-11)', () => {
   it('⭐⭐⭐ 设置页入口的名字 = 注册表里的名字', () => {
     render(
       <AntApp>
-        <SettingsPage activeEmployeeId={null} onNavigate={() => {}} onOpenEmployee={() => {}} />
+        <SettingsPage onNavigate={() => {}} />
       </AntApp>,
     )
     const item = screen.getByTestId('settings-entry-drawer-retrieval-config')
@@ -115,7 +115,7 @@ describe('抽屉目的地的名字只有一个出处 (PRD F-11)', () => {
   it('⭐⭐ 点设置页入口 ⇒ 开的正是这个目的地', () => {
     render(
       <AntApp>
-        <SettingsPage activeEmployeeId={null} onNavigate={() => {}} onOpenEmployee={() => {}} />
+        <SettingsPage onNavigate={() => {}} />
       </AntApp>,
     )
     screen.getByTestId('settings-entry-drawer-retrieval-config').click()

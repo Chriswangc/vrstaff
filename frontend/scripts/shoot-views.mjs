@@ -103,17 +103,26 @@ const empId = await page.evaluate(async () => {
 console.log('EMPLOYEE:', empId)
 
 /**
- * ⭐ 2026-12-15 知识库模式布局收敛后的导航钩子:
- *   左栏只有「标准 RAG 知识库」(rail-view-chat) 与「设置」(rail-settings)。
- *   其余入口全部在设置页里 —— 先点 rail-settings 打开设置页再点对应入口。
+ * ⭐ 2026-12-15 布局调整后的导航钩子:
+ *   知识库与虚拟员工是并列的两个大模块, 左栏顶部模块切换器可切换。
+ *   知识库模式左栏只有「标准 RAG 知识库」(rail-view-chat) 与「设置」(rail-settings),
+ *   知识库侧其余入口在设置页里; 虚拟员工保留自己的左栏导航分组。
  */
+async function gotoModule(module) {
+  await page.getByTestId(`module-switch-${module}`).click({ timeout: 8000 })
+  await page.getByTestId('module-rail').waitFor({ state: 'visible', timeout: 8000 })
+  await page.waitForTimeout(300)
+}
+
 async function openSettings() {
+  await gotoModule('knowledge')
   await page.getByTestId('rail-settings').click({ timeout: 8000 })
   await page.getByTestId('settings-page').waitFor({ state: 'visible', timeout: 8000 })
   await page.waitForTimeout(400)
 }
 
 async function gotoChat() {
+  await gotoModule('knowledge')
   await page.getByTestId('rail-view-chat').click({ timeout: 8000 })
   await page.waitForTimeout(400)
 }
@@ -136,40 +145,40 @@ const SHOTS = {
     await openSettings()
     await page.getByTestId('rail-graph').click({ timeout: 8000 })
   },
-  // ---------- 虚拟员工 ----------
+  // ---------- 虚拟员工模块 (与知识库并列, 顶部切换) ----------
   office: async () => {
-    await openSettings()
+    await gotoModule('workforce')
     await page.getByTestId('rail-office').click({ timeout: 8000 })
   },
   chief: async () => {
-    await openSettings()
+    await gotoModule('workforce')
     await page.getByTestId('rail-chief').click({ timeout: 8000 })
   },
   employees: async () => {
-    await openSettings()
+    await gotoModule('workforce')
     await page.getByTestId('rail-employees').click({ timeout: 8000 })
   },
   orchestration: async () => {
-    await openSettings()
-    await page.getByTestId('settings-entry-orchestration').click({ timeout: 8000 })
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-orchestration').click({ timeout: 8000 })
   },
   approvals: async () => {
-    await openSettings()
-    await page.getByTestId('settings-entry-approvals').click({ timeout: 8000 })
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-approvals').click({ timeout: 8000 })
   },
   observability: async () => {
-    await openSettings()
-    await page.getByTestId('settings-entry-observability').click({ timeout: 8000 })
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-observability').click({ timeout: 8000 })
   },
   // ---------- 深链 (画布不变, 只切页签) ----------
   tasks: async () => {
-    await openSettings()
-    await page.getByTestId('settings-entry-orchestration').click({ timeout: 8000 })
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-orchestration').click({ timeout: 8000 })
     await page.getByText('任务台', { exact: true }).click({ timeout: 8000 })
   },
   dashboard: async () => {
-    await openSettings()
-    await page.getByTestId('settings-entry-observability').click({ timeout: 8000 })
+    await gotoModule('workforce')
+    await page.getByTestId('rail-view-observability').click({ timeout: 8000 })
     await page.getByText('运行大盘', { exact: true }).click({ timeout: 8000 })
   },
   // ---------- 系统 ----------
@@ -178,7 +187,7 @@ const SHOTS = {
     await page.getByTestId('settings-entry-extensions').click({ timeout: 8000 })
   },
   workspace: async () => {
-    await openSettings()
+    await gotoModule('workforce')
     await page.getByTestId(`rail-employee-${empId}`).click({ timeout: 8000 })
   },
 }
@@ -238,7 +247,7 @@ const ALL_SHOTS = [
 try {
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForTimeout(1200)
-  await openSettings()
+  await gotoModule('workforce')
   await page.getByTestId('rail-office').click({ timeout: 8000 })
   await page.waitForTimeout(2200)
   const running = await page

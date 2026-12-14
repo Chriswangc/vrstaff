@@ -31,7 +31,7 @@
 
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoView, openSettings } from './nav'
+import { gotoModule, gotoView, openSettings } from './nav'
 import { apiGet, apiDocuments, uploadProbeDocument, deleteProbeDocument, type ProbeDocument } from './api'
 import { createRole, createUser, freshContext, loginAs } from './roles'
 
@@ -47,18 +47,19 @@ interface EmployeeItem {
   title: string
 }
 
-/** 打开设置页 (虚拟员工入口收在设置页的「虚拟员工」组里)。 */
+/** 切到虚拟员工模块并等左栏工位组渲染出来 (知识库 / 虚拟员工是并列模块)。 */
 async function openWorkforce(page: Page): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-  await openSettings(page)
+  await gotoModule(page, 'workforce')
+  await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 10_000 })
 }
 
-/** 点设置页工位组里的某个员工 → 进他的工作台。 */
+/** 点虚拟员工模块左栏工位组里的某个员工 → 进他的工作台。 */
 async function openEmployeeWorkspace(page: Page, employeeId: string): Promise<void> {
   await openWorkforce(page)
   const railItem = page.getByTestId(`rail-employee-${employeeId}`)
-  await expect(railItem, `设置页没出现员工 ${employeeId}`).toBeVisible({ timeout: 30_000 })
+  await expect(railItem, `左栏没出现员工 ${employeeId}`).toBeVisible({ timeout: 30_000 })
   await railItem.click()
   await expect(page.getByRole('tab', { name: '对话' })).toBeVisible({ timeout: 30_000 })
 }
