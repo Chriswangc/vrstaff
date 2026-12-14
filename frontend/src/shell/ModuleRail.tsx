@@ -86,6 +86,9 @@ export default function ModuleRail({
   const employees = useWorkforceStore((s) => s.employees)
   const loadRoster = useWorkforceStore((s) => s.loadRoster)
   const groups = railGroupsOf(module)
+  // ⭐ 2026-12-15 沉浸式会话区: 带会话列表的左栏 (知识库) 由本容器承担滚动,
+  //   滚动条隐藏 (见 shell.css `.module-rail-body-immersive`), 但仍可原生滚动。
+  const hasConversationList = groups.some((g) => g.list === 'conversations')
 
   /* ⭐ 覆盖层形态下**永远是展开的**: 覆盖层本来就是"按需唤出"的,
      再让用户在里面去折叠一次没有意义 (而且折叠态 64px 装不下列表)。
@@ -141,7 +144,11 @@ export default function ModuleRail({
           </button>
         </div>
 
-        <div className="module-rail-body">
+        <div
+          className={
+            'module-rail-body' + (hasConversationList ? ' module-rail-body-immersive' : '')
+          }
+        >
           {groups.map((g) => {
             /* ⭐ 2026-11-19 批次 UX-v2 (设计 IA-1 / P0-2):
                **单条目组不渲染组标题** —— 静态单条目组只出条目;

@@ -197,6 +197,18 @@
   padding: 4px 0 12px;
 }
 
+/* ⭐ 2026-12-15 沉浸式会话区: 知识库左栏里的会话列表不自建滚动面板,
+   滚动由本容器承担; 这里把滚动条隐去 (scrollbar-width + WebKit 伪元素),
+   但保留原生滚动能力 (滚轮 / 触控板 / 键盘) ⇒ 内容全部够得到,
+   不是 overflow: hidden 那种"裁掉一截"。虚拟员工左栏不受影响。 */
+.module-rail-body-immersive {
+  scrollbar-width: none;
+}
+
+.module-rail-body-immersive::-webkit-scrollbar {
+  display: none;
+}
+
 /* 底部: 设置区 */
 .module-rail-foot {
   border-top: 1px solid var(--border-subtle);

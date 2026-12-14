@@ -120,6 +120,31 @@ test.describe('应用左栏（浏览器级）', () => {
     expect(styles.sectionBorderBottom, '内嵌态顶部区块不应有分隔线').toBe('0px')
   })
 
+  test('⭐ 会话区域不显示滚动条、也不自成滚动面板（滚动归左栏主体，内容仍可滚）', async ({ page }) => {
+    await page.goto('/')
+    const embedded = page.getByTestId('sidebar-embedded')
+    await expect(embedded).toBeVisible({ timeout: 20_000 })
+    const st = await embedded.evaluate((el) => {
+      const panelCs = getComputedStyle(el)
+      const list = el.querySelector('.chat-side-scroll-list')
+      const railBody = el.closest('.module-rail-body')
+      if (!list || !railBody) return null
+      return {
+        maxHeight: panelCs.maxHeight,
+        listOverflowY: getComputedStyle(list).overflowY,
+        bodyOverflowY: getComputedStyle(railBody).overflowY,
+        bodyScrollbarWidth: getComputedStyle(railBody).scrollbarWidth,
+      }
+    })
+    expect(st, '拿不到会话列表或左栏主体').not.toBeNull()
+    // 自然高度 + 列表不自建滚动 ⇒ 不是独立滚动面板
+    expect(st!.maxHeight, '内嵌会话面板不应有高度上限').toBe('none')
+    expect(st!.listOverflowY, '内嵌会话列表不应自己滚动').toBe('visible')
+    // 滚动由左栏主体承担，滚动条被隐藏（scrollbar-width: none）但 overflow 仍为 auto ⇒ 可滚
+    expect(st!.bodyOverflowY, '左栏主体必须仍可滚动（否则内容会被裁掉）').toBe('auto')
+    expect(st!.bodyScrollbarWidth, '会话左栏应隐藏滚动条').toBe('none')
+  })
+
   test('⭐ 折叠态: 头部与两枚入口不溢出（都在左栏内可点）', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 20_000 })

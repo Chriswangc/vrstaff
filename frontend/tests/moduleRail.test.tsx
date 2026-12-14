@@ -107,6 +107,22 @@ describe('ModuleRail · 对话管理（会话分组，恢复 master 原形态）
     expect(screen.getByPlaceholderText('搜索历史会话')).toBeTruthy()
   })
 
+  it('⭐ 沉浸滚动类只挂在带会话列表的左栏（知识库），虚拟员工左栏不受影响', () => {
+    const kb = renderRail({ module: 'knowledge' })
+    expect(
+      kb.container.querySelector('.module-rail-body-immersive'),
+      '知识库左栏主体应带沉浸滚动类（隐藏滚动条）',
+    ).toBeTruthy()
+    kb.unmount()
+
+    const wf = renderRail({ module: 'workforce' })
+    expect(
+      wf.container.querySelector('.module-rail-body-immersive'),
+      '虚拟员工左栏不应被隐藏滚动条（本次只改会话区域）',
+    ).toBeNull()
+    wf.unmount()
+  })
+
   it('⭐⭐ 在非对话画布上点「新建会话」→ onNavigate(chat) 切回默认主画布', () => {
     const seen: View[] = []
     renderRail({ module: 'knowledge', view: 'settings', onNavigate: (v) => seen.push(v) })

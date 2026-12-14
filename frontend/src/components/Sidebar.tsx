@@ -15,7 +15,7 @@
  *   Conversations 的 groupable 表达; 他人对话是敏感内容, 排序永远在后。
  */
 
-import { useMemo, useState, useCallback } from 'react'
+import { useMemo, useState, useCallback, useEffect, useRef } from 'react'
 import { Button, Input, Modal, App as AntApp } from 'antd'
 import {
   PlusOutlined,
@@ -259,13 +259,25 @@ export default function Sidebar({
     : filteredMine
   const othersCount = serverOthersCount !== undefined ? serverOthersCount : filteredOthers
 
-  const handleListScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget
-    // 提前 200px 触发, 否则用户要滚到最底才看到加载, 体感是"卡一下"
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 200) {
-      void loadMore()
+  // ⭐ 2026-12-15 沉浸式会话区: 内嵌态的会话列表不再自带滚动
+  //   (`.chat-side-scroll-list` 改为 overflow: visible), 实际滚动发生在
+  //   左栏主体 `.module-rail-body` ⇒ 滚动加载更多的监听必须挂在**那个**
+  //   滚动容器上, 否则「向下滚动加载更多」会静默失效、第 51 条起永远够不到。
+  //   独立形态没有 rail 祖先时回退到列表自身。
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const scroller = list.closest<HTMLElement>('.module-rail-body') ?? list
+    const onScroll = () => {
+      // 提前 200px 触发, 否则用户要滚到最底才看到加载, 体感是"卡一下"
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 200) {
+        void loadMore()
+      }
     }
-  }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [loadMore])
 
   const openRename = (convId: string, title: string) => {
     setRenameTarget({ id: convId, title } as Conversation)
@@ -395,8 +407,8 @@ export default function Sidebar({
         </button>
       )}
 
-      {/* 会话列表 — Conversations 组件外壳, 外层滚动容器承担分页 */}
-      <div className="chat-side-scroll-list" onScroll={handleListScroll}>
+      {/* 会话列表 — Conversations 组件外壳 (内嵌态不做独立滚动面板, 滚动归左栏主体) */}
+      <div className="chat-side-scroll-list" ref={listRef}>
         {/* ⭐⭐⭐ 8-K: **搜索优先**判空。
             旧顺序是「列表为空 ⇒ 暂无历史会话 / 过滤后为空 ⇒ 无匹配结果」;
             而搜索改成服务端之后, 搜一个不存在的词会让**列表本身**变成空

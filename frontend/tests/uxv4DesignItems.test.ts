@@ -25,12 +25,14 @@ const SRC = join(__dirname, '..', 'src')
 const STYLES = join(SRC, 'styles')
 
 const CHAT_CSS = readFileSync(join(STYLES, 'views', 'chat.css'), 'utf-8')
+const SHELL_CSS = readFileSync(join(STYLES, 'shell.css'), 'utf-8')
 const EMPLOYEES_CSS = readFileSync(join(STYLES, 'views', 'employees.css'), 'utf-8')
 const EMPLOYEES_PAGE = readFileSync(join(SRC, 'components', 'pages', 'EmployeesPage.tsx'), 'utf-8')
 const ORCH_PAGE = readFileSync(join(SRC, 'components', 'pages', 'OrchestrationPage.tsx'), 'utf-8')
 const OBS_PAGE = readFileSync(join(SRC, 'components', 'pages', 'ObservabilityPage.tsx'), 'utf-8')
 const WORKSPACE = readFileSync(join(SRC, 'components', 'EmployeeWorkspace.tsx'), 'utf-8')
 const SIDEBAR = readFileSync(join(SRC, 'components', 'Sidebar.tsx'), 'utf-8')
+const MODULE_RAIL = readFileSync(join(SRC, 'shell', 'ModuleRail.tsx'), 'utf-8')
 
 /** 剥掉 TS 注释 —— 本仓库的纪律是"凡是判断都写进注释", 不剥会假红。 */
 function stripComments(src: string): string {
@@ -111,24 +113,53 @@ describe('设计 P1-11 · 编排/观测的说明文案从工具条移进卡片',
   })
 })
 
-describe('设计 P1-13 · 会话列表定高滚动 + 「文档」「会话」两组同屏', () => {
-  it('⭐⭐ 内嵌会话面板有**定高**上限(否则会把下面的「文档」组顶出屏)', () => {
+describe('设计 P1-13 · 会话区域沉浸式融入左栏（不自建滚动面板 / 滚动条隐藏但可滚）', () => {
+  // ⚠️ 原 P1-13 守的是「会话 + 文档两组同屏 ⇒ 会话列表定高滚动」；
+  //   2026-12-15 布局调整后文档组已移入设置页，用户要求会话区域不显示任何
+  //   滚动条、也不做成独立滚动面板 ⇒ 判据改为「展开自然高度 + 滚动归左栏主体」。
+  it('⭐⭐ 内嵌会话面板不再定高/裁剪（max-height: none），高度随内容', () => {
     const body = ruleBody(CHAT_CSS, '.side-panel--embedded')
     expect(body, 'chat.css 里没有 .side-panel--embedded 规则').not.toBe('')
-    expect(
-      body,
-      '内嵌会话面板没有 max-height ⇒ 会话列表按内容长高 ⇒「文档」组被顶出屏',
-    ).toMatch(/max-height:\s*[^;]+;/)
+    expect(body, '内嵌会话面板又出现定高上限 ⇒ 会变成独立滚动面板').toMatch(
+      /max-height:\s*none;/,
+    )
   })
 
-  it('⭐⭐ 列表容器带 min-height: 0 (flex 子项默认 min-height:auto ⇒ 撑破容器)', () => {
-    const body = ruleBody(CHAT_CSS, '.chat-side-scroll-list')
-    expect(body, 'chat.css 里没有 .chat-side-scroll-list 规则').not.toBe('')
+  it('⭐⭐ 内嵌态会话列表 overflow: visible（不自建滚动面板，滚动交给左栏主体）', () => {
+    const embeddedList = ruleBody(CHAT_CSS, '.side-panel--embedded .chat-side-scroll-list')
     expect(
-      body,
-      '列表容器缺 min-height: 0 ⇒ 内部的 overflow:auto 形同虚设, 列表撑破面板',
-    ).toMatch(/min-height:\s*0;/)
-    expect(body, '列表容器必须自己滚动').toMatch(/overflow:\s*auto;/)
+      embeddedList,
+      'chat.css 里没有 .side-panel--embedded .chat-side-scroll-list 覆盖规则',
+    ).not.toBe('')
+    expect(
+      embeddedList,
+      '内嵌态会话列表还在自己滚动 (overflow: auto) ⇒ 又成了独立滚动面板',
+    ).toMatch(/overflow:\s*visible;/)
+    expect(
+      stripComments(CHAT_CSS),
+      'chat.css 缺少 .chat-side-scroll-list 基础规则',
+    ).toMatch(/\.chat-side-scroll-list\s*\{[^}]*overflow:\s*auto;/)
+  })
+
+  it('⭐⭐ 左栏主体承担滚动且隐藏滚动条（可滚但看不见，内容够得到）', () => {
+    const railBody = ruleBody(SHELL_CSS, '.module-rail-body')
+    expect(railBody, 'shell.css 里没有 .module-rail-body 规则').not.toBe('')
+    expect(railBody, '左栏主体必须仍是可滚动容器（否则列表下方会被裁掉）').toMatch(
+      /overflow-y:\s*auto;/,
+    )
+    const immersive = ruleBody(SHELL_CSS, '.module-rail-body-immersive')
+    expect(immersive, 'shell.css 里没有 .module-rail-body-immersive 规则').not.toBe('')
+    expect(immersive, '会话左栏没有隐藏滚动条 (scrollbar-width: none)').toMatch(
+      /scrollbar-width:\s*none;/,
+    )
+    expect(
+      stripComments(SHELL_CSS),
+      '会话左栏缺少 WebKit 滚动条隐藏规则',
+    ).toMatch(/\.module-rail-body-immersive::-webkit-scrollbar\s*\{[^}]*display:\s*none;/)
+    expect(
+      stripComments(MODULE_RAIL),
+      'ModuleRail 没把 .module-rail-body-immersive 挂到带会话列表的左栏',
+    ).toMatch(/module-rail-body-immersive/)
   })
 
   it('⭐⭐ 面板容器不再用内联样式(两种形态各有自己的类)', () => {
@@ -143,6 +174,7 @@ describe('设计 P1-13 · 会话列表定高滚动 + 「文档」「会话」两
   it('⭐⭐ 反向自检: 判据本身能看见规则(扫描器失明 = 守卫假绿)', () => {
     expect(ruleBody(CHAT_CSS, '.side-panel--embedded')).not.toBe('')
     expect(ruleBody(CHAT_CSS, '.side-panel--nonexistent')).toBe('')
+    expect(ruleBody(SHELL_CSS, '.module-rail-body-immersive')).not.toBe('')
   })
 })
 

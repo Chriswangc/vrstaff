@@ -550,19 +550,18 @@
 /* 内嵌形态 (应用左栏的「会话」分组): 撑满父级, 不自带宽度与右边框 */
 .side-panel--embedded
 {
+  /* ⭐ 2026-12-15 沉浸式会话区: 不再定高/裁剪成独立滚动面板。
+     旧设计 P1-13 的 max-height 是为「会话 + 文档」两组同屏服务的,
+     现在文档组已移入设置页 ⇒ 会话区自然长高, 滚动交给左栏主体
+     (.module-rail-body, 已在 shell.css 里声明 overflow-y: auto)。 */
+  display: block;
   width: 100%;
-  flex: 1;
+  height: auto;
   min-height: 0;
-  /* ⭐⭐ 设计 P1-13: 会话列表**定高滚动**。
-     此前会话列表按内容长高 (实测自然高度 847px) ⇒ 把下面的「文档」组
-     **顶出屏** ⇒ 1280×800 下「会话」与「文档」两个组标题不同屏。
-     ⇒ 列表自己定高、内部滚动 ⇒ 「文档」组始终在下面可见。
-     ⚠️ 上限取 min(360px, 42vh): 360px 是「四列卡片区 + 文档组标题」的
-        高度预算; 42vh 保证超矮视口 (800px 以下) 不至于把列表压没。 */
-  max-height: min(360px, 42vh);
-  /* ⭐ 2026-12-15: 会话区域融入左栏 —— 透明承接 .module-rail 的玻璃底,
-     不另起卡片、边框或不同底色 (此前 .side-panel 的 --bg-canvas 会在
-     玻璃侧栏里铺出一块白底, 观感上与侧栏分层)。 */
+  max-height: none;
+  overflow: visible;
+  /* 会话区域融入左栏 —— 透明承接 .module-rail 的玻璃底,
+     不另起卡片、边框或不同底色。 */
   background: transparent;
 }
 
@@ -598,6 +597,15 @@
      (设计 P1-13 的「会话列表定高滚动」正是靠这一条才成立)。 */
   min-height: 0;
   overflow: auto;
+}
+
+/* ⭐ 2026-12-15 沉浸式会话区: 内嵌时列表不再自成滚动面板 —
+   高度随内容、不裁剪, 滚动交给左栏主体 (.module-rail-body) 统一承担。
+   独立形态 (.side-panel--standalone) 保留自己的滚动, 不在此列。 */
+.side-panel--embedded .chat-side-scroll-list
+{
+  flex: none;
+  overflow: visible;
 }
 
 /* Sidebar.tsx */
