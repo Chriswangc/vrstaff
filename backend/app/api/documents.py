@@ -85,9 +85,12 @@ def upload_document(
     if not file_type:
         raise HTTPException(400, f"不支持的文件类型: {filename}（支持 PDF/DOCX/MD/TXT）")
 
-    content = file.file.read()
+    # ⭐ 2026-12-16 评审修复: **有界读取** (MAX+1 字节) 再判超限 ——
+    #   此前先 file.file.read() 整文件进内存再比大小 ⇒ 20MB 上限形同虚设
+    #   (内存先被超大请求打爆)。读满 MAX+1 即可判定"超限"。
+    content = file.file.read(MAX_FILE_SIZE + 1)
     if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(400, f"文件超过 20MB 上限（当前 {len(content)/1024/1024:.1f}MB）")
+        raise HTTPException(400, "文件超过 20MB 上限")
 
     # 建记录（processing）+ 写入 author/team/security_level 元数据
     # 默认 public=1 / security=public / status=published, 作者可在权限面板修改

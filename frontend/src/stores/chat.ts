@@ -338,8 +338,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         //   插到半截回答中间 (追问在答案前面, 语义就乱了)。
         //   ⚠️ 用 abort 而不是 reset: abort 会把残余 token 冲出去,
         //   reset 只是丢弃 —— 丢弃会让用户以为自己说的话没被听到。
+        //   ⚠️⭐ 2026-12-16 评审修复: 回调必须**真的把残余写回气泡** ——
+        //   此前传 `() => {}` 把 abort 交回的残余直接丢了 (interrupt 到达时
+        //   引擎按 1.5 字/帧排空远慢于 token 到达 ⇒ 已收到未显示的正文被截断)。
         if (activeBuffer) {
-          activeBuffer.abort(() => {})
+          activeBuffer.abort((rest) => emitToBubble(rest))
+          activeBuffer = null
         }
         // ⭐⭐ 8-V: 追问落在**这一轮所属的会话**上 (同 token 的理由)。
         useConversationStore.getState().appendToMessageOf(writeTarget(), data.question || '')
@@ -594,11 +598,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
     //   正确做法: 交回缓冲, 匀速放完再收尾。
     activeAbort = null
     const buf = activeBuffer
-    activeBuffer = null
     if (buf && buf.pending() > 0) {
-      buf.end(() => set({ isStreaming: false }))
+      // ⚠️⭐ 2026-12-16 评审修复: 排空期间**不清** activeBuffer ——
+      //   用户在这段时间点「停止」(stopGeneration) 必须还能掐掉这个缓冲;
+      //   此前先置 null ⇒ stopGeneration 只看到 null ⇒ 界面弹"已停止"而字还在往下冒。
+      //   排空回调里再清。
+      buf.end(() => {
+        if (activeBuffer === buf) activeBuffer = null
+        set({ isStreaming: false })
+      })
       return
     }
+    activeBuffer = null
     set({ isStreaming: false })
   },
 

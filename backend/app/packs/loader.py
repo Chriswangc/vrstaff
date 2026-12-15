@@ -609,9 +609,23 @@ def load_pack(path: str | Path) -> Pack | PackErrors:
             pack_id=root.name,
         )
 
+    # ⭐ 2026-12-16 评审修复: 顶层不是映射 (yaml 解出 list/str/None) 时下面全部
+    #   `data.get(...)` 都会 AttributeError ⇒ 先按契约返回 PackErrors (不抛)。
+    if not isinstance(data, dict):
+        return PackErrors(
+            field_errors=(
+                FieldError(field="pack.yaml", message="清单顶层必须是映射 (key: value)"),
+            ),
+            pack_id=root.name,
+        )
+
     errors: list[FieldError] = []
     errors.extend(_schema_errors(data, _load_schema()))
-    errors.extend(_semantic_errors(data))
+    if not errors:
+        # ⭐ 2026-12-16 评审修复: schema 不过时**不跑**语义校验 ——
+        #   _semantic_errors 假设字段类型正确, 容器类型不对 (如 safety: "oops")
+        #   会抛 AttributeError, 违反 load_pack「不抛异常, 返回 PackErrors」的契约。
+        errors.extend(_semantic_errors(data))
 
     # 包 id 与目录名一致 —— 否则存储命名空间会与包目录对不上
     pack_id = data.get("id")

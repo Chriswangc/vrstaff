@@ -812,6 +812,11 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
           serverRowsServed: incoming.length,
           hasMore: incoming.length < total,
         }))
+        // ⭐ 2026-12-16 评审修复: 自动选中的会话 (刷新首屏 / 重载回落) 从不经过
+        //   onSelect ⇒ 正文从未拉取: 侧栏高亮着它, 主画布却渲染空态 (历史被藏)。
+        //   补拉一次 —— fetchMessages 自带"已有正文就跳过"守卫, 已加载/流式中不受影响。
+        const activeIdAfter = get().activeConversationId
+        if (activeIdAfter) void get().fetchMessages(activeIdAfter)
       } else {
         // 空列表也要同步 total/hasMore, 否则侧栏会以为"还有更多"而一直转圈
         // ⚠️ 8-H: mineCount/othersCount **也要清**, 否则上一轮的陈旧计数会留在界面上
@@ -971,6 +976,10 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         hasMore: conversations.length < total,
       }
     })
+    // ⭐ 2026-12-16 评审修复: 删掉当前会话后自动回落的新 active 同样没走
+    //   onSelect ⇒ 正文从未拉取 (回落对象是列表行, messages 恒空)。补拉一次。
+    const nextActive = get().activeConversationId
+    if (nextActive && nextActive !== id) void get().fetchMessages(nextActive)
   },
 
   rename: async (id, title) => {

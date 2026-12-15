@@ -62,7 +62,7 @@ import { useProfileStore } from './stores/profile'
 import { useWorkforceStore } from './stores/workforce'
 import { useNarrowViewport } from './hooks/useNarrowViewport'
 import { setUnauthorizedHandler, clearTokens } from './api/client'
-import { type Module, type View, CANVAS_TAB_VIEWS } from './views'
+import { VIEWS, type Module, type View, CANVAS_TAB_VIEWS } from './views'
 import { resolveNavigation } from './shell/navigation'
 
 const { Content, Header } = Layout
@@ -268,6 +268,8 @@ export default function App() {
      ⇒ 由 .content--composer 把 --msgdock-bottom 抬到 108px (composer
      88px + 20px 间距); 其余画布仍贴右下角。 */
   const hasBottomComposer = view === 'chat' || view === 'workspace'
+  const moduleLabel = module === 'knowledge' ? '知识库' : '数字员工'
+  const contextLabel = view === 'chat' ? '知识问答' : VIEWS[view].label
 
   return (
     <Layout className="fe-layout-full">
@@ -278,6 +280,8 @@ export default function App() {
           narrow={narrow}
           railOpen={railOpen}
           onToggleRail={() => setRailOpen((v) => !v)}
+          moduleLabel={moduleLabel}
+          contextLabel={contextLabel}
         />
       </Header>
       <Layout className="fe-layout-fill">

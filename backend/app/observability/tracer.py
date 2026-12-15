@@ -772,7 +772,10 @@ def _citation_meta(outputs: Any) -> dict | None:
     for e in entries:
         if not isinstance(e, dict):
             continue
-        if e.get("unknown"):
+        # ⭐ 2026-12-16 评审修复: 内核 extract_citations 产的字段是 `known`
+        #   (entry 存在与否), 不是 `unknown` ⇒ 两种口径都认, 否则
+        #   citation_unknown 恒为 0、未知编号引用被计入 available (指标说谎)。
+        if e.get("unknown") or e.get("known") is False:
             unknown += 1
             continue
         available += 1

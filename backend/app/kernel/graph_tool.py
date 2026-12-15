@@ -254,7 +254,14 @@ def run_graph_query(question: str, *, pack: Pack) -> str:
             )
 
         scoped = scope_cypher(cypher)
-        rows = _execute(scoped, pack.id)
+        # ⭐ 2026-12-16 评审修复: 把**包**白名单一路透传给执行层的二次校验,
+        #   否则二次校验用内置 IT 白名单 ⇒ 包 schema 合法的 Document 等必被拒。
+        rows = _execute(
+            scoped,
+            pack.id,
+            allowed_labels=allowed_labels,
+            allowed_relations=allowed_relations,
+        )
         if not rows:
             return "[图谱查询] 没有命中任何实体。"
         return "[图谱结果]\n" + json.dumps(rows[:10], ensure_ascii=False, default=str)
@@ -263,10 +270,22 @@ def run_graph_query(question: str, *, pack: Pack) -> str:
         return f"[图谱错误] {type(e).__name__}: {e} —— 请改用 knowledge_search。"
 
 
-def _execute(cypher: str, pack_id: str) -> list[dict]:
-    """只读执行（带包参数）。"""
+def _execute(
+    cypher: str,
+    pack_id: str,
+    *,
+    allowed_labels: list[str] | None = None,
+    allowed_relations: list[str] | None = None,
+) -> list[dict]:
+    """只读执行（带包参数 + 包白名单透传）。"""
     from app.kg.queries import get_neo4j_driver
     from app.retrieval.text2cypher import execute_readonly_cypher
 
     driver = get_neo4j_driver()
-    return execute_readonly_cypher(driver, cypher, {"pack_id": pack_id})
+    return execute_readonly_cypher(
+        driver,
+        cypher,
+        {"pack_id": pack_id},
+        allowed_labels=allowed_labels,
+        allowed_relations=allowed_relations,
+    )

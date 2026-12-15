@@ -44,15 +44,20 @@ def split_turns(messages: list[BaseMessage]) -> list[list[BaseMessage]]:
 
     ⚠️ 第一个用户消息之前的消息（理论上不会有，但 checkpoint 里可能有）
        会被并进第一轮 —— 丢掉它们等于丢上下文。
+
+    ⭐ 2026-12-16 评审修复: 轮次边界此前 off-by-one —— 遇到 human 时把**该
+      条 human** 先收进 current 再切轮 ⇒ `[H1, A1, H2, A2]` 被切成
+      `[[H1], [A1, H2], [A2]]` (上一轮的回答与下一轮的问题同轮) ⇒ 截断
+      `turns[-max_turns:]` 会丢掉**最新一题**却保留它的回答。正确切法:
+      human 消息**开启**一轮, 直到下一条 human 到来。
     """
     turns: list[list[BaseMessage]] = []
     current: list[BaseMessage] = []
     for msg in messages:
-        current.append(msg)
-        if msg.type == "human":
-            if current:
-                turns.append(current)
+        if msg.type == "human" and any(m.type == "human" for m in current):
+            turns.append(current)
             current = []
+        current.append(msg)
     if current:
         turns.append(current)
     return turns
@@ -110,8 +115,10 @@ def plan_history(
 
     total_chars = _text_len(list(messages))
     if total_chars <= char_budget:
-        # 还在预算内 ⇒ 保留原文即可，不值得为省 token 做一次 LLM 调用
-        return kept, older_msgs, False
+        # 还在预算内 ⇒ 保留**全部原文** (不截断也不压), 不值得为省 token 做一次
+        # LLM 调用。⚠️ 2026-12-16 评审修复: 此前返回 kept (仅最近 max_turns 轮)
+        # ⇒ 超轮数但未超预算的旧轮次既没进摘要也没进上下文, 被静默丢弃。
+        return list(messages), [], False
 
     return kept, older_msgs, True
 

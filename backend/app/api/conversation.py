@@ -738,8 +738,11 @@ def create_conversation(
             ).fetchone()
             if existing:
                 # ⚠️ 归属校验: 别人的会话不能被顶掉
+                # ⭐ 2026-12-16 评审修复: 判据改用与改名/删除/置顶同一个
+                #   MANAGE_CONVERSATIONS_PERMISSION —— 此前误用**读**权限
+                #   user:read:any ("查所有用户对话") 放行了**写**(改别人标题)。
                 if existing["user_id"] and existing["user_id"] != user.id:
-                    if not user.has_permission("user:read:any"):
+                    if not user.has_permission(MANAGE_CONVERSATIONS_PERMISSION):
                         raise HTTPException(status_code=409, detail="会话 id 已被占用")
                 conn.execute(
                     "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",

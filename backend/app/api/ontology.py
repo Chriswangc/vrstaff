@@ -415,7 +415,9 @@ def rebuild(
     database_name = str(body.get("database_name") or _default_connection())
     if not database_name:
         return _error(422, "database_name_required", hint="没有默认连接, 必须显式指定 database_name")
-    confirm = bool(body.get("confirm"))
+    # ⭐ 2026-12-16 评审修复: **严格 `is True`** —— body 未做类型校验,
+    #   `bool("false")` 为真 ⇒ 字符串 "false" 也会通过二次确认闸门。
+    confirm = body.get("confirm") is True
     snapshot_id = str(body.get("snapshot_id") or "")
 
     def _run(svc: OntologyService) -> dict[str, Any]:

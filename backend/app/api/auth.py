@@ -165,7 +165,15 @@ def refresh(req: RefreshRequest):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or disabled",
         )
-    roles = user.get("roles", []) or []
+    # ⭐ 2026-12-16 评审修复: `get_user_by_username` 返回的 dict **没有 roles**
+    #   (登录走 LocalAuthProvider.authenticate 才查 get_user_roles 并翻译短名)
+    #   ⇒ 此前 refresh 签发的 access token 的 roles claim 恒为空列表。
+    #   这里按与登录**同一口径**现查: user_roles → RBAC 短名。
+    from app.auth.user_repo import get_user_roles
+    from app.rbac import SYSTEM_ROLE_ID_TO_NAME
+
+    role_ids = get_user_roles(user["id"])
+    roles = [SYSTEM_ROLE_ID_TO_NAME.get(r, r) for r in role_ids]
     access_token = issue_access_token(
         user_id=user["id"],
         username=user["username"],

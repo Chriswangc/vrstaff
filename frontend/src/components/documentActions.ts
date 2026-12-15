@@ -35,8 +35,15 @@ export function useDeleteDocument() {
       okText: '删除',
       okType: 'danger',
       onOk: async () => {
-        await remove(doc.id)
-        message.success('已删除')
+        try {
+          await remove(doc.id)
+          message.success('已删除')
+        } catch (e: any) {
+          // ⭐ 2026-12-16 评审修复: 删除失败不许弹「已删除」 —— 报错并保持弹窗
+          //   (删除没成功, 不该当成功收场)。
+          message.error(e?.message || '删除失败')
+          throw e
+        }
       },
     })
   }

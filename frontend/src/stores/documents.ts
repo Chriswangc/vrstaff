@@ -105,6 +105,10 @@ export const useDocumentsStore = create<DocumentsState>((set, get) => ({
       }))
     } catch (e: any) {
       set({ error: e.message })
+      // ⭐ 2026-12-16 评审修复: 失败必须**抛给调用方** —— 此前吞掉异常,
+      //   documentActions 的 onOk 会在 403/409/500 时照样弹「已删除」成功提示
+      //   (文档实际还在列表与库里)。
+      throw e
     }
   },
 

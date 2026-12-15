@@ -61,12 +61,40 @@ def schema_is_current() -> bool:
             row = conn.execute(
                 "SELECT to_regclass(%s) IS NOT NULL", (f"public.{_SENTINEL_TABLE}",)
             ).fetchone()
-            return bool(row and row[0])
+            if not (row and row[0]):
+                return False
+            # ⭐⭐ 2026-12-16 评审修复 (P1): 哨兵表只证明**基线 (0001)** 已应用 ——
+            #   后续 revision (0002/0003…) 可能没跑 (0001 里就有 agent_traces)。
+            #   此前只看哨兵 ⇒ 已应用 0001 的老库永远跳过 upgrade_head ⇒
+            #   运行时 SELECT c.pinned 直报 UndefinedColumn。⇒ 必须比对
+            #   alembic_version 的记账版本与 head (读 versions/ 不连库)。
+            row = conn.execute(
+                "SELECT to_regclass('public.alembic_version') IS NOT NULL"
+            ).fetchone()
+            if not (row and row[0]):
+                return False
+            ver = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            if ver is None:
+                return False
+            head = _alembic_head()
+            if not head:  # 目录里读不出 head (异常形态) ⇒ 退回哨兵口径
+                return True
+            return str(ver[0]) == head
         finally:
             conn.close()
     except Exception as exc:  # noqa: BLE001 —— 探不通不算"已就位"
         logger.debug("[migrate] schema 快检查失败: %s: %s", type(exc).__name__, exc)
         return False
+
+
+def _alembic_head() -> str | None:
+    """alembic 的 head revision id（只读 versions/ 目录，不连库）。"""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    cfg = Config(_ALEMBIC_INI)
+    cfg.set_main_option("script_location", _ALEMBIC_DIR)
+    return ScriptDirectory.from_config(cfg).get_current_head()
 
 
 def upgrade_head() -> None:

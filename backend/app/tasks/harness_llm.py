@@ -482,6 +482,20 @@ def worker_step(
                     degradations=tuple(degradations),
                 )
 
+            # ⭐ 2026-12-16 评审修复: **每跑一次工具就查一次暂停** —— 此前只在
+            #   整批 tool_calls 之后检查, 同一条 AIMessage 里的后续调用 (含
+            #   finish_step) 会在任务已被总线挂成 WAITING_APPROVAL 后继续执行
+            #   ⇒ 步骤被判成功、任务接着往下跑。
+            if should_pause is not None and should_pause():
+                return WorkerResult(
+                    ok=False,
+                    reason="动作停在待审批，步骤暂停等待人工批准",
+                    kind="waiting_approval",
+                    tool_calls=tool_calls,
+                    paused=True,
+                    degradations=tuple(degradations),
+                )
+
             if name == FINISH_STEP_TOOL:
                 return WorkerResult(
                     ok=True,

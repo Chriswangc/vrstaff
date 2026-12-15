@@ -104,11 +104,11 @@
         #F1F4F7 —— 白卡 (--bg-subtle #FFFFFF) 与画布的明度差从 ~2% 提到
         ~4% ⇒ **卡片在画布上看得见**(此前白卡贴在近白画布上, 只有一条
         1px 描边撑着)。色相仍是同一族冷灰, 不引入新颜色相。 */
-  --bg-app: #F1F4F7;
+  --bg-app: #F4F6F7;
   --bg-canvas: #FFFFFF;
   --bg-subtle: #FFFFFF;
-  --bg-hover: #EEF1F4;
-  --bg-active: #E3E8ED;
+  --bg-hover: #EEF2F3;
+  --bg-active: #E4E9EB;
   --bg-overlay: rgba(13, 23, 34, 0.45);
   --bg-glass: rgba(255, 255, 255, 0.92);
   /* 浅色主题下唯一需要"深面"的场合: 工具提示 / 反色提示条。 */
@@ -130,9 +130,9 @@
   --text-link: var(--brand-text);
 
   /* ---------- 边框: 实色发丝边 (brief 细描边 #E4E9ED 为默认档) ---------- */
-  --border-subtle: #ECF0F4;
-  --border-default: #E4E9ED;
-  --border-strong: #C8D1DA;
+  --border-subtle: #EDF0F2;
+  --border-default: #E0E5E8;
+  --border-strong: #C5CFD4;
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --border-focus 此前声明了却
      **零引用** —— 焦点环的两处 `:focus-visible` 各写一遍 `var(--brand)`,
      刻度被绕开 ⇒ 现在焦点环一律走本 token (值不变)。 */
@@ -255,9 +255,9 @@
         SIDER_COLLAPSED, 改宽度只改那一个文件 —— 这里不再放一份
         (2026-11-07 清理: 删掉零消费且与 views.ts 打架的 --sider-width 240
         / --sider-collapsed / 指向已删 TopBar 的 --topbar-height)。 */
-  --topnav-height: 48px;
+  --topnav-height: 56px;
   --content-max-width: 1600px;
-  --chat-max-width: 1080px;
+  --chat-max-width: 840px;
   /* ---------- 卡片列数 (2026-11-19 批次 UX-v3 · 设计 P0-9) ----------
      ⭐ 为什么列数也要是 token: 主管页四个区块(能力条 / 常见问题 / 团队 /
        快捷入口)此前各写各的 (auto-fit 240px / auto-fill 240px / …)
@@ -437,10 +437,10 @@
      ⚠️ 2026-12-09 曾移除过玻璃拟态, 失败原因是"浅灰纯色底上读出发雾的灰"。
         这次先补环境底、再上材质, 并把材质限定在真正有内容透出的位置。
      单一来源纪律不变: 这里定义 → gen-tokens.mjs → tokens.gen.ts → AntD。 */
-  --vibrancy-glass: rgba(227, 232, 237, 0.82);
+  --vibrancy-glass: #FAFBF9;
   /* 浮起的 FAB 用白玻璃 —— 比结构性面板再亮一档, 读成"浮在内容之上"。 */
   --vibrancy-raised: rgba(255, 255, 255, 0.88);
-  --vibrancy-blur: 20px;
+  --vibrancy-blur: 0px;
   --vibrancy-saturate: 165%;
   --vibrancy-edge-light: rgba(255, 255, 255, 0.9);
   --vibrancy-edge-dark: rgba(16, 24, 40, 0.1);
@@ -943,7 +943,10 @@ body .ant-input:-webkit-autofill:focus {
   animation: rise-in var(--motion-base) var(--ease-out-expo) both;
 }
 
-.rail-divider {
+/* ⚠️ 2026-12-16 评审修复: 必须带 `.rail-expanded` 前缀 —— shell.css 里有同名
+   裸类 (左栏 StationRailGroup 的分组分隔, margin space-2 16px) 且后导入;
+   同权重裸类会被它整条盖掉 ⇒ TraceRail 的分隔线恒带 16px 左右边距。 */
+.rail-expanded .rail-divider {
   height: 1px;
   background: var(--border-subtle);
   margin: var(--space-3) 0;
@@ -1069,7 +1072,15 @@ body .ant-input:-webkit-autofill:focus {
 }
 
 .page-empty.page-empty--panel {
-  padding: var(--space-8) 0;
+  padding: var(--space-6) var(--space-4);
+}
+
+.page-empty--panel .ant-empty-image {
+  display: none;
+}
+
+.page-empty--panel .ant-empty-description {
+  margin-top: 0;
 }
 
 .page-empty-text {

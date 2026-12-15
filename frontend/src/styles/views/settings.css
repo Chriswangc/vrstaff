@@ -21,16 +21,16 @@
 
 .settings-page-head
 {
-  padding-bottom: var(--space-4);
+  padding-bottom: var(--space-5);
   border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 .settings-page-title
 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: var(--weight-display);
   line-height: var(--leading-display);
   color: var(--text-primary);
@@ -39,8 +39,9 @@
 .settings-page-subtitle
 {
   margin: var(--space-2) 0 0;
-  font-size: var(--text-sm);
-  color: var(--text-tertiary);
+  max-width: 720px;
+  font-size: var(--text-base);
+  color: var(--text-secondary);
   line-height: var(--leading-body);
 }
 
@@ -55,7 +56,7 @@
   align-items: baseline;
   gap: var(--space-2);
   width: 100%;
-  padding: var(--space-3) 0;
+  padding: var(--space-4) 0;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -73,7 +74,7 @@
 .settings-group-title
 {
   font-family: var(--font-display);
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   font-weight: var(--weight-display);
   line-height: var(--leading-display);
   color: var(--text-primary);
@@ -82,7 +83,7 @@
 
 .settings-group-desc
 {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--text-tertiary);
   line-height: var(--leading-body);
 }
@@ -97,10 +98,11 @@
 
 .settings-embed
 {
-  padding: var(--space-2);
+  padding: var(--space-4);
   background: var(--bg-canvas);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
 }
 
 .settings-group-list
@@ -115,8 +117,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 36px;
-  padding: var(--space-2) var(--space-3);
+  min-height: 40px;
+  padding: var(--space-2) var(--space-4);
   background: var(--bg-canvas);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);

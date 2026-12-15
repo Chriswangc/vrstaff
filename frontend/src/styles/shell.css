@@ -39,17 +39,12 @@
   height: var(--topnav-height);
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: 0 var(--space-5);
-  /* ⭐ 2026-12-12: 结构性玻璃面 —— 与左栏同一材质口径。
-     底下是 body::before 的中性环境底, blur 才有东西可透;
-     内容区仍不透明, 所以这里不会糊掉任何正文。 */
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
   background: var(--vibrancy-glass);
   backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
   -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
   border-bottom: 1px solid var(--border-default);
-  /* 光影边框的上半边: 一道内缘白高光, 不增加盒模型尺寸。 */
-  box-shadow: inset 0 1px 0 var(--vibrancy-hairline);
   transition: background-color var(--motion-base) var(--vibrancy-ease);
   flex-shrink: 0;
 }
@@ -57,28 +52,37 @@
 /* 品牌位: 左上角。品牌位就是"回家" (回全部员工) */
 .topnav-brand {
   display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
   user-select: none;
   min-width: 0;
 }
 
-/* BrandMark.tsx —— 品牌标记的底容器 (BrandGlyph 画在里面)。
-   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-d): 这条此前在 views/admin.css ——
-   品牌位是**外壳**的东西(顶栏/登录页都用它), 归 shell.css 才找得到。
-   守卫: tests/cssFileSemantics.test.ts。
-   2026-12-13: 正圆 → 12px 圆角方形 (Vibrancy: never rounded-full),
-   与 macOS 应用图标的圆角矩形一致。 */
-.brand-mark-box
-{
+.topnav-brand-mark {
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 64px;
-  height: 64px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+}
+
+.brand-mark-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  background: var(--brand-soft);
   border: 1px solid var(--border-default);
 }
 
@@ -90,11 +94,27 @@
   color: var(--text-primary);
 }
 
-.topnav-brand-sub {
-  font-size: var(--text-xs);
+.topnav-context {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-default);
   color: var(--text-tertiary);
-  /* 窄屏时副标题先退场 (媒体查询见文件尾) */
+  font-size: var(--text-sm);
   white-space: nowrap;
+}
+
+.topnav-context strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.topnav-context-sep {
+  color: var(--text-disabled);
 }
 
 .topnav-right {
@@ -119,16 +139,8 @@
    ============================================================ */
 
 .module-rail {
-  /* ⭐ 2026-12-12: 玻璃侧栏 = macOS Vibrancy 的主落点。
-     ⚠️ antd 的 <Sider> 注入 .ant-layout-sider { background: siderBg }
-        与这条同权重、且运行时排在后 ⇒ 背景色以 antdTheme.Layout.siderBg
-        (= --vibrancy-glass) 为准; 这里重复声明是给静态上下文/测试兜底,
-        backdrop-filter 则只有这条能写 (antd 不管材质)。 */
   background: var(--vibrancy-glass);
-  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
-  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
   border-right: 1px solid var(--border-default);
-  box-shadow: inset 1px 0 0 var(--vibrancy-hairline);
   overflow: hidden;
   height: 100%;
   display: flex;
@@ -157,7 +169,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) 8px;
+  padding: var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
@@ -194,7 +206,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 0 12px;
+  padding: var(--space-2) 0 var(--space-3);
 }
 
 /* ⭐ 2026-12-15 沉浸式会话区: 知识库左栏里的会话列表不自建滚动面板,
@@ -489,8 +501,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 var(--space-4) 0 12px;
+  height: 36px;
+  padding: 0 var(--space-3) 0 var(--space-2);
   border: 1px solid var(--border-default);
   /* 参考纪律: 圆角止于 rounded-xl ⇒ FAB 从全圆角收进 12px, 与卡片同档。 */
   border-radius: var(--radius-lg);
@@ -501,13 +513,11 @@
      ⚠️ 用 --vibrancy-raised(白玻璃)而非外壳的中灰玻璃: 明度顺序要求
         浮层比外壳亮一档, 否则 FAB 会沉进背景里。 */
   background: var(--vibrancy-raised);
-  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
-  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
-  box-shadow: inset 0 1px 0 var(--vibrancy-hairline), var(--shadow-diffusion);
+  box-shadow: inset 0 1px 0 var(--vibrancy-hairline), var(--shadow-sm);
   transition: background-color var(--motion-base) var(--vibrancy-ease),
               border-color var(--motion-base) var(--vibrancy-ease),
               opacity var(--motion-base) var(--vibrancy-ease);
@@ -605,11 +615,9 @@
   color: var(--text-tertiary);
 }
 
-/* 窄屏: 品牌副标题退场 */
-/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 1200 / 768 / 480。
-   此前这里是 1100px —— 刻度散着 ⇒ 断点的含义要靠人记。 */
-@media (max-width: 1200px) {
-  .topnav-brand-sub {
+/* 顶栏保留品牌与用户入口；当前位置在空间不足时先退场。 */
+@media (max-width: 900px) {
+  .topnav-context {
     display: none;
   }
 }

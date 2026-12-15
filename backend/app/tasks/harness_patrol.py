@@ -64,6 +64,22 @@ def sweep_expired_approvals(*, actor: str = "system") -> list[dict]:
     expired = repo.sweep_expired_approvals()
     settled: list[dict] = []
     for ap in expired:
+        # ⭐ 2026-12-16 评审修复: 审批过期 ⇒ 对应的动作行永远等不到批准 ——
+        #   从 PENDING_APPROVAL 收敛为 REJECTED (与"审批被拒"同处置, 审计账本
+        #   闭合; 否则终态任务上留下永久的"等审批"动作行)。
+        if ap.get("action_id"):
+            try:
+                from app.actions.bus import STATUS_REJECTED
+
+                repo.finish_action(
+                    ap["action_id"], STATUS_REJECTED, error="审批超时未决(默认72h), 动作作废"
+                )
+            except Exception as exc:  # noqa: BLE001 - 单行收敛失败不该炸整轮巡检
+                logger.warning(
+                    "[harness_patrol] 收敛过期审批的动作行失败 action_id=%s: %s",
+                    ap.get("action_id"),
+                    exc,
+                )
         task_id = ap["task_id"]
         task = repo.get_task(task_id)
         if task is None:

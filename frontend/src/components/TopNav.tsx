@@ -37,9 +37,18 @@ interface Props {
   /** 左栏覆盖层当前是否展开 (决定按钮的无障碍名) */
   railOpen?: boolean
   onToggleRail?: () => void
+  /** 当前所在模块与画布，由注册表派生，不在顶栏里另存一份导航状态。 */
+  moduleLabel?: string
+  contextLabel?: string
 }
 
-export default function TopNav({ narrow = false, railOpen = false, onToggleRail }: Props) {
+export default function TopNav({
+  narrow = false,
+  railOpen = false,
+  onToggleRail,
+  moduleLabel,
+  contextLabel,
+}: Props) {
   const jumpToView = useNavigationStore((s) => s.jumpToView)
 
   /**
@@ -76,19 +85,24 @@ export default function TopNav({ narrow = false, railOpen = false, onToggleRail 
       )}
 
       {/* 品牌位: 左上角 VRstaff LOGO */}
-      <div
+      <button
+        type="button"
         className="topnav-brand"
         onClick={() => jumpToView(brandLanding)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') jumpToView(brandLanding)
-        }}
       >
-        <BrandGlyph size={24} />
+        <span className="topnav-brand-mark">
+          <BrandGlyph size={18} />
+        </span>
         <span className="topnav-brand-name">VRstaff</span>
-        <span className="topnav-brand-sub">企业知识库智能助手 · 数字员工</span>
-      </div>
+      </button>
+
+      {moduleLabel && contextLabel && (
+        <div className="topnav-context" aria-label={`当前位置：${moduleLabel}，${contextLabel}`}>
+          <span>{moduleLabel}</span>
+          <span className="topnav-context-sep" aria-hidden="true">/</span>
+          <strong>{contextLabel}</strong>
+        </div>
+      )}
 
       <div className="topnav-right">
         <span className="topnav-sep" aria-hidden="true" />

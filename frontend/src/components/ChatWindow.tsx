@@ -737,8 +737,11 @@ export default function ChatWindow({
     })
     // ⚠️ 依赖刻意最小化: 这批状态变化必然伴随 messages/thinkingSteps 变化,
     //   重复列入只会多跑几次 map (与旧行为一致), 不列会读到过期闭包。
+    // ⭐ 2026-12-16 评审修复: `employeeId` 必须列入 —— handleRegenerate /
+    //   handleEditMessage 经 footer 闭包捕获它; 员工工作台 A→B 切换时 messages
+    //   引用不变 ⇒ 不重算 memo ⇒ 重新生成/编辑仍发给上一位员工。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, editingId, editingText, isStreaming, transfer, showTraceRail, thinkingSteps, thinkingNow, currentRole, sources])
+  }, [messages, editingId, editingText, isStreaming, transfer, showTraceRail, thinkingSteps, thinkingNow, currentRole, sources, employeeId])
 
   // 空状态
   // ⚠️ 与"有消息"分支保持同一套布局不变量: 滚动区与输入框是**兄弟节点**。
@@ -749,7 +752,7 @@ export default function ChatWindow({
       >
         <div
           ref={scrollRef}
-          className="chat-message-scroll"
+          className="chat-message-scroll chat-empty-scroll"
         >
           {/* ⭐ 空态展示区整段条件渲染
               文案取不到（未加载 / 后端不可达）时这里什么都不渲染, 只留下

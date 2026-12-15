@@ -874,6 +874,10 @@ async def _stream_response(
         #   切到任务台却找不到对应任务。
         #   task_id 由调用方(worker 派单路径)传入; 普通问答没有, 不推。
         _announced_employee = ""
+        # ⭐ 2026-12-16 评审修复: transfer 事件**每轮只发一次** —— tools 节点的
+        #   返回值带着 transfer_requested, 随后的 safety 节点又会带着合并后的
+        #   safety_checks ⇒ 同一轮此前会下发两次 transfer 事件。
+        _transfer_emitted = False
         if employee_id:
             # ⭐ 本轮**一开始**就是某个岗位在答（员工工作台入口带过来，
             #   见 `_stream_response` 的 `employee_id` 参数）⇒ 立刻通告，
@@ -989,7 +993,14 @@ async def _stream_response(
                 checks = node_output.get("safety_checks") or {}
                 # ⭐ 转人工：内核把「要转人工」记在 safety_checks（唯一真相源）
                 #   受理组 id 来自**包**，不是旧画像的 intent 映射。
-                if checks.get("transfer_requested"):
+                # ⭐ 2026-12-16 评审修复: 判据补上 `should_transfer` —— 合规层的
+                #   关键词兜底与"连续未解决升级"都只置 should_transfer (不置
+                #   transfer_requested) ⇒ 此前这两条真实转人工路径从不下发事件。
+                #   另: 每轮只发一次 (见 `_transfer_emitted` 的说明)。
+                if not _transfer_emitted and (
+                    checks.get("transfer_requested") or checks.get("should_transfer")
+                ):
+                    _transfer_emitted = True
                     yield _sse({
                         **_transfer_payload(
                             reason=checks.get("transfer_reason", "") or "需要人工处理",
@@ -1231,6 +1242,14 @@ async def chat(
     #    传入 id 的行为一字不变。
     conversation_id = body.conversation_id or f"conv_{uuid.uuid4().hex[:16]}"
 
+    # ⭐⭐ 2026-12-16 评审修复 (P0): conversation_id 是**客户端给的** ⇒ 形状必须收窄。
+    #   否则传 `it_support:<victim>` 可冒充包前缀: checkpointer 的 scope_thread_id
+    #   是幂等的 (已带 `{pack}:` 前缀不再加), 而归属校验查的是**原始串** (库里无
+    #   此行 ⇒ 放行并建行) ⇒ 图跑在受害者会话的 checkpoint 线程上 (完整历史+挂起态)。
+    #   口径与 POST /api/conversations 的 id 形状校验同源 (冒号=包前缀分隔符必挡)。
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", conversation_id):
+        raise HTTPException(status_code=400, detail="conversation_id 格式不合法")
+
     # ⭐⭐ 归属校验 (2026-12-05 评审修复, P0): 会话已存在且属主是别人 ⇒ 拒绝。
     #   ensure_conversation 是 INSERT OR IGNORE —— 已存在的行它什么都不做, 更不会问
     #   是谁的; 没有这一步, 知道 conversation_id 就能续写别人的会话。
@@ -1253,6 +1272,20 @@ async def chat(
     task_status = ""
     if task_id:
         task_status = await asyncio.to_thread(_authorize_task_chat, task_id, user)
+    else:
+        # ⭐⭐ 2026-12-16 评审修复 (P1): thread_id = task_id or conversation_id ⇒
+        #   会话与任务**共用 checkpoint 命名空间**; task_id 可被 task:read 枚举
+        #   (GET /api/tasks), 把别人的 task_id 当 conversation_id 发消息 ⇒ 图就
+        #   跑在任务对话的 checkpoint 线程上 (历史/挂起态全读得到)。
+        #   ⇒ 未带 task_id 时禁止 conversation_id 占用已存在的任务 id。
+        def _shadows_task(cid: str) -> bool:
+            from app.tasks import repo as task_repo
+
+            task_repo.ensure_schema()
+            return task_repo.get_task(cid) is not None
+
+        if await asyncio.to_thread(_shadows_task, conversation_id):
+            raise HTTPException(status_code=404, detail="对话不存在")
 
     # 敏感信息脱敏（入口处）
     message, was_masked = mask_sensitive(message)
@@ -1404,7 +1437,14 @@ def _build_sources_payload(
     # 侧车缺失 (safety 被短路, 例如转人工路径) 时回落到从答案正文里抽编号。
     cited: set[int] = set()
     for c in citations or []:
-        if not isinstance(c, dict) or not c.get("cited") or c.get("unknown"):
+        # ⭐ 2026-12-16 评审修复: 内核侧车字段是 `known` (不是 `unknown`) ⇒
+        #   未知编号引用 (模型引了不存在的 [n]) 两种口径都要跳过。
+        if (
+            not isinstance(c, dict)
+            or not c.get("cited")
+            or c.get("unknown")
+            or c.get("known") is False
+        ):
             continue
         idx = c.get("index")
         if idx is None:

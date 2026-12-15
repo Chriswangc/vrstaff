@@ -79,13 +79,20 @@ function patrolTimeLabel(patrol: PatrolStatus | undefined): string {
 export default function AutonomyPanel() {
   const [snapshot, setSnapshot] = useState<AutonomySnapshot | null>(null)
   const [loading, setLoading] = useState(true)
+  // ⭐ 2026-12-16 评审修复: 整包请求失败的 error 态 —— 此前 catch 只置
+  //   snapshot=null, 各 degraded 位是 false ⇒ 相位判成 'empty' ⇒ 把「取不到」
+  //   渲染成「暂无看门狗事件 / 暂无投机任务」(违反本文件登记过的
+  //   degraded≠空 口径)。失败 ⇒ 一律按 degraded 渲染。
+  const [loadError, setLoadError] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
       setSnapshot(await getAutonomySnapshot())
+      setLoadError(false)
     } catch {
       setSnapshot(null)
+      setLoadError(true)
     } finally {
       setLoading(false)
     }
@@ -95,12 +102,12 @@ export default function AutonomyPanel() {
     void load()
   }, [load])
 
-  const watchdogDegraded = snapshot?.watchdog?.degraded === true
-  const triggerDegraded = snapshot?.trigger?.degraded === true
-  const specDegraded = snapshot?.speculative?.degraded === true
-  const switchesDegraded = snapshot?.switches?.degraded === true
+  const watchdogDegraded = loadError || snapshot?.watchdog?.degraded === true
+  const triggerDegraded = loadError || snapshot?.trigger?.degraded === true
+  const specDegraded = loadError || snapshot?.speculative?.degraded === true
+  const switchesDegraded = loadError || snapshot?.switches?.degraded === true
   const patrol = snapshot?.patrol
-  const patrolDegraded = patrol?.degraded === true
+  const patrolDegraded = loadError || patrol?.degraded === true
 
   const events = watchdogDegraded ? [] : (snapshot?.watchdog?.events ?? [])
   const tasks = specDegraded ? [] : (snapshot?.speculative?.tasks ?? [])
