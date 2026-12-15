@@ -96,6 +96,15 @@ describe('聊天输入框 textarea 原生样式收口', () => {
     const globalBody = ruleBody(TOKENS_CSS, 'body .ant-input:-webkit-autofill')
     expect(globalBody, 'tokens.css 缺少全站自动填充兜底').not.toBe('')
     expect(globalBody).toMatch(/0 0 0 1000px var\(--bg-canvas\) inset/)
+
+    // ⭐ 聚焦 + 自动填充并存: 内投影不能把 body .ant-input:focus 的焦点环顶掉
+    //   (:-webkit-autofill 是持久伪类 ⇒ 少了这条, 被自动填充的输入框一聚焦就丢焦点环)
+    const globalFocusBody = ruleBody(TOKENS_CSS, 'body .ant-input:-webkit-autofill:focus')
+    expect(globalFocusBody, 'tokens.css 缺少 聚焦+自动填充 共存规则').not.toBe('')
+    expect(globalFocusBody, '聚焦 + 自动填充时丢了全站焦点环').toMatch(
+      /0 0 0 2px var\(--brand-ring\)/,
+    )
+    expect(globalFocusBody).toMatch(/0 0 0 1000px var\(--bg-canvas\) inset/)
   })
 
   it('⭐⭐ 禁用态: 容器凹陷面 + 发丝边; 文字/占位走 --text-disabled + not-allowed', () => {

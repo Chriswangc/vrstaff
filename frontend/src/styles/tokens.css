@@ -571,12 +571,26 @@ body .ant-input::placeholder {
 }
 
 body .ant-input:-webkit-autofill,
-body .ant-input:-webkit-autofill:hover,
-body .ant-input:-webkit-autofill:focus {
+body .ant-input:-webkit-autofill:hover {
   -webkit-text-fill-color: var(--text-primary);
   caret-color: var(--text-primary);
   -webkit-box-shadow: 0 0 0 1000px var(--bg-canvas) inset;
   box-shadow: 0 0 0 1000px var(--bg-canvas) inset;
+}
+
+/* ⚠️ 聚焦 + 自动填充同时成立 (2026-12-16 review 修复):
+   `:-webkit-autofill` 是**持久伪类** (不是一时状态), 上面只写内投影会把
+   `body .ant-input:focus` 的全站焦点环 (0 0 0 2px var(--brand-ring)) 整个
+   顶掉 ⇒ 被自动填充的输入框一聚焦就丢焦点可见性。
+   ⇒ 这里把 `:focus` 的焦点环与内投影并在一起 (与 :focus 同款, 权重更高
+   且排在其后, 两层同时生效)。 */
+body .ant-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--text-primary);
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-canvas) inset,
+                      0 0 0 2px var(--brand-ring);
+  box-shadow: 0 0 0 1000px var(--bg-canvas) inset,
+              0 0 0 2px var(--brand-ring);
 }
 
 /* ============================================================
