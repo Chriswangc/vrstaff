@@ -272,15 +272,30 @@ class OntologyService:
                 "rebuild_snapshot_expired",
                 f"快照已超过 {int(self._rebuild_ttl)} 秒, 不足以兜底重建",
             )
+        # ⭐ 2026-12-16 评审修复: 快照必须**属于要重建的库** (或 <all> 全库快照) ——
+        #   此前只验"存在且新鲜" ⇒ 库 A 的快照能给库 B 的破坏性重建背书 (兜底无效)。
+        snap_dbs = {d.strip() for d in (snapshot.database_name or "").split(",") if d.strip()}
+        if snapshot.database_name != "<all>" and database_name not in snap_dbs:
+            raise RebuildRejected(
+                "rebuild_snapshot_database_mismatch",
+                f"快照属于库 {snapshot.database_name!r}, 不能为 {database_name!r} 的重建兜底",
+            )
 
         self._guard_can_generate()
         try:
             fresh = self._snapshot_before_generate(database_name, kind="pre-rebuild")
-            self._client.post(
+            # ⭐ 2026-12-16 评审修复: 检查 /ingest/delete 的响应 —— 删除失败继续
+            #   ingest/reset 会把"没清干净"当成功报 202 (其余触发点都检查了)。
+            delete_resp = self._client.post(
                 "/ingest/delete",
                 params={"database_name": database_name},
                 base="ingestion",
             )
+            if not delete_resp.ok:
+                raise AoUpstreamError(
+                    f"删除 catalog 失败（AO 返回 {delete_resp.status}）",
+                    status=delete_resp.status,
+                )
             self._trigger_ingest(database_name)
             self._trigger_reset(database_name)
             return {

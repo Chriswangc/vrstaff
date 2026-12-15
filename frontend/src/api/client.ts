@@ -218,16 +218,39 @@ export async function logout() {
  *  ⚠️ 2026-11-04: 删除 "?token=" query 传递 —— 本函数用的是 fetch() 而非
  *  EventSource, fetch 完全可以带自定义 header(旧注释的技术依据不成立);
  *  query 里的 token 会落进 uvicorn 访问日志与中间代理日志(波次二 · H4)。
- *  signal: AbortController 信号 — 停止生成用 (Phase 1) */
-export function fetchStream(url: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  const token = getAccessToken()
-  return fetch(`${BASE_URL}${url}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(body),
-    signal,
-  })
+ *  signal: AbortController 信号 — 停止生成用 (Phase 1)
+ *
+ *  ⭐⭐ 2026-12-16 评审修复: 401 语义与 fetchWithAuthRefresh **完全一致** ——
+ *  此前本函数裸 fetch, access token 过期 (TTL 2h) 后对话请求直接 401 失败,
+ *  既不 refresh 也不触发 onUnauthorized (同 documents.ts 绕开统一客户端的事故族)。 */
+export async function fetchStream(
+  url: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const doFetch = () => {
+    const token = getAccessToken()
+    return fetch(`${BASE_URL}${url}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+      signal,
+    })
+  }
+  let res = await doFetch()
+  if (res.status === 401 && getRefreshToken()) {
+    const refreshed = await tryRefresh()
+    if (refreshed) {
+      res = await doFetch()
+    }
+  }
+  if (res.status === 401) {
+    clearTokens()
+    onUnauthorized?.()
+    throw new ApiError('未登录或登录已过期', 401)
+  }
+  return res
 }

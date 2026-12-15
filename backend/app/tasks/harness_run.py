@@ -248,20 +248,22 @@ def _plan(task: dict, *, actor: str) -> dict | None:
     )
     if plan is None:
         reason = "计划不合法（重试一次后仍不合法）: " + "; ".join(problems)
-        _cas(task_id, "PLANNING", "FAILED", actor, reason)
-        repo.set_result(task_id, {"verdict": reason, "problems": problems}, finished=True)
-        _release(task_id, "crashed")
-        return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+        # ⭐ 2026-12-16 评审修复: 尊重 CAS 返回值 —— 落空 = 状态被并发推进,
+        #   此时 set_result/_release 会把别人的终态/队列覆盖掉。
+        if _cas(task_id, "PLANNING", "FAILED", actor, reason):
+            repo.set_result(task_id, {"verdict": reason, "problems": problems}, finished=True)
+            _release(task_id, "crashed")
+            return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+        current = (repo.get_task(task_id) or {}).get("status") or ""
+        return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
 
     repo.set_plan(task_id, plan.to_dict())
-    _cas(task_id, "PLANNING", "PLANNED", actor, f"计划就绪（{len(plan.steps)} 步）")
-    repo.record_event(
-        task_id,
-        from_status="PLANNING",
-        to_status="PLANNED",
-        actor=actor,
-        reason=f"计划就绪: {len(plan.steps)} 步",
-    )
+    # ⭐ 2026-12-16 评审修复: `_cas` (compare_and_set_status) 已在**同一事务**里
+    #   写一条 PLANNING→PLANNED 的 task_events ⇒ 不再另写 record_event
+    #   (此前每次成功迁移写**两行**重复事件, 且 CAS 落空也照写)。
+    if not _cas(task_id, "PLANNING", "PLANNED", actor, f"计划就绪（{len(plan.steps)} 步）"):
+        current = (repo.get_task(task_id) or {}).get("status") or ""
+        return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
     return None
 
 
@@ -283,21 +285,19 @@ def _plan_from_workflow(task: dict, *, actor: str) -> dict | None:
     plan, problems = plan_from_snapshot(snapshot)
     if plan is None:
         reason = "工作流快照不合法: " + "; ".join(problems)
-        _cas(task_id, "PLANNING", "FAILED", actor, reason)
-        repo.set_result(task_id, {"verdict": reason, "problems": problems}, finished=True)
-        _release(task_id, "crashed")
-        return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+        if _cas(task_id, "PLANNING", "FAILED", actor, reason):
+            repo.set_result(task_id, {"verdict": reason, "problems": problems}, finished=True)
+            _release(task_id, "crashed")
+            return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
+        current = (repo.get_task(task_id) or {}).get("status") or ""
+        return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
 
     label = f"工作流 {task.get('workflow_id') or ''} v{task.get('workflow_version') or 1}"
     repo.set_plan(task_id, plan.to_dict())
-    _cas(task_id, "PLANNING", "PLANNED", actor, f"计划就绪（{label}，{len(plan.steps)} 步）")
-    repo.record_event(
-        task_id,
-        from_status="PLANNING",
-        to_status="PLANNED",
-        actor=actor,
-        reason=f"计划就绪: {label}，{len(plan.steps)} 步",
-    )
+    # ⭐ 2026-12-16 评审修复: 同 `_plan` —— `_cas` 已写迁移事件, 不再重复 record_event。
+    if not _cas(task_id, "PLANNING", "PLANNED", actor, f"计划就绪（{label}，{len(plan.steps)} 步）"):
+        current = (repo.get_task(task_id) or {}).get("status") or ""
+        return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
     return None
 
 
@@ -381,7 +381,11 @@ def _execute(task: dict, *, actor: str) -> dict:
             reason = str(outcome.get("reason") or "")
             plan = advance(plan, step.index, status="failed", summary=reason)
             repo.set_plan(task_id, plan.to_dict())
-            _cas(task_id, "EXECUTING", "FAILED", actor, reason)
+            # ⭐ 2026-12-16 评审修复: CAS 落空 (状态被并发推进/已取消) ⇒ 不再
+            #   覆盖 result / 释放队列。
+            if not _cas(task_id, "EXECUTING", "FAILED", actor, reason):
+                current = (repo.get_task(task_id) or {}).get("status") or ""
+                return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
             # ⚠️ 失败路径用 `set_result`（**整体覆盖**）⇒ 先前几步观察到的
             #   降级明细会被抹掉 ⇒ 必须显式**带上**（同 `_finalize` 的保全纪律）。
             failed_result: dict = {
@@ -407,7 +411,10 @@ def _execute(task: dict, *, actor: str) -> dict:
         #   决策 35 的「每步结束即写回计划」），那里才是它该待的地方。
 
     # ---- 全部步骤通过 ⇒ 收敛 ----
-    _cas(task_id, "EXECUTING", "VERIFYING", actor, "全部步骤通过，进入收敛")
+    # ⭐ 2026-12-16 评审修复: CAS 落空 ⇒ 状态已被并发改走 (如取消), 不再进 _finalize。
+    if not _cas(task_id, "EXECUTING", "VERIFYING", actor, "全部步骤通过，进入收敛"):
+        current = (repo.get_task(task_id) or {}).get("status") or ""
+        return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
     return _finalize(repo.get_task(task_id) or task, actor=actor)
 
 
@@ -555,7 +562,10 @@ def _finalize(task: dict, *, actor: str) -> dict:
     plan = _plan_of(task)
     if plan_outcome(plan) != "passed":
         reason = "计划尚未全部通过，不能收敛为 DONE"
-        _cas(task_id, "VERIFYING", "FAILED", actor, reason)
+        # ⭐ 2026-12-16 评审修复: CAS 落空 (状态被并发推进/已取消) ⇒ 不覆盖 result/队列。
+        if not _cas(task_id, "VERIFYING", "FAILED", actor, reason):
+            current = (repo.get_task(task_id) or {}).get("status") or ""
+            return {"task_id": task_id, "status": current, "skipped": "状态被并发推进"}
         repo.set_result(task_id, {"verdict": reason}, finished=True)
         _release(task_id, "crashed")
         return {"task_id": task_id, "status": TaskStatus.FAILED.value, "verdict": reason}
@@ -578,9 +588,8 @@ def _finalize(task: dict, *, actor: str) -> dict:
     if existing:
         result["degradations"] = existing
     repo.set_result(task_id, result, finished=True)
-    repo.record_event(
-        task_id, from_status="VERIFYING", to_status="DONE", actor=actor, reason="全部步骤通过"
-    )
+    # ⭐ 2026-12-16 评审修复: 上面的 `_cas(VERIFYING→DONE)` 已写迁移事件条 ——
+    #   不再另写 record_event (此前每次收敛写两行重复事件)。
     _release(task_id, "done")
     return {"task_id": task_id, "status": TaskStatus.DONE.value, "answer": answer}
 

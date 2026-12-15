@@ -189,7 +189,7 @@ export default function WorkflowsPanel() {
           w.active ? (
             <SemanticTag tone="var(--agent-accent)">启用中</SemanticTag>
           ) : (
-            <SemanticTag tone="var(--text-3)">已停用</SemanticTag>
+            <SemanticTag tone="var(--text-tertiary)">已停用</SemanticTag>
           ),
       },
       {

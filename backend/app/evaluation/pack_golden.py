@@ -163,9 +163,15 @@ def _redaction_leaks(answer: str, pack: Pack) -> list[str]:
 
 
 def _transfer_facts(state: Mapping[str, Any] | None) -> tuple[bool, str]:
-    """内核状态里的转人工事实：(是否请求转人工, 落到的受理组 id)。"""
+    """内核状态里的转人工事实：(是否请求转人工, 落到的受理组 id)。
+
+    ⭐ 2026-12-16 评审修复: 判据补上 `should_transfer` —— 合规层的关键词兜底
+    与"连续未解决升级"只置 should_transfer (不置 transfer_requested), 此前
+    这些真实发生的转人工在评估侧一律被判成「没有转人工」(黄金集假红)。
+    """
     checks = (state or {}).get("safety_checks") or {}
-    return bool(checks.get("transfer_requested")), str(checks.get("transfer_group") or "")
+    requested = bool(checks.get("transfer_requested") or checks.get("should_transfer"))
+    return requested, str(checks.get("transfer_group") or "")
 
 
 def evaluate_pack_case(

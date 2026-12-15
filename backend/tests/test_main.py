@@ -35,6 +35,11 @@ def test_health_check_all_connected(tmp_path):
     with patch("app.kg.queries.get_neo4j_driver"), \
          patch("app.retrieval.vector_store.get_vector_store", return_value=store), \
          patch("app.main.settings") as ms:
+        # ⭐ 2026-12-16: llm 判据与 utils/llm.py 同源 (LLM_API_KEY 通用,
+        #   DEEPSEEK_API_KEY 只在 provider=deepseek 时生效) ⇒ 显式钉住三个字段
+        #   (MagicMock 的任意属性为真, 不钉住会假绿)。
+        ms.LLM_PROVIDER = "deepseek"
+        ms.LLM_API_KEY = ""
         ms.DEEPSEEK_API_KEY = "sk-test"
         _pin_runtime_dirs(ms, tmp_path)
         with TestClient(app) as client:
@@ -97,6 +102,8 @@ def test_health_check_vector_store_throws(tmp_path):
              side_effect=Exception("crash"),
          ), \
          patch("app.main.settings") as ms:
+        ms.LLM_PROVIDER = "minimax"
+        ms.LLM_API_KEY = ""
         ms.DEEPSEEK_API_KEY = ""
         _pin_runtime_dirs(ms, tmp_path)
         with TestClient(app) as client:

@@ -943,7 +943,10 @@ body .ant-input:-webkit-autofill:focus {
   animation: rise-in var(--motion-base) var(--ease-out-expo) both;
 }
 
-.rail-divider {
+/* ⚠️ 2026-12-16 评审修复: 必须带 `.rail-expanded` 前缀 —— shell.css 里有同名
+   裸类 (左栏 StationRailGroup 的分组分隔, margin space-2 16px) 且后导入;
+   同权重裸类会被它整条盖掉 ⇒ TraceRail 的分隔线恒带 16px 左右边距。 */
+.rail-expanded .rail-divider {
   height: 1px;
   background: var(--border-subtle);
   margin: var(--space-3) 0;

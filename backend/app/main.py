@@ -795,7 +795,15 @@ async def health_check(response: Response):
     except Exception as e:
         vector_status = f"error: {type(e).__name__}"
 
-    llm_status = "available" if settings.DEEPSEEK_API_KEY else "not_configured"
+    # ⭐ 2026-12-16 评审修复: 判据必须与 utils/llm.py 的 key 解析**同源** ——
+    #   生效 key = LLM_API_KEY (通用) 或 (provider=deepseek 时的 DEEPSEEK_API_KEY)。
+    #   此前只看 DEEPSEEK_API_KEY ⇒ 默认 minimax + LLM_API_KEY 的部署健康检查
+    #   恒报 not_configured (反向: 只留一个失效的 DEEPSEEK key 也会谎报 available)。
+    _llm_provider = str(getattr(settings, "LLM_PROVIDER", "") or "").strip().lower()
+    _llm_key = settings.LLM_API_KEY or (
+        settings.DEEPSEEK_API_KEY if _llm_provider == "deepseek" else ""
+    )
+    llm_status = "available" if _llm_key else "not_configured"
 
     # ⭐ 模型状态 (2026-10-23, 批次 7-I): 把"向量路到底有没有模型"**暴露出来**。
     #   之前"向量路降级"是完全不可见的 —— 症状与"知识库里没有相关内容"同形。

@@ -676,7 +676,7 @@ class ActionBus:
             )
 
         st = approval.get("status")
-        if st in (repo.APPROVAL_PENDING, repo.APPROVAL_EXPIRED):
+        if st == repo.APPROVAL_PENDING:
             return ActionOutcome(
                 status=STATUS_PENDING_APPROVAL,
                 executed=False,
@@ -684,6 +684,25 @@ class ActionBus:
                 needs_approval=True,
                 result="",
                 reason=f"审批状态={st}, 动作仍在等人批",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+            )
+        if st == repo.APPROVAL_EXPIRED:
+            # ⭐ 2026-12-16 评审修复: 过期审批**不可能再获批** (decide_approval 对
+            #   过期直接返回 expired) —— 此前与 pending 同分支 ⇒ 动作行永久停在
+            #   PENDING_APPROVAL 且向模型宣称"等人工批准后自动继续"。过期 = 未获批,
+            #   与"审批被拒"同类: 收敛为 REJECTED。
+            repo.finish_action(
+                action_id, STATUS_REJECTED, error="审批已过期(超时未决), 按未获批处理"
+            )
+            return ActionOutcome(
+                status=STATUS_REJECTED,
+                executed=False,
+                replayed=True,
+                needs_approval=False,
+                result="",
+                reason="审批已过期(超时未决), 按未获批处理",
                 level=level,
                 idempotency_key=key,
                 action_id=action_id,

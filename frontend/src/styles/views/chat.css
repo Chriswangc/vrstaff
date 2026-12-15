@@ -378,8 +378,11 @@
   min-width: 0;
 }
 
-/* EmployeeActivityBar.tsx */
-.status-ring-pending
+/* EmployeeActivityBar.tsx
+   ⚠️ 2026-12-16 评审修复: 必须**限定在活动条容器内** —— 裸 `.status-ring-pending`
+   同时被 StatusDot 的 awaiting 圆点共用 (tokens.css 里它只是辉光描边环)。
+   同权重裸类在 chat.css 后导入 ⇒ 8px 圆点被套上这里的 padding/border/flex 盒模型。 */
+.chat-employee-activity-panel .status-ring-pending
 {
   display: flex;
   align-items: center;

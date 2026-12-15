@@ -552,11 +552,20 @@ def get_graph_for_visualization(
                             "name": dst_result["name"] or "(未命名)",
                             "label": labels[0] if labels else "Unknown",
                         }
+                # ⚠️ 2026-12-16 评审修复: 边**先暂存, 循环后按"两端节点都在
+                #   nodes 里"过滤** —— dst 不可见时节点不会进 nodes, 此前这里
+                #   无条件 append ⇒ 返回体带着指向隐藏节点的悬空边 (泄漏隐藏
+                #   节点的 elementId 与关系类型)。不能在此处判死: dst 可能作为
+                #   后续记录的 src 才被补录 (见上面 dst_result 分支)。
                 edges.append({
                     "source": src_id,
                     "target": dst_id,
                     "type": record["rel_type"],
                 })
+
+        edges = [
+            e for e in edges if e["source"] in nodes and e["target"] in nodes
+        ]
 
         # ⭐⭐ G-19: 全图的**真实节点总数**(与上面同一个可见性谓词)。
         #

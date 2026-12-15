@@ -60,6 +60,11 @@ interface AuthState {
 }
 
 const USER_KEY = 'vrstaff_user'
+// ⭐ 2026-12-16 评审修复: 「首次登录强制改密」标志必须**落盘** ——
+//   此前它只活在内存, 刷新页面 (initFromStorage) 后回到 false ⇒
+//   App 的 `if (!user || mustChangePassword) return <LoginPage />` 直接被绕过,
+//   按 F5 就能带着初始密码进主界面 (后端也不拦这个标志)。
+const MUST_CHANGE_KEY = 'vrstaff_must_change_password'
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
@@ -74,6 +79,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       setTokens(data.access_token, data.refresh_token)
       const user: UserInfo = data.user
       localStorage.setItem(USER_KEY, JSON.stringify(user))
+      localStorage.setItem(MUST_CHANGE_KEY, data.must_change_password ? '1' : '0')
       set({
         user,
         mustChangePassword: !!data.must_change_password,
@@ -89,11 +95,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   async logout() {
     await apiLogout()
     localStorage.removeItem(USER_KEY)
+    localStorage.removeItem(MUST_CHANGE_KEY)
     set({ user: null, mustChangePassword: false })
   },
 
   async changePassword(oldPwd, newPwd) {
     await apiChangePassword(oldPwd, newPwd)
+    localStorage.removeItem(MUST_CHANGE_KEY)
     set({ mustChangePassword: false })
   },
 
@@ -107,11 +115,15 @@ export const useAuthStore = create<AuthState>((set) => ({
       const raw = localStorage.getItem(USER_KEY)
       if (raw) {
         const user = JSON.parse(raw) as UserInfo
-        set({ user })
+        set({
+          user,
+          mustChangePassword: localStorage.getItem(MUST_CHANGE_KEY) === '1',
+        })
       }
     } catch {
       clearTokens()
       localStorage.removeItem(USER_KEY)
+      localStorage.removeItem(MUST_CHANGE_KEY)
     }
   },
 

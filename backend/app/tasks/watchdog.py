@@ -206,6 +206,15 @@ def sweep_stalled_tasks(*, now: datetime | None = None) -> dict:
         ):
             continue  # 被并发推进了(如刚恢复执行) —— 尊重并发赢家
         repo.set_result(task_id, {"verdict": verdict.reason, "watchdog": True}, finished=True)
+        # ⭐ 2026-12-16 评审修复: 任务已进终态 (FAILED) ⇒ 队列条目必须释放 ——
+        #   此前漏调 ⇒ 队列条目永久停在 CLAIMED (queue.release 的 docstring:
+        #   "任务进终态时必须调它")。
+        try:
+            from app.tasks import queue as task_queue
+
+            task_queue.release(task_id, outcome="watchdog_failed")
+        except Exception as exc:  # noqa: BLE001 - 释放失败不该炸巡检轮
+            logger.warning("[watchdog] 释放队列条目失败 task_id=%s: %s", task_id, exc)
         if verdict.action == "kill":
             child_id = _spawn_retry_child(task)
             retried.append({"task_id": task_id, "child_task_id": child_id})
@@ -255,6 +264,11 @@ def _spawn_retry_child(task: dict) -> str:
             source="watchdog_retry",
             created_by=task.get("created_by") or "",
             parent_task_id=task.get("task_id"),
+            # ⭐ 2026-12-16 评审修复: 重试子任务必须**继承父任务的工作流快照** ——
+            #   此前漏传 ⇒ 自定义工作流任务被重试后退化成 LLM 重新规划, 冻结步骤丢失。
+            workflow_id=task.get("workflow_id"),
+            workflow_version=task.get("workflow_version"),
+            workflow_snapshot_json=task.get("workflow_snapshot_json") or "",
         )
         # mark_due 即刻到期 ⇒ 下一轮 scan_due 入队执行
         repo.mark_due(child_id, repo._now())

@@ -138,7 +138,9 @@ def validate_cypher(
 
     cypher_upper = cypher.upper()
     for keyword in FORBIDDEN_KEYWORDS:
-        if keyword in cypher_upper:
+        # ⭐ 2026-12-16 评审修复: 关键字按**词边界**匹配 —— 裸子串命中会把
+        #   合法只读查询误杀: `created_at` 含 CREATE、`OFFSET` 含 SET 等。
+        if re.search(rf"\b{keyword}\b", cypher_upper):
             return False, f"禁止的 Cypher 关键字: {keyword}"
 
     # ============================================================
@@ -162,7 +164,14 @@ def validate_cypher(
     return True, ""
 
 
-def execute_readonly_cypher(driver, cypher: str, params: dict | None = None) -> list[dict]:
+def execute_readonly_cypher(
+    driver,
+    cypher: str,
+    params: dict | None = None,
+    *,
+    allowed_labels: list[str] | None = None,
+    allowed_relations: list[str] | None = None,
+) -> list[dict]:
     """
     执行只读 Cypher 查询
 
@@ -170,12 +179,17 @@ def execute_readonly_cypher(driver, cypher: str, params: dict | None = None) -> 
         driver: Neo4j 驱动
         cypher: 经过校验的 Cypher 查询
         params: 查询参数
+        allowed_labels / allowed_relations: **包**的标签/关系白名单 (透传给
+            validate_cypher; None = 本模块内置默认)。
+            ⭐ 2026-12-16 评审修复: 此前这里无参调 validate_cypher ⇒ 恒用内置
+              IT 白名单二次校验 ⇒ 包 schema 里合法的 Document/MENTIONS 等标签
+              关系必被拒 (graph_query 在上游用包白名单放过, 到这里必炸)。
 
     返回:
         查询结果列表
     """
     # 最终校验
-    is_valid, error = validate_cypher(cypher)
+    is_valid, error = validate_cypher(cypher, allowed_labels, allowed_relations)
     if not is_valid:
         raise ValueError(f"Cypher 安全校验失败: {error}")
 

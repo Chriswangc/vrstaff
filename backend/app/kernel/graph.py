@@ -502,8 +502,14 @@ def safety_node(state: KernelState) -> dict:
             escalated.checks["notice_added"] = notice_added
             outcome = escalated
 
+    merged_checks: dict = {**checks, **outcome.checks}
+    # ⭐ 2026-12-16 评审修复: 关键词兜底 / 连续未解决升级触发的转人工, 受理组
+    #   只在 outcome.transfer_group (不在 outcome.checks) ⇒ 回填进 safety_checks,
+    #   否则 chat.py 的 transfer 事件 group_id 恒空 (界面不知道转给谁)。
+    if outcome.should_transfer and outcome.transfer_group and not merged_checks.get("transfer_group"):
+        merged_checks["transfer_group"] = outcome.transfer_group
     result: dict = {
-        "safety_checks": {**checks, **outcome.checks},
+        "safety_checks": merged_checks,
         "added_notice_ids": added_notice_ids,
     }
 
