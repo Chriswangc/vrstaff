@@ -616,7 +616,7 @@
 }
 
 /* 顶栏保留品牌与用户入口；当前位置在空间不足时先退场。 */
-@media (max-width: 900px) {
+@media (max-width: 768px) {
   .topnav-context {
     display: none;
   }

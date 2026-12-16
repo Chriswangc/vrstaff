@@ -57,12 +57,15 @@ describe('TopNav 品牌位落点 (PRD F-04-c)', () => {
     expect(useNavigationStore.getState().pendingView).toBe(WORKFORCE_DEFAULT)
   })
 
-  it('⭐⭐ 键盘 Enter 落到**同一个**落点 (不能只有鼠标能到)', () => {
+  it('⭐⭐ 品牌位是原生按钮，键盘激活落到**同一个**落点', () => {
     const { container } = render(<TopNav />)
     const brand = container.querySelector('.topnav-brand')
     expect(brand).toBeTruthy()
+    expect(brand?.tagName, '品牌位退回不可键盘激活的 div').toBe('BUTTON')
 
-    fireEvent.keyDown(brand as HTMLElement, { key: 'Enter' })
+    ;(brand as HTMLButtonElement).focus()
+    expect(document.activeElement, '品牌位不能获得键盘焦点').toBe(brand)
+    fireEvent.click(brand as HTMLElement)
 
     expect(useNavigationStore.getState().pendingView).toBe(WORKFORCE_DEFAULT)
   })

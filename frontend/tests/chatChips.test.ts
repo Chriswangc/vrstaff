@@ -41,13 +41,16 @@ describe('推荐词 chip 形态 (设计 P0-10 / C-1)', () => {
     ).not.toContain('calc(50% - 6px)')
   })
 
-  it('⭐⭐⭐ 推荐词走样式层的 chip 类 (形态只写一处)', () => {
-    expect(CHAT_WINDOW, 'ChatWindow.tsx 没给 Prompts 挂 chip 类').toContain('chat-prompts')
+  it('⭐⭐⭐ 推荐词走样式层的建议卡 (形态只写一处)', () => {
+    expect(CHAT_WINDOW, 'ChatWindow.tsx 没给 Prompts 挂建议卡类').toContain('chat-prompts')
     const body = ruleBody(CHAT_CSS, '.chat-prompts .ant-prompts-item')
     expect(body, 'chat.css 里没有 .chat-prompts .ant-prompts-item 规则').not.toBe('')
-    expect(body, 'chip 的宽度不是内容自适应').toMatch(/width:\s*auto/)
-    expect(body, 'chip 圆角不是 8px 控件档').toMatch(/border-radius:\s*var\(--radius-md\)/)
-    expect(body, 'chip 又变回胶囊了 (Vibrancy: never rounded-full)').not.toMatch(/radius-full/)
+    const list = ruleBody(CHAT_CSS, '.chat-prompts .ant-prompts-list')
+    expect(list, '建议卡没有进入响应式网格').toMatch(/display:\s*grid/)
+    expect(body, '建议卡没有占满所在网格列').toMatch(/width:\s*100%/)
+    expect(body, '建议卡高度不足以承载两行建议').toMatch(/min-height:\s*60px/)
+    expect(body, '建议卡圆角没有使用面板档').toMatch(/border-radius:\s*var\(--radius-lg\)/)
+    expect(body, '建议卡又变回胶囊了').not.toMatch(/radius-full/)
   })
 
   it('⭐⭐ chip 有 hover 反馈 (不是静态的一块底色)', () => {
@@ -65,8 +68,9 @@ describe('推荐词 chip 形态 (设计 P0-10 / C-1)', () => {
     expect(body, 'chat.css 里没有空态欢迎区的规则').not.toBe('')
     // 欢迎区不再吃掉全部剩余高度 (flex:1) ⇒ 三块不再散在三个位置
     expect(body, '欢迎区仍是 flex:1 ⇒ 三块仍然散开').toMatch(/flex:\s*0\s+0\s+auto/)
-    // 底部对齐: 引导区贴着输入区
-    expect(body, '欢迎区没有底部对齐的 margin').toMatch(/margin-top:\s*auto/)
+    expect(body, '欢迎区仍被 margin-top:auto 推到底部').toMatch(/margin-top:\s*0/)
+    const emptyScroll = ruleBody(CHAT_CSS, '.chat-empty-scroll')
+    expect(emptyScroll, '空态内容没有作为一组垂直居中').toMatch(/justify-content:\s*center/)
   })
 })
 
