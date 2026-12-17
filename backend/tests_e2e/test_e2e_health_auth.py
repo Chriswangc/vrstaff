@@ -75,7 +75,9 @@ LIVE_PROTECTED_ENDPOINT = "/api/documents"
 ADMIN_ONLY_ENDPOINT = "/api/admin/users"
 
 #: 需要 `task:read` 的活端点（viewer 只读权限位探针用）。
-READ_ONLY_ENDPOINT = "/api/observability/autonomy"
+#: ⭐ S4 删了 `api/autonomy.py`（`/api/observability/autonomy` 随之退役）
+#:   ⇒ 换成本轮仍在、且同样只要求 `task:read` 的 `/api/tasks/queue`。
+READ_ONLY_ENDPOINT = "/api/tasks/queue"
 
 
 # ------------------------------------------------------------
@@ -297,7 +299,7 @@ class TestRbac:
     | editor 能建任务 (201) | admin GET `/api/admin/users` ⇒ 200 | ① 不是"一律拒绝" |
     | editor 不能审批 (403) | editor GET `/api/admin/users` ⇒ 403 | ② + 审批/管理权与执行权分离 |
     | admin 批不存在的单子 (404) | admin POST `/api/admin/users/999999999/reset-password` ⇒ 404 | ③ 权限检查先于资源存在性 |
-    | viewer 能读任务台 (200) | viewer GET `/api/observability/autonomy` ⇒ 200 | ④ viewer 有只读权限位 |
+    | viewer 能读任务台 (200) | viewer GET `/api/tasks/queue` ⇒ 200 | ④ viewer 有只读权限位 |
 
     ⚠️ 停用端点返回 503 是**另一件事**（⭐ 切片 4 起闸门已摘除 ⇒ 不再发生）,
        本类不许把 RBAC 断言降级成"断言 503 就完事" —— 那是把守卫掏空。
@@ -396,7 +398,7 @@ class TestRbac:
     def test_viewer_has_read_only_permission_bit(self, make_user):
         """viewer 持 `task:read` ⇒ 只读端点放行 (200)。
 
-        `/api/observability/autonomy` 要求 `task:read` —— viewer 持它
+        `/api/tasks/queue` 要求 `task:read` —— viewer 持它
         （`app/rbac.py` 的矩阵）⇒ 200。⇒ 证明 viewer 不是"零权限账号",
         RBAC 矩阵对它仍然生效。
         """

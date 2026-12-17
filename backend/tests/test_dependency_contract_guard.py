@@ -129,7 +129,7 @@ def _third_party_imports() -> dict[str, list[str]]:
 #: ⭐ 切片 5.5：随 Milvus / SQLite 一起退役的发行名
 #:   · pymilvus / chromadb —— 向量库已并入 PostgreSQL/pgvector；
 #:   · langgraph-checkpoint-sqlite / aiosqlite —— checkpointer 已换 AsyncPostgresSaver，
-#:     SQLite saver 客户端再没人调用（app/kernel/checkpointer.py 是唯一真相源）。
+#:     SQLite saver 客户端再没人调用（app/agent/kernel/checkpointer.py 是唯一真相源）。
 RETIRED_DISTRIBUTIONS = (
     "pymilvus",
     "chromadb",
@@ -206,8 +206,8 @@ def test_retired_vector_store_dependencies_are_not_imported():
 
     assert not hits, (
         "代码还在 import 已退役的存储层客户端:\n  " + "\n  ".join(hits)
-        + "\n\n修法: 向量路改成新端口 app/retrieval/vector_store.py 的 get_vector_store()；"
-        "checkpointer 改成 app/kernel/checkpointer.py 的 AsyncPostgresSaver。"
+        + "\n\n修法: 向量路改成新端口 app/knowledge/retrieval/vector_store.py 的 get_vector_store()；"
+        "checkpointer 改成 app/agent/kernel/checkpointer.py 的 AsyncPostgresSaver。"
     )
 
 

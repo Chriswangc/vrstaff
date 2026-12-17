@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def _make_task(status: str) -> str:
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     return repo.create_task(
@@ -39,7 +39,7 @@ def _make_task(status: str) -> str:
 
 
 def _task_row(task_id: str) -> dict:
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     row = repo.get_task(task_id) or {}
     return row
@@ -48,8 +48,8 @@ def _task_row(task_id: str) -> dict:
 class TestChatTaskFailureRecorded:
     def test_executing_task_becomes_failed_with_result(self, tmp_db_path):
         from app.api.chat import _fail_task_record
-        from app.tasks import queue as task_queue
-        from app.tasks.state_machine import TaskStatus
+        from app.agent.tasks import queue as task_queue
+        from app.agent.tasks.state_machine import TaskStatus
 
         task_id = _make_task("EXECUTING")
         task_queue.enqueue(
@@ -107,7 +107,7 @@ class TestTaskChatAuthorization:
 
     @staticmethod
     def _task(status: str, created_by: str = "") -> str:
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         return repo.create_task(

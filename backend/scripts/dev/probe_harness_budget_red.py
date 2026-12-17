@@ -12,7 +12,7 @@ harness 这一层最容易「看起来在守」：
   · 初始化器的校验被放宽 ⇒ 没有验收标准的计划也被收下。
 这些**都不会自己报错** ⇒ 只会让「harness 有预算、有续跑」变成一句空话。
 
-本脚本对**真实产品代码**（`app/tasks/harness.py`）做变异：改 → 跑守卫 → 必须变红 → 还原。
+本脚本对**真实产品代码**（`app/agent/tasks/harness.py`）做变异：改 → 跑守卫 → 必须变红 → 还原。
 
 运行模式：
   * **默认（隔离副本）**：复制 `app/` + `tests/` + `scripts/` 到临时目录，
@@ -42,7 +42,7 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/tasks/test_harness_budget_guard.py"
-HARNESS_REL = "app/tasks/harness.py"
+HARNESS_REL = "app/agent/tasks/harness.py"
 
 
 def _write_bytes_retry(path: Path, data: bytes, *, attempts: int = 5) -> None:

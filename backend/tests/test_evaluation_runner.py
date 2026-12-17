@@ -191,11 +191,11 @@ def test_load_golden_set_returns_the_pack_cases():
     """
     from app.packs.loader import assert_valid_pack, load_pack
 
-    pack = assert_valid_pack(load_pack(str(_REPO_ROOT / "packs" / "it_support")))
+    pack = assert_valid_pack(load_pack(str(_REPO_ROOT / "packs" / "equipment_ops")))
     cases = runner.load_golden_set(pack)
     assert isinstance(cases, list)
-    assert len(cases) == 48
-    assert cases[0]["id"] == "G001"
+    assert len(cases) == 14
+    assert cases[0]["id"] == "EQ-G-001"
     # 新口径字段必须**真的在**（缺字段 ⇒ 那条断言永远不执行）
     assert "expected_notices" in cases[0]
     assert "expected_transfer_group" in cases[0]

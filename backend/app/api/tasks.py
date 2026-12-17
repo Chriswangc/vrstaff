@@ -36,11 +36,11 @@ import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.api.deps import UserContext, get_current_user, require_permission
-from app.tasks import repo
-from app.tasks.approval import SelfApprovalError
+from app.agent.tasks import repo
+from app.agent.tasks.approval import SelfApprovalError
 
 # ⭐ 切片 4：迁移期结束 ⇒ **停用闸门机制彻底摘除**（规约切片表：切片 4 = 清理与收尾）。
 #   切片 1 的停用闸门（决策 71）曾把任务 / 审批 / 名册 / 办公室显式 503；
@@ -60,7 +60,7 @@ router = APIRouter(prefix="/api", tags=["tasks"])
 #:
 #: ⭐ 为什么必须限长 (2026-11-19 B-02 派单注入防护):
 #:   title / goal / acceptance_criteria 会**原样**进派单 prompt ——
-#:   `app/tasks/runner.py` 用 `user_message=task.get("goal") or task.get("title")`
+#:   `app/agent/tasks/runner.py` 用 `user_message=task.get("goal") or task.get("title")`
 #:   把它们当成本轮用户消息。而派单 prompt 是**整段**塞进上下文的:
 #:   一条超长目标能吃光上下文窗口, 也给"用目标文本注入提示词"留了无限长的载体。
 #:   ⇒ 入口收敛: 超长直接 422 (不进库、不进图), 而不是截断后悄悄改变语义。
@@ -87,13 +87,20 @@ class CreateTaskRequest(BaseModel):
         max_length=MAX_TASK_CRITERIA_CHARS,
         description="验收标准(自然语言, 由验收器判定)",
     )
-    employee_id: str = Field(description="受理员工 id")
+    #: 受理智能体 id（`pack.agents[].id`）。兼容旧调用方的 `employee_id` 命名。
+    employee_id: str = Field(default="", description="受理智能体 id")
+    agent_id: str = Field(default="", description="受理智能体 id（与 employee_id 同义）")
     source: str = Field(default="manual", description="manual | event | schedule")
     parent_task_id: str | None = None
     conversation_id: str | None = None
-    #: ⭐ 自定义工作流（可选）—— 给了就进「工作流模式」:
-    #:   计划 = 建任务这一刻**冻结**的工作流步骤（跳过初始化器 LLM）。
-    workflow_id: str | None = Field(default=None, description="自定义工作流 id（可选）")
+
+    @model_validator(mode="after")
+    def _resolve_agent_id(self) -> "CreateTaskRequest":
+        resolved = (self.employee_id or self.agent_id or "").strip()
+        if not resolved:
+            raise ValueError("必须提供 agent_id（或兼容字段 employee_id）")
+        self.employee_id = resolved
+        return self
 
 
 class DecideApprovalRequest(BaseModel):
@@ -115,11 +122,11 @@ def _attach_display_names(rows: list[dict], *keys: str) -> list[dict]:
       界面把 id 放进 tooltip, 响应里两个字段都在。
 
     ⚠ 解析不出来的行, <key>_name 就是 None —— 前端据此回落到原始值,
-      **不显示编出来的名字**(见 app/tasks/display.py 的模块注释)。
+      **不显示编出来的名字**(见 app/agent/tasks/display.py 的模块注释)。
     """
     if not rows:
         return rows
-    from app.tasks.display import resolve_actor_names
+    from app.agent.tasks.display import resolve_actor_names
 
     refs: list[str] = []
     for r in rows:
@@ -146,11 +153,6 @@ def create_task(
        允许外部指定就等于允许外部跳过"先规划再执行"。
     """
     repo.ensure_schema()
-    workflow_id = (body.workflow_id or "").strip()
-    workflow_version: int | None = None
-    workflow_snapshot_json = ""
-    if workflow_id:
-        workflow_id, workflow_version, workflow_snapshot_json = _freeze_workflow(workflow_id)
     task_id = repo.create_task(
         title=body.title,
         goal=body.goal,
@@ -160,51 +162,10 @@ def create_task(
         created_by=user.id,
         parent_task_id=body.parent_task_id,
         conversation_id=body.conversation_id,
-        workflow_id=workflow_id or None,
-        workflow_version=workflow_version,
-        workflow_snapshot_json=workflow_snapshot_json,
     )
     created = repo.get_task(task_id)
     assert created is not None, "刚建的任务不可能查不到 (除非被并发删除)"
     return created
-
-
-def _freeze_workflow(workflow_id: str) -> tuple[str, int, str]:
-    """工作流 → 建任务时**冻结**的快照（工作流模式的那一半）。
-
-    ⭐ 三道闸（顺序固定）:
-      ① **存在且属于当前激活包** ⇒ 否则 404（不泄露"别的包有没有这个 id"）;
-      ② **启用中** ⇒ 否则 409（停用的工作流不该再被新任务选中）;
-      ③ 步骤**合法** ⇒ 用定义自己的校验口径再确认一次（库里可能被手改坏）。
-    ⭐ 冻结后, 工作流之后的编辑/停用/删除都**不影响**这个任务。
-    """
-    from app.packs.runtime import active_pack_id
-    from app.tasks.workflow import defn_from_row, snapshot_of, validate_workflow
-
-    row = repo.get_workflow(workflow_id)
-    if row is None or (row.get("pack_id") or "") != active_pack_id():
-        raise HTTPException(status_code=404, detail="工作流不存在")
-    if not row.get("active"):
-        raise HTTPException(status_code=409, detail="工作流已停用, 不能用于新建任务")
-    defn = defn_from_row(row)
-    checked, problems = validate_workflow(
-        {
-            "name": defn.name,
-            "description": defn.description,
-            "default_employee_id": defn.default_employee_id,
-            "steps": defn.to_dict()["steps"],
-        },
-        pack_id=defn.pack_id,
-        version=defn.version,
-        active=defn.active,
-    )
-    if checked is None:
-        raise HTTPException(
-            status_code=422,
-            detail={"message": "工作流定义不合法", "problems": problems},
-        )
-    snapshot = snapshot_of(checked)
-    return workflow_id, checked.version, json.dumps(snapshot, ensure_ascii=False)
 
 
 @router.get("/tasks")
@@ -246,7 +207,7 @@ def list_queue(
        found: queue"。同文件 hooks/scan 与 taskmeta/health 都为这条纪律
        挪过位置 —— 本端点曾漏网, 属于"同一坑踩三遍"。
     """
-    from app.tasks import queue as q
+    from app.agent.tasks import queue as q
 
     q.ensure_schema()
     return q.list_queued()
@@ -380,7 +341,7 @@ def decide_approval(
     resume_summary: dict = {"resumed": [], "settled": [], "final": None}
     if row.get("status") in (repo.APPROVAL_APPROVED, repo.APPROVAL_REJECTED):
         try:
-            from app.actions.resume import resume_after_decision
+            from app.agent.actions.resume import resume_after_decision
 
             resume_summary = resume_after_decision(row["task_id"], actor=f"user:{user.id}")
         except Exception as exc:  # noqa: BLE001 - 恢复失败不回滚定案, 但必须可观测
@@ -402,7 +363,7 @@ async def run_task(
 ) -> dict:
     """手动驱动任务执行（harness：规划 → 逐步执行 → 验收 → 收敛）。
 
-    ⭐ 切片 3：执行路径换成 **harness**（`app/tasks/harness_run.py`）——
+    ⭐ 切片 3：执行路径换成 **harness**（`app/agent/tasks/harness_run.py`）——
       初始化器出计划 → 每步在全新上下文里跑工具循环 → 每步一次验收 →
       全部通过才 DONE。旧的单步执行路径随切片 3 删除。
 
@@ -413,7 +374,7 @@ async def run_task(
     """
     import asyncio
 
-    from app.tasks.harness_run import run_task as harness_run_task
+    from app.agent.tasks.harness_run import run_task as harness_run_task
 
     repo.ensure_schema()
     try:
@@ -461,7 +422,7 @@ async def trigger_scan(
        触发的任务无人值守完成"(P2 出口)永远差最后一公里 —— 任务躺在队列
        里, 没有任何消费者。需要 action:execute 权限: 巡检会真的跑动作。
     """
-    from app.tasks.harness_patrol import run_due_tasks
+    from app.agent.tasks.harness_patrol import run_due_tasks
 
     return await run_due_tasks()
 
@@ -491,15 +452,15 @@ async def trigger_hook(
     没给 event_id 时照常建任务(人工/可信上游), 但响应里明确标出"未去重",
     让调用方知道重试会被放大。
     """
-    from app.packs.employees import load_employees
-    from app.tasks import queue as q
-    from app.tasks.webhook import INVALID, verify_signature, webhook_secret
+    from app.agent.tasks import queue as q
+    from app.agent.tasks.webhook import INVALID, verify_signature, webhook_secret
+    from app.packs.runtime import get_active_pack
 
-    known_employees = load_employees()
-    if body.employee_id not in known_employees:
+    pack = get_active_pack()
+    if pack.agent(body.employee_id) is None:
         raise HTTPException(
             status_code=400,
-            detail=f"未注册的员工: {body.employee_id}",
+            detail=f"未注册的智能体: {body.employee_id}",
         )
 
     # ---- 验签(决策 39: 缺密钥 ⇒ 如实标注未验签, 不拒绝) ----
@@ -543,135 +504,97 @@ async def trigger_hook(
     }
 
 
-@router.get("/employees")
-def list_employees(
+@router.get("/agents")
+def list_agents(
     user: UserContext = Depends(require_permission("task:read")),
 ) -> dict:
-    """员工名册(静态注册表) + 从 extensions 派生的能力视图 + 推导态忙闲。
+    """智能体名册（由领域包 `agents:` 派生）+ 能力视图 + 推导态忙闲。
 
-    ⭐ 名册的**身份**是启动期从 profile 派生的静态数据, 与动态的任务账本分开。
-       前端的审批下拉框与名册页都要求"还没建过任务就能看到有哪些员工" ——
-       若名册从任务里聚合, 空库时整个审批中心是空的, 却看不出是"没人"
-       还是"没数据"。
-    ⭐ 名册的**能力**(capabilities)是从 extensions 派生的只读视图 —— 绑定
-       唯一真相在 extensions.config 的 employee_id 字段(计划 §3), 拓展管理
-       里改绑定/启停, 名册刷新即变。这里失败降级为空列表 + 日志(§14)。
-       ⚠️ 绝不要把 capabilities 回写进 EmployeeSpec: 那会让"谁绑了哪个 server"
-          有两个真相源, 而两处声明必然漂移 —— 上一轮重构已经踩过这个坑。
-    ⭐ 忙闲是**推导**的, 不是存储的: busy = 存在非终态任务。零 schema 变更,
-       真相唯一, 进程重启无残留。代价是表达不出"已排队未开工"与"真闲着"的
-       区别 —— 但任务一创建即 PENDING 立刻可跑, 这个区分没有实际价值。
+    ⭐ 名册的**身份**来自当前激活包的 `agents:` 声明（静态数据），与动态的
+       任务账本分开 —— 空库时也能看到有哪些智能体。
+    ⭐ 能力（capabilities）= 该智能体绑定的随包 MCP server（只读派生；真相
+       源在 `app/agent/tools/toolbinding.py::allowed_server_ids`，这里不重算）。
+    ⭐ 忙闲与统计由任务账本推导（降级为空/空闲，不编造数据）。
     """
-    from app.packs.employees import load_employees
-    from app.tasks import office as office_mod
+    from app.packs.runtime import get_active_pack
 
-    specs = load_employees()
-    capabilities = _employee_capabilities()
-    stats = _employee_task_stats()
-    # ⭐ 工作态(精确口径, 8-U): 与办公室**同一个**判据 ⇒ 两处对同一个人
-    #   给出同一个答案(此前名册只说 busy/idle, 把"等审批"算成"在忙")。
-    work_states, work_states_available = _employee_work_states()
-
-    # ⚠️ 排序: load_employees() 的顺序来自 pkgutil 的模块发现序, 跨环境
-    #   不保证稳定。前端侧栏与名册卡都按这个顺序渲染, 不排序的话用户
-    #   会看到员工在两处排列不一致。
-    ordered = sorted(specs.values(), key=lambda s: s.employee_id)
-
+    pack = get_active_pack()
+    capabilities = _agent_capabilities(pack)
+    stats = _agent_task_stats()
+    agents = sorted(pack.agents, key=lambda a: a.id)
     return {
-        "employees": [
+        "agents": [
             {
-                "employee_id": s.employee_id,
-                "display_name": s.display_name,
-                "title": s.title,
-                "description": s.description,
-                "avatar": s.avatar or s.employee_id,
-                "node": s.node,
-                "handoff_targets": list(s.handoff_targets),
-                "mcp_servers": [
-                    c["server_id"] for c in capabilities.get(s.employee_id, [])
-                ],
-                "capabilities": capabilities.get(s.employee_id, []),
-                # ⭐ 岗位职责(EmployeeSpec.duties) —— 与上面的 capabilities
-                #   **不是一回事**: capabilities 是"绑了哪些 MCP server"
-                #   (extensions 派生的只读视图), duties 是"这个人负责办什么"
-                #   (profile 声明的静态文案)。名字分开是刻意的, 见
-                #   EmployeeSpec.duties 的注释。
-                #
-                #   前端拿它做什么: 员工工作台的空态必须用**这位员工**的职责
-                #   当欢迎语与推荐词。此前它渲染的是 DomainProfile 的 IT 域
-                #   文案 —— 于是打开"财务专员"的对话框, 欢迎语写着
-                #   "知识查询 · 业务流程 · 故障排查", 推荐词是
-                #   "支付网关有哪些核心功能?"。与用户报的事故同一个形态:
-                #   通用人设盖住了岗位身份。
-                "duties": list(s.duties),
-                "status": "busy" if stats.get(s.employee_id, {}).get("active", 0) else "idle",
-                # ⭐⭐ 精确工作态(8-U): running / awaiting_approval / queued /
-                #   idle / unknown —— 与办公室页**同一个**判据(office.py)。
-                #   ⚠️ 判据不可信时是 unknown(不是 idle): "算不出来"≠"算出来是空闲"。
-                "work_state": (
-                    work_states.get(s.employee_id, office_mod.WORK_STATE_IDLE)
-                    if work_states_available
-                    else office_mod.WORK_STATE_UNKNOWN
-                ),
-                "stats": stats.get(s.employee_id, _empty_employee_stats()),
+                "agent_id": a.id,
+                "id": a.id,
+                "name": a.name,
+                "role": a.role,
+                "title": a.title,
+                "description": a.description,
+                "duties": list(a.duties),
+                "tools": list(a.tools),
+                "can_dispatch": list(a.can_dispatch),
+                "max_tool_steps": a.max_tool_steps,
+                "capabilities": capabilities.get(a.id, []),
+                "mcp_servers": [c["server_id"] for c in capabilities.get(a.id, [])],
+                "status": "busy" if stats.get(a.id, {}).get("active", 0) else "idle",
+                "stats": stats.get(a.id, _empty_agent_stats()),
             }
-            for s in ordered
-        ]
+            for a in agents
+        ],
+        "supervisor": pack.supervisor_agent.id if pack.supervisor_agent else "",
     }
 
 
-def _employee_capabilities() -> dict[str, list[dict]]:
-    """employee_id → 包里声明给它的领域 server（只读派生, 非真相源）。
+def _agent_capabilities(pack) -> dict[str, list[dict]]:
+    """agent_id → 包里声明给它的领域 server（只读派生, 非真相源）。
 
-    返回 server_id / name / risk 三元组: 前端要展示**人类可读的名称**与
-    **风险档**, 裸 id 两者都给不出(名字在包声明里, 风险在传输配置里)。
-    ⚠️ 风险档是 **server 级**的(决策 27), 不是工具级, 前端不得自行细分。
-
-    ⭐ 真相源 = **领域包**（规约决策 49/65/80：拓展管理改只读 ⇒
-    server 的绑定与风险档都随包走, 不再有一份数据库副本）。
-    ⚠️ 绑定口径在 `app/packs/toolbinding.py::allowed_server_ids`
-    （唯一定义处）—— 这里**不许**自己再算一遍。
+    ⚠️ 绑定口径在 `app/agent/tools/toolbinding.py::allowed_server_ids`
+       （唯一定义处）—— 这里不许自己再算一遍。
     """
     import logging
 
     try:
-        from app.packs.runtime import get_active_pack
-        from app.packs.toolbinding import allowed_server_ids, server_binding
+        from app.agent.tools.toolbinding import allowed_server_ids, server_binding
 
-        pack = get_active_pack()
         out: dict[str, list[dict]] = {}
-        for emp in pack.employees:
-            for sid in allowed_server_ids(pack, emp.id):
+        for agent in pack.agents:
+            for sid in allowed_server_ids(pack, agent.id):
                 binding = server_binding(pack, sid)
                 if binding is None or binding.error:
-                    # 配置不成立（脚本缺失/声明不完整）⇒ 不算"这个岗位有的能力"
                     continue
-                out.setdefault(emp.id, []).append(
+                # 工具清单的真相源 = `binding.tool_specs`
+                # （`toolbinding.tool_specs_for_server` 合并后的产物；
+                #   ⚠️ 不再从 transport `config["tools"]` 取 ⇒ config 只装传输参数）。
+                specs = getattr(binding, "tool_specs", None) or {}
+                out.setdefault(agent.id, []).append(
                     {
                         "server_id": sid,
                         "name": binding.name or sid,
                         "risk": binding.risk,
+                        "tools": [
+                            {
+                                "name": name,
+                                "permission": str(spec.get("permission") or ""),
+                                "action": str(spec.get("action") or ""),
+                            }
+                            for name, spec in specs.items()
+                        ],
                     }
                 )
         return out
     except Exception as exc:  # noqa: BLE001 - 包不可用时名册仍要能出
         logging.getLogger(__name__).warning(
-            "[employees] 读取 MCP 绑定失败, 名册能力视图降级为空: %s: %s",
-            type(exc).__name__, exc,
+            "[agents] 读取 MCP 绑定失败, 名册能力视图降级为空: %s: %s",
+            type(exc).__name__,
+            exc,
         )
         return {}
 
 
-def _empty_employee_stats() -> dict[str, int]:
-    """名册里「这位员工没有任何任务统计」时的**完整**形状。
-
-    ⭐⭐ 必须带 `window_days`(2026-10-30 批次 8-P): 前端按它渲染"N 日完成"。
-       少了这个键, 前端要么不显示(那是对的 —— 窗口未知),
-       要么回落成写死的 7(那是**第二份真相源**, 8-L 的同族病)。
-    ⚠️ 兜底形状与 repo 下发的形状必须**逐字一致** ——
-       否则同一个数在两个端点(名册 / 办公室)读到的字段集不同。
-    """
-    from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+def _empty_agent_stats() -> dict[str, int]:
+    """名册里「这位智能体没有任何任务统计」时的完整形状（与 repo 下发一致）。"""
+    from app.agent.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
 
     return {
         "active": 0,
@@ -681,312 +604,41 @@ def _empty_employee_stats() -> dict[str, int]:
     }
 
 
-def _employee_task_stats() -> dict[str, dict[str, int]]:
-    """employee_id → {active, done_7d, failed_7d}。
-
-    ⚠️ 这里**不含任何 SQL**。任务表是任务域的数据, 聚合查询属于 repo 的职责
-       (AGENTS.md §B); 在 API 层手写 `SELECT ... FROM tasks` 等于给表的契约
-       造了第二份副本, 改列名时这里会静默失效。
-    ⚠️ 失败降级为空: 任务表不可用时名册仍要能出(与能力视图同一纪律)。
-    """
+def _agent_task_stats() -> dict[str, dict[str, int]]:
+    """agent_id → {active, done_7d, failed_7d}（聚合查询归 repo 职责）。"""
     import logging
 
     try:
-        from app.tasks.repo import employee_task_stats
+        from app.agent.tasks.repo import employee_task_stats
 
         return employee_task_stats()
     except Exception as exc:  # noqa: BLE001 - 任务表不可用时名册仍要能出
         logging.getLogger(__name__).warning(
-            "[employees] 汇总任务统计失败, 名册忙闲降级为 idle: %s: %s",
-            type(exc).__name__, exc,
+            "[agents] 汇总任务统计失败, 名册忙闲降级为 idle: %s: %s",
+            type(exc).__name__,
+            exc,
         )
         return {}
 
 
-# ============================================================
-# 虚拟办公室 (Virtual Office) —— 全局态势页的数据源
-# ============================================================
-#
-# ⭐ 为什么另起 `/api/office` 而不是给 `/api/employees` 加字段:
-#   名册的 docstring 明说它是"静态注册表 + 推导态忙闲"的**轻量快照**,
-#   而办公室要的是**活动详情**。把两者塞进一个响应会让名册变重、
-#   让它的既有守卫(test_employees_roster_fields.py::TestRosterResponse)
-#   变成一份"什么都断言"的基线 —— 而基线越宽, 越没人看。
-#   另起命名空间 = 各自有各自的契约与守卫。
-#
-# ⚠️ 办公室**不假装实时**: in-flight 的工具调用根本不落库
-#   (app/actions/bus.py 只在执行完成后 _record()), 所以这里能给的
-#   只有"已经持久化的事实": 任务状态 + 已完成的动作流水。
-
-
-def _office_stats() -> tuple[dict[str, dict[str, int]], bool]:
-    """员工任务统计 → (stats_by_employee, available)
-
-    ⭐ 为什么**不复用** _employee_task_stats():
-       名册那个降级成 {} —— 但"空表"与"查询失败"在它眼里**一样**,
-       于是名册会显示"全员 idle"。这对名册勉强能接受(它本来就是个概览),
-       对办公室**不行**: 办公室是**状态页**, 一次数据库故障显示成
-       "六个人都没在干活"正是本仓库反复警告的"降级把故障伪装成正常"。
-       所以这里自己 try/except, 把"降级了"这件事**显式带出去**。
-    """
-    import logging
-
-    try:
-        from app.tasks.repo import employee_task_stats
-
-        return employee_task_stats(), True
-    except Exception as exc:  # noqa: BLE001 - 统计不可用时办公室要显式降级
-        logging.getLogger(__name__).warning(
-            "[office] 汇总任务统计失败, 办公室降级为'状态未知'(不报 idle): %s: %s",
-            type(exc).__name__,
-            exc,
-        )
-        return {}, False
-
-
-def _employee_work_states() -> tuple[dict[str, str], bool]:
-    """employee_id → work_state, 以及"这份判据可不可信"。
-
-    ⭐⭐⭐ 2026-10-31 批次 8-U: 名册与办公室必须对"这个人现在在干什么"
-       给出**同一个答案**。
-
-       8-U 实测的口径分裂:
-         · 名册的 `status`(busy/idle) = "有没有**非终态**任务"
-           ⇒ WAITING_APPROVAL 也满足 ⇒ 等审批的人被算成"在忙";
-         · 办公室的 `work_state` 把等审批**单列**成一态(不是"在忙")。
-       ⇒ 通知抽屉写「N 名员工正在执行任务」、办公室页写「等审批」——
-         同一个人, 两处互相打架。
-
-       ⇒ 这里复用办公室**同一个**纯函数(office.py::derive_work_state_from_counts),
-         喂**同一个**聚合计数(repo.employee_status_counts) ⇒ 规则只写一处。
-
-    ⚠️ 取不到时一律 **unknown**(不是 idle): "算不出来"与"算出来是空闲"
-       必须可区分(与办公室同款纪律)。
-    """
-    import logging
-
-    from app.tasks import office as office_mod
-
-    try:
-        counts = repo.employee_status_counts()
-    except Exception as exc:  # noqa: BLE001 - 判据不可信时显式说"未知"
-        logging.getLogger(__name__).warning(
-            "[employees] 读取非终态任务计数失败, 名册工作态降级为 unknown: %s: %s",
-            type(exc).__name__,
-            exc,
-        )
-        return {}, False
-    return (
-        {emp: office_mod.derive_work_state_from_counts(c)[0] for emp, c in counts.items()},
-        True,
-    )
-
-
-def _office_employee_payload(
-    spec,
-    *,
-    active_tasks: list[dict],
-    status_counts: dict[str, int],
-    last_action: dict | None,
-    stats: dict | None,
-    capabilities: list[dict],
-    stats_available: bool,
-) -> dict:
-    """把一名员工的办公室视图拼成一个 dict。
-
-    ⚠️ stats_available=False 时 **work_state 一律是 "unknown"**,
-       不是按 status_counts 算出来的 —— 因为"算出来的空闲"与"算不出来"
-       必须可区分(见 _office_stats 的说明)。
-
-    ⭐⭐ 2026-10-31 批次 8-U: 工作态改由 **status_counts**(聚合计数) 推导,
-       不再由 active_tasks(任务行) 推导:
-       · 理由一(同源): 名册与办公室讲的是**同一件事**, 必须共用同一个判据
-         —— 名册原先用 `active>0`(含等审批), 办公室用 work_state(等审批单列)
-         ⇒ 口径分裂 ⇒ 名册说"在忙"、办公室说"等审批"。
-       · 理由二(不被封顶): active_tasks 受 limit 限制(概览 200 / 详情 50),
-         超过就有人被截掉 ⇒ 他被判成"空闲"; 聚合计数**不受 limit 影响**。
-       ⇒ active_tasks 现在只用于 `current_task`(挑"最近在动的那件事")。
-    """
-    from app.tasks import office as office_mod
-
-    if stats_available:
-        work_state, waiting = office_mod.derive_work_state_from_counts(status_counts)
-    else:
-        work_state, waiting = office_mod.WORK_STATE_UNKNOWN, 0
-
-    current = office_mod.pick_current_task(active_tasks)
-    return {
-        "employee_id": spec.employee_id,
-        "display_name": spec.display_name,
-        "title": spec.title,
-        "description": spec.description,
-        "avatar": spec.avatar or spec.employee_id,
-        "work_state": work_state,
-        "waiting_approval_count": waiting,
-        # ⭐ 真值 = 非终态任务**总条数**(聚合计数, 不受 limit 影响)。
-        #   此前是 len(active_tasks) —— 被 limit 封顶, 于是抽屉里的
-        #   「排队中 · 50 项任务待跑」在数据量超过上限后**永久停在 50**。
-        "active_task_count": sum(status_counts.values()),
-        "stats": stats,
-        "current_task": current,
-        "last_action": last_action,
-        "capabilities": capabilities,
-        "handoff_targets": list(spec.handoff_targets),
-    }
-
-
-@router.get("/office")
-def list_office(
+@router.get("/tasks/{task_id}/verifications")
+def get_task_verifications(
+    task_id: str,
     user: UserContext = Depends(require_permission("task:read")),
 ) -> dict:
-    """虚拟办公室概览: 全员 + 各自的工作态。**一次请求拿全员**。
+    """执行后复核事件（ops.verification_events，按 id 倒序）。
 
-    ⭐ 权限沿用 `task:read`(admin/editor/viewer 都有) —— 办公室只读,
-       不引入新权限位(rbac.py 的权限位是给人看的标签, 不是安全边界;
-       安全边界在"办公室不提供任何写操作"这件事本身)。
-
-    ⚠️ 降级语义(前端据此渲染"状态未知"而不是"空闲"):
-       - `degraded=True`  → 统计或非终态任务查询失败, 全员 work_state="unknown"
-       - `last_action_available=False` → 最近动作取不到, last_action 一律 null
+    ⭐ 与动作账本并列的审计面：每个写操作执行后对期望状态与实际状态做确定性
+       比对，verdict ∈ ok / mismatch / unverified / skipped。
     """
-    import logging
+    repo.ensure_schema()
+    task = repo.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Task not found: {task_id}")
+    from app.agent.validation.post_check import list_verifications
 
-    from app.packs.employees import load_employees
-    from app.tasks import office as office_mod
-
-    specs = load_employees()
-    capabilities = _employee_capabilities()
-    stats_by_emp, stats_available = _office_stats()
-
-    degraded = not stats_available
-    active_by_emp: dict[str, list[dict]] = {}
-    counts_by_emp: dict[str, dict[str, int]] = {}
-    if stats_available:
-        try:
-            # ⭐ 工作态与计数走**聚合计数**(不受 limit 影响);
-            #   任务行只用来挑 current_task。
-            counts_by_emp = repo.employee_status_counts()
-            for t in repo.list_active_tasks(limit=200):
-                active_by_emp.setdefault(t["employee_id"], []).append(t)
-        except Exception as exc:  # noqa: BLE001 - 取不到就显式降级, 不假装空闲
-            logging.getLogger(__name__).warning(
-                "[office] 读取非终态任务失败, 办公室降级为'状态未知': %s: %s",
-                type(exc).__name__,
-                exc,
-            )
-            degraded = True
-
-    last_action_available = True
-    last_by_emp: dict[str, dict] = {}
-    try:
-        for a in repo.list_last_actions_for_employees():
-            last_by_emp[a["employee_id"]] = a
-    except Exception as exc:  # noqa: BLE001 - 辅助字段, 降级不影响主状态
-        logging.getLogger(__name__).warning(
-            "[office] 读取最近动作失败, 该字段降级为空: %s: %s",
-            type(exc).__name__,
-            exc,
-        )
-        last_action_available = False
-
-    ordered = sorted(specs.values(), key=lambda s: s.employee_id)
-    return {
-        "employees": [
-            _office_employee_payload(
-                s,
-                active_tasks=active_by_emp.get(s.employee_id, []),
-                status_counts=counts_by_emp.get(s.employee_id, {}),
-                last_action=last_by_emp.get(s.employee_id),
-                stats=stats_by_emp.get(
-                    s.employee_id, _empty_employee_stats()
-                )
-                if stats_available
-                else None,
-                capabilities=capabilities.get(s.employee_id, []),
-                stats_available=stats_available and not degraded,
-            )
-            for s in ordered
-        ],
-        "degraded": degraded,
-        "last_action_available": last_action_available,
-        "work_states": list(office_mod.WORK_STATE_PRIORITY)
-        + [office_mod.WORK_STATE_IDLE, office_mod.WORK_STATE_UNKNOWN],
-    }
-
-
-@router.get("/office/{employee_id}")
-def office_employee_detail(
-    employee_id: str,
-    user: UserContext = Depends(require_permission("task:read")),
-) -> dict:
-    """单个员工的办公室详情(抽屉用)。点开时才拉, 不进概览轮询。
-
-    ⚠️ 路由**必须**注册在 `/office` 之后 —— FastAPI 按注册顺序匹配,
-       `/office/{employee_id}` 不会吃掉 `/office`(字面量段不同, 两条路径
-       不会互相遮蔽), 但保持"字面量在前"的既有惯例(/taskmeta/health 的
-       注释就是讲这个)。
-    """
-    import logging
-
-    from app.packs.employees import load_employees
-
-    specs = load_employees()
-    spec = specs.get(employee_id)
-    if spec is None:
-        raise HTTPException(status_code=404, detail=f"Employee not found: {employee_id}")
-
-    capabilities = _employee_capabilities()
-    stats_by_emp, stats_available = _office_stats()
-
-    degraded = not stats_available
-    active_tasks: list[dict] = []
-    recent_tasks: list[dict] = []
-    actions: list[dict] = []
-    status_counts: dict[str, int] = {}
-    task_total = 0
-    if stats_available:
-        try:
-            active_tasks = repo.list_active_tasks(employee_id=employee_id, limit=50)
-            recent_tasks = repo.list_tasks_by_employee(employee_id, limit=20)
-            actions = repo.list_actions_by_employee(employee_id, limit=30)
-            # ⭐ 工作态与计数走**聚合计数**(不受 limit 影响; 8-U)
-            status_counts = repo.employee_status_counts().get(employee_id, {})
-            # ⭐⭐ 任务**总数**(不受 limit 影响) —— 抽屉里那个「任务 (N)」的 N
-            #   此前取的是 recent_tasks.length, 而 recent_tasks 只有 20 条 ⇒
-            #   标题写「任务 (20)」, 实际这位员工有 137 条 ⇒ 一句关于现实的假话。
-            task_total = repo.count_tasks(employee_id=employee_id)
-        except Exception as exc:  # noqa: BLE001
-            logging.getLogger(__name__).warning(
-                "[office] 读取员工 %s 的任务明细失败, 降级为'状态未知': %s: %s",
-                employee_id,
-                type(exc).__name__,
-                exc,
-            )
-            degraded = True
-
-    payload = _office_employee_payload(
-        spec,
-        active_tasks=active_tasks,
-        status_counts=status_counts,
-        last_action=actions[0] if actions else None,
-        stats=stats_by_emp.get(employee_id, _empty_employee_stats())
-        if stats_available
-        else None,
-        capabilities=capabilities.get(employee_id, []),
-        stats_available=stats_available and not degraded,
-    )
-    payload.update(
-        {
-            "duties": list(spec.duties),
-            "active_tasks": active_tasks,
-            "recent_tasks": recent_tasks,
-            "actions": actions,
-            "degraded": degraded,
-            # ⭐ 任务总数(权威值, 不受 recent_tasks 的 limit=20 影响)
-            "task_total": task_total,
-        }
-    )
-    return payload
+    rows = list_verifications(task_id=task_id)
+    return {"verifications": rows, "total": len(rows)}
 
 
 @router.get("/taskmeta/health")

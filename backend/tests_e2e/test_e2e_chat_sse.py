@@ -12,10 +12,10 @@ test_e2e_chat_sse.py — 对话 SSE 真流式端到端
    是确定的: step 先于 role (AGENTS.md 明确"role 排在 step 之前 =
    旧代码", 这是最快的旧进程检测特征, 直接做成回归断言)、done 收尾
    带 conversation_id、token 增量非空。
-2. 员工闲聊回归 —— 2026-10-03 事故: 员工工作台的普通闲聊没有
-   task_id, 路由层认不出员工身份, 财务专员答出通用人设。后端修复
-   后会补发 employee 事件; 这里守住 API 契约: 带 employee_id 的请求
-   必须回到正确受理人。
+2. 多智能体委派轨迹（S4 换契约；S6 同步 e2e）—— 旧的 `employee` 事件与
+   多岗位身份转接已随 S4 退役；现在只有主管调 `dispatch_to_agent` 时才发
+   `agent` 事件（start/result，带 agent_id / parent_agent）。普通闲聊
+   两者都不该发（退役事件不许复活）。
 3. sources 溯源与 conversation 落库是"答案之外"的账本 —— 检索为空
    时 sources 可以缺席 (E2E 环境无向量库), 但一旦出现结构必须成立;
    会话必须真的进库 (多轮记忆由 AsyncSqliteSaver + conversations 表
@@ -110,76 +110,72 @@ class TestChatSse:
         generated = done_events[-1].get("conversation_id")
         assert generated, f"done.conversation_id 为空 (兜底生成失效): {done_events[-1]}"
 
-    def test_employee_chat_is_served_with_identity(self, admin_client, e2e_server):
-        """⭐ 员工工作台的闲聊**照常服务**（切片 2 起不再 503），并带上身份。
+    def test_plain_chat_has_no_agent_or_retired_employee_event(
+        self, admin_client, e2e_server
+    ):
+        """⭐ S6 契约：普通对话不发 `employee`（已退役）也不发 `agent`（没有委派）。
 
-        带 employee_id (不带 task_id) 的请求是员工工作台的普通闲聊,
-        曾因 `task_id` 单判据而整轮退回通用 supervisor。
-
-        ⭐ 切片 2 起这类请求**不再显式 503**（决策 71 的闸门当时在
-        `backend/app/api/migration.py::chat_identity_restore_in` 里
-        对 `employee_id` 放行；⭐ **该模块已在切片 4 · 4-1 整份删除**
-        ⇒ 现在端点一律先走鉴权）⇒ 本用例**摘掉 xfail 转正**。
-
-        ⭐⭐ 切片 4 · 4-9：**`employee` 事件回来了** —— 本文件开头的设计思路 2
-        早就写着「后端修复后会补发 employee 事件; 这里守住 API 契约:
-        带 employee_id 的请求必须回到正确受理人」⇒ 那条断言在换内核时被
-        删掉（当时后端确实不发 ⇒ 断言会红）⇒ 4-9 把事件补回来 ⇒
-        **断言也补回来**（本用例现在真的检查受理人是谁）。
-        ⚠️ 这条断言**不依赖 LLM**：通告发生在**流开头**（请求带了 employee_id）
-        ⇒ 真模型档 / 离线档都成立。
+        `employee` 事件随 S4「删多岗位转接」退役；`agent` 只在主管调
+        `dispatch_to_agent` 时才发（见下一个用例）⇒ 普通闲聊两者都不该出现。
         """
-        events = admin_client.sse(
-            "/api/chat",
-            {"message": "你好，你平时负责处理什么工作", "employee_id": "it_support"},
-        )
-        _skip_on_llm_quota(events, e2e_server)
-        types = _types(events)
-        assert "error" not in types, f"员工对话报错了: {types}"
-        token_events = [e for e in events if e.get("type") == "token"]
-        assert token_events, f"员工闲聊没有 token 增量: {types}"
-        assert "done" in types, types
-        # ⭐ 受理人通告（切片 4 · 4-9）：带 employee_id 的请求必须说得清是谁在答
-        employee_events = [e for e in events if e.get("type") == "employee"]
-        assert employee_events, (
-            f"带 employee_id 的请求没有 employee 事件 ⇒ 前端受理人条不会亮: {types}"
-        )
-        assert employee_events[0].get("employee_id") == "it_support", employee_events[0]
-        assert employee_events[0].get("display_name"), (
-            f"employee 事件必须带受理人名字（来自包的名册）: {employee_events[0]}"
-        )
-
-    def test_identity_switch_announces_the_new_employee(self, admin_client, e2e_server):
-        """⭐⭐ 切片 4 · 4-9：内核**中途换了身份** ⇒ 必须通告新的受理人。
-
-        ⭐ 这条只跑**离线档**（假 LLM）：口令 `ERR-E2E-XFER-EMP` 会让假 LLM
-        调 `transfer_to_employee`（脚本见 `scripts/dev/fake_llm_server.py`）
-        ⇒ 真模型不会照剧本调这个工具 ⇒ 真模型档下**断言不成立** ⇒ 明确 skip，
-        不假装它成立（未跑 ≠ 通过）。
-
-        ⇒ 证据形态：**真 HTTP + 真内核图 + 真工具执行**（不是替身图），
-        比进程内单测强一档。
-        """
-        from conftest import llm_mode
-
-        if llm_mode() != "fake":
-            pytest.skip("只有离线档（假 LLM）会照剧本调 transfer_to_employee")
-
         events = admin_client.sse(
             "/api/chat",
             {
-                "message": "ERR-E2E-XFER-EMP 请把这件事转给 HR 助理",
+                "message": "你好，请简单介绍一下你自己",
                 "conversation_id": _new_conversation_id(),
             },
         )
         _skip_on_llm_quota(events, e2e_server)
         types = _types(events)
-        employee_events = [e for e in events if e.get("type") == "employee"]
-        assert employee_events, (
-            f"内核换了身份却没有任何 employee 通告 ⇒ 前端不知道谁在答: {types}"
+        assert "error" not in types, f"普通对话报错了: {types}"
+        assert "done" in types, types
+        assert "employee" not in types, (
+            f"退役的 employee 事件又冒出来了（S4 已删多岗位转接）: {types}"
         )
-        assert employee_events[-1].get("employee_id") == "hr_assistant", employee_events[-1]
-        assert employee_events[-1].get("display_name"), employee_events[-1]
+        assert "agent" not in types, (
+            f"普通对话没有委派却发了 agent 事件（前端会画出幽灵轨迹）: {types}"
+        )
+
+    def test_dispatch_announces_expert_agent(
+        self, admin_client, e2e_server, pytestconfig
+    ):
+        """⭐⭐ S4 多智能体契约：主管委派诊断专家 ⇒ SSE `agent` start/result。
+
+        离线档（假 LLM）用口令触发 `dispatch_to_agent`；真模型档不会照剧本
+        调工具 ⇒ 明确 skip（skip ≠ 通过）。
+        """
+        if not pytestconfig.getoption("--offline-llm", default=False):
+            pytest.skip("只有离线档（假 LLM）会照剧本调 dispatch_to_agent")
+
+        from scripts.dev.fake_llm_server import KERNEL_DISPATCH_TOKEN
+
+        conv_id = _new_conversation_id()
+        events = admin_client.sse(
+            "/api/chat",
+            {
+                "message": (
+                    "请诊断 EQ-0001 当前报警原因并给出证据"
+                    f"（离线档口令 {KERNEL_DISPATCH_TOKEN}）"
+                ),
+                "conversation_id": conv_id,
+            },
+        )
+        _skip_on_llm_quota(events, e2e_server)
+        types = _types(events)
+        assert "error" not in types, f"委派对话报错了: {types}"
+        agent_events = [e for e in events if e.get("type") == "agent"]
+        assert agent_events, (
+            f"主管委派专家却没有 agent 事件 ⇒ 前端轨迹行不会出现: {types}"
+        )
+        starts = [e for e in agent_events if e.get("phase") == "start"]
+        results = [e for e in agent_events if e.get("phase") == "result"]
+        assert starts and results, f"agent 事件必须成对（start + result）: {agent_events}"
+        assert starts[0].get("agent_id") == "diagnostician", starts[0]
+        assert starts[0].get("parent_agent") == "ops_lead", starts[0]
+        assert results[0].get("agent_id") == "diagnostician", results[0]
+        assert results[0].get("ok") is True, results[0]
+        for ev in agent_events:
+            assert ev.get("conversation_id") == conv_id, ev
 
     def test_conversation_persisted_after_chat(self, admin_client, e2e_server):
         """答完必须落库: GET /api/conversations 能看到新会话 (多轮记忆前提)。"""

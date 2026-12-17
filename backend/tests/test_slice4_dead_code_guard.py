@@ -59,11 +59,11 @@ RETIRED_FILES = (
 
 #: 本轮（4-2）摘掉的**符号** —— (文件相对 backend/, 符号名)
 RETIRED_SYMBOLS = (
-    ("app/tasks/harness_run.py", "cancel_after_rejection"),
-    ("app/kernel/pack_tools.py", "clear_catalogs"),
+    ("app/agent/tasks/harness_run.py", "cancel_after_rejection"),
+    ("app/agent/tools/pack_tools.py", "clear_catalogs"),
     ("app/packs/storage.py", "pack_id_from_pack_dir"),
     ("app/packs/redaction.py", "redaction_errors"),
-    ("app/tasks/repo.py", "employee_active_count"),
+    ("app/agent/tasks/repo.py", "employee_active_count"),
     ("app/utils/llm.py", "metered_model"),
     ("app/api/admin.py", "UserOut"),
     ("app/api/admin.py", "RoleOut"),
@@ -330,7 +330,7 @@ class TestApprovalBranchHasSingleSource:
     """⭐ R3：审批「拒绝 ⇒ 取消」的口径只有一个真相源。"""
 
     #: 唯一允许出现该分叉口径的文件（纯函数内核）
-    SOURCE_OF_TRUTH = "app/tasks/harness.py"
+    SOURCE_OF_TRUTH = "app/agent/tasks/harness.py"
 
     def test_resume_actually_asks_the_pure_function(self):
         """活路径（`actions/resume.py`）必须**真的调用**那个纯函数。
@@ -340,10 +340,10 @@ class TestApprovalBranchHasSingleSource:
         ⇒ 两套口径。摘掉一份之后，活的那份必须**改为问纯函数**，
         否则纯函数改了口径、活路径不会跟着变。
         """
-        p = BACKEND_ROOT / "app" / "actions" / "resume.py"
-        assert p.exists(), "app/actions/resume.py 不见了 ⇒ 审批恢复入口没了"
+        p = BACKEND_ROOT / "app" / "agent" / "actions" / "resume.py"
+        assert p.exists(), "app/agent/actions/resume.py 不见了 ⇒ 审批恢复入口没了"
         assert calls_symbol(p, "approval_transition"), (
-            "app/actions/resume.py 没有调用 approval_transition "
+            "app/agent/actions/resume.py 没有调用 approval_transition "
             "⇒ 审批拒绝的分叉在这份文件里**自己又写了一遍** ⇒ 口径分裂"
         )
 
@@ -367,6 +367,6 @@ class TestApprovalBranchHasSingleSource:
                     offenders.append(rel)
                     break
         assert not offenders, (
-            "除真相源（app/tasks/harness.py）外，还有文件写死了审批拒绝的口径:\n  "
+            "除真相源（app/agent/tasks/harness.py）外，还有文件写死了审批拒绝的口径:\n  "
             + "\n  ".join(sorted(set(offenders)))
         )

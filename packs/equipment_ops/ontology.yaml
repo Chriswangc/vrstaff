@@ -1,0 +1,608 @@
+# ============================================================
+# 设备运维包 · L2 本体契约（ontology.yaml）
+# ============================================================
+# ⭐ 运行时唯一真相源：对象 / 关系 / 约束 / 动作 / 状态机 / 对齐映射 / 安全联锁。
+# ⚠️ 任何引用不一致（不存在的 constraint/state/action…）⇒ 拒绝加载，不降级。
+# ⚠️ 对齐映射：`equivalent` 只允许 confidence >= 0.95 且 review == approved；
+#    两个刻意保留的口径冲突（K vs ℃ / M-* vs EQ-*）均为 confidence 0.736 +
+#    review pending —— 不得标为等价，需人工复核。
+# 版本：版本哈希 = 本文件内容 sha256（由 app/ontology/loader.py 计算）。
+# ============================================================
+
+version: 1
+
+objects:
+  - id: equipment
+    label: 设备
+    description: 设备台账主数据（含运行状态与测点汇总口径）
+    identity: [asset_no]
+    attributes:
+      - id: asset_no
+        type: text
+        source: eam.equipment.asset_no
+        description: 设备台账主键（形如 EQ-0001）
+      - id: name
+        type: text
+        source: eam.equipment.name
+        description: 设备名称
+      - id: category
+        type: text
+        source: eam.equipment.category
+        description: 设备类别（泵类/电机/压缩机/换热器/风机/阀门）
+      - id: criticality
+        type: text
+        source: eam.equipment.criticality
+        description: 关键度（A/B/C）
+      - id: location
+        type: text
+        source: eam.equipment.location
+        description: 安装位置
+      - id: state
+        type: text
+        source: ops.device_state.state
+        description: 当前运行状态（running/standby/fault/maintenance/decommissioned）
+      - id: temperature_c
+        type: float
+        unit: ℃
+        source: scada.readings.value(temperature)
+        mapped_by: temp_unit_scada_to_ops
+        description: 温度（运行口径摄氏度；SCADA 中以 K 存储的测点须按 K - 273.15 换算）
+      - id: vibration_mm_s
+        type: float
+        unit: mm/s
+        source: scada.readings.value(vibration)
+        description: 振动有效值（RMS）
+      - id: pressure_mpa
+        type: float
+        unit: MPa
+        source: scada.readings.value(pressure)
+        description: 压力（换热器/阀门类测点）
+    states_ref: equipment
+    aliases: [device_key_eam_vs_wo]
+
+  - id: measurement_point
+    label: 测点
+    description: 设备测点定义（单位与正常范围）
+    identity: [point_code]
+    attributes:
+      - id: point_code
+        type: text
+        source: eam.measurement_points.point_code
+        description: 测点编号（形如 EQ-0001-TEMP）
+      - id: asset_no
+        type: text
+        source: eam.measurement_points.asset_no
+        description: 所属设备台账编号
+      - id: medium
+        type: text
+        source: eam.measurement_points.medium
+        description: 测量介质（温度/振动/压力）
+      - id: unit
+        type: text
+        source: eam.measurement_points.unit
+        description: 单位（℃ / K / mm/s / MPa）
+      - id: normal_min
+        type: float
+        source: eam.measurement_points.normal_min
+        description: 正常下限（按 unit 口径）
+      - id: normal_max
+        type: float
+        source: eam.measurement_points.normal_max
+        description: 正常上限（按 unit 口径）
+
+  - id: alarm
+    label: 报警事件
+    description: 监控系统报警事件
+    identity: [id]
+    attributes:
+      - id: id
+        type: int
+        source: scada.alarms.id
+        description: 报警事件 id
+      - id: alarm_time
+        type: text
+        source: scada.alarms.alarm_time
+        description: 报警发生时间（UTC）
+      - id: device_key
+        type: text
+        source: scada.alarms.device_key
+        description: 采集侧设备键（形如 M-1001，经别名对齐到 EQ-*）
+      - id: point_code
+        type: text
+        source: scada.alarms.point_code
+        description: 测点编号
+      - id: alarm_code
+        type: text
+        source: scada.alarms.alarm_code
+        description: 报警代码
+      - id: severity
+        type: text
+        source: scada.alarms.severity
+        description: 严重级别（critical / major / minor）
+      - id: message
+        type: text
+        source: scada.alarms.message
+        description: 报警描述
+      - id: state
+        type: text
+        source: scada.alarms.status
+        description: 报警状态（active/acknowledged/closed）
+    states_ref: alarm
+    aliases: [device_key_eam_vs_wo]
+
+  - id: work_order
+    label: 检修工单
+    description: 检修工单（设备键为工单侧 M-*，需别名对齐）
+    identity: [id]
+    attributes:
+      - id: id
+        type: int
+        source: work_order.work_orders.id
+        description: 工单 id
+      - id: device_ref
+        type: text
+        source: work_order.work_orders.device_ref
+        description: 工单侧设备键（形如 M-1001）
+      - id: asset_no
+        type: text
+        source: work_order.work_orders.asset_no
+        description: 设备台账编号（未映射时为空）
+      - id: type
+        type: text
+        source: work_order.work_orders.type
+        description: 工单类型（计划检修/故障检修/临时停机）
+      - id: priority
+        type: text
+        source: work_order.work_orders.priority
+        description: 优先级（P1/P2/P3）
+      - id: state
+        type: text
+        source: work_order.work_orders.status
+        description: 工单状态（open/in_progress/done/cancelled）
+      - id: description
+        type: text
+        source: work_order.work_orders.description
+        description: 工单描述
+      - id: created_at
+        type: text
+        source: work_order.work_orders.created_at
+        description: 创建时间
+      - id: closed_at
+        type: text
+        source: work_order.work_orders.closed_at
+        description: 关闭时间（可空）
+    states_ref: work_order
+    aliases: [device_key_eam_vs_wo]
+
+  - id: fault_mode
+    label: 故障模式
+    description: 设备故障模式（来自设备拓扑与故障模式图谱）
+    identity: [id]
+    attributes:
+      - id: id
+        type: text
+        source: "kg:FaultMode.name"
+        description: 故障模式标识（如"轴承过热"）
+      - id: name
+        type: text
+        source: "kg:FaultMode.name"
+        description: 故障模式名称
+      - id: risk
+        type: text
+        source: "kg:FaultMode.risk"
+        description: 风险等级
+      - id: symptom
+        type: text
+        source: "kg:FaultMode.symptom"
+        description: 典型症状
+
+  - id: procedure
+    label: 检修规程
+    description: 检修规程 / 安全制度文档
+    identity: [id]
+    attributes:
+      - id: id
+        type: text
+        source: "kg:Procedure.name"
+        description: 规程编号（如 EQ-SOP-001）
+      - id: title
+        type: text
+        source: "kg:Procedure.title"
+        description: 规程标题
+
+  - id: alarm_code
+    label: 报警代码
+    description: 报警代码字典
+    identity: [code]
+    attributes:
+      - id: code
+        type: text
+        source: "kg:AlarmCode.name"
+        description: 报警代码（如 ALM-TEMP-HIGH）
+      - id: description
+        type: text
+        source: "kg:AlarmCode.description"
+        description: 报警代码说明
+
+relations:
+  - id: feeds
+    from: equipment
+    to: equipment
+    label: 物料/能量流向
+    source: "kg:FEEDS"
+    description: 上游设备向设备供给物料或能量
+  - id: has_fault_mode
+    from: equipment
+    to: fault_mode
+    label: 设备可能故障模式
+    source: "kg:HAS_FAULT_MODE"
+    description: 设备及其故障模式
+  - id: recommends
+    from: fault_mode
+    to: procedure
+    label: 推荐检修规程
+    source: "kg:RECOMMENDS"
+    description: 故障模式对应的检修规程
+  - id: triggers
+    from: alarm_code
+    to: fault_mode
+    label: 报警代码指向故障模式
+    source: "kg:TRIGGERS"
+    description: 报警代码触发/指向的故障模式
+  - id: relates_to
+    from: procedure
+    to: procedure
+    label: 相关规程
+    source: "kg:RELATES_TO"
+    description: 规程之间的引用关系
+  - id: monitors
+    from: measurement_point
+    to: equipment
+    label: 测点监控设备
+    source: "table:eam.measurement_points.asset_no"
+    description: 测点定义挂在所属设备下
+  - id: raised_as
+    from: alarm
+    to: alarm_code
+    label: 报警事件对应报警码
+    source: "table:scada.alarms.alarm_code"
+    description: 报警事件按 alarm_code 关联字典
+  - id: targets
+    from: work_order
+    to: equipment
+    label: 工单指向设备
+    source: "table:work_order.work_orders.device_ref（经 device_key_eam_vs_wo 别名解析）"
+    description: 工单侧 M-* 设备键经映射表解析到设备台账主键
+
+constraints:
+  - id: over_temp_shutdown
+    scope: equipment
+    when: "temperature_c > 180"
+    effect:
+      forbid_actions: [set_load, continue_run, restore_to_service]
+      require_actions: [shutdown_for_maintenance]
+    severity: stop
+    message: 温度超过 180℃，必须立即执行停机检修，禁止升负荷或维持运行
+    evidence: "EQ-SOP-001 §1.2"
+    mechanism_ref: temp_high
+
+  - id: high_vibration_inspect
+    scope: equipment
+    when: "vibration_mm_s > 7.1"
+    effect:
+      forbid_actions: [set_load]
+      require_actions: [create_work_order]
+    severity: block_action
+    message: 振动有效值超过 7.1 mm/s，应安排振动原因排查并提交检修工单，禁止继续升负荷
+    evidence: "EQ-SOP-001 §2.2"
+    mechanism_ref: vibration_high
+
+  - id: over_pressure_inspect
+    scope: equipment
+    when: "pressure_mpa > 1.2"
+    effect:
+      forbid_actions: [set_load]
+      require_actions: [create_work_order]
+    severity: block_action
+    message: 换热器压力超过 1.2 MPa，应触发高压报警并检查是否堵塞或阀门误关，禁止升负荷
+    evidence: "EQ-MAN-004 §1.2"
+    mechanism_ref: pressure_high
+
+  - id: decommissioned_no_operation
+    scope: equipment
+    when: "state == decommissioned"
+    effect:
+      forbid_actions: [set_load, continue_run, shutdown_for_maintenance, restore_to_service]
+      require_actions: []
+    severity: stop
+    message: 设备已报废（decommissioned），不允许下发运行或检修操作
+    evidence: "EQ-SAFE-005 §1.1"
+
+  - id: critical_alarm_ack
+    scope: alarm
+    when: "severity == critical"
+    effect:
+      forbid_actions: []
+      require_actions: [acknowledge_alarm]
+    severity: warn
+    message: 严重级别报警应立即确认并通知值班调度
+    evidence: "EQ-SAFE-005 §2.1"
+
+actions:
+  - id: set_load
+    label: 升负荷 / 启动运行
+    scope: equipment
+    description: 调整负荷或将设备投入运行（运行态）
+    params_schema:
+      type: object
+      properties:
+        asset_no:
+          type: string
+        target_load_pct:
+          type: number
+      required: [asset_no]
+    preconditions: [over_temp_shutdown, high_vibration_inspect, over_pressure_inspect, decommissioned_no_operation]
+    effects:
+      equipment.state: running
+    risk: WRITE
+    approval: required
+    tool: "work_order_ops:set_load"
+    interlock_refs: [over_temperature_lockout, high_vibration_lockout, over_pressure_lockout]
+
+  - id: continue_run
+    label: 维持运行
+    scope: equipment
+    description: 维持当前运行状态（高温等约束下被禁止）
+    params_schema:
+      type: object
+      properties:
+        asset_no:
+          type: string
+      required: [asset_no]
+    preconditions: [over_temp_shutdown, decommissioned_no_operation]
+    effects:
+      equipment.state: running
+    risk: WRITE
+    approval: auto
+    tool: "work_order_ops:continue_run"
+    interlock_refs: [over_temperature_lockout]
+
+  - id: shutdown_for_maintenance
+    label: 停机检修
+    scope: equipment
+    description: 将设备停机并转入检修状态
+    params_schema:
+      type: object
+      properties:
+        asset_no:
+          type: string
+        reason:
+          type: string
+      required: [asset_no]
+    preconditions: [decommissioned_no_operation]
+    effects:
+      equipment.state: maintenance
+    risk: EXTERNAL
+    approval: required
+    tool: "work_order_ops:shutdown_for_maintenance"
+    interlock_refs: []
+
+  - id: restore_to_service
+    label: 复机投运
+    scope: equipment
+    description: 检修完成后将设备恢复到备用状态
+    params_schema:
+      type: object
+      properties:
+        asset_no:
+          type: string
+      required: [asset_no]
+    preconditions: [over_temp_shutdown, decommissioned_no_operation]
+    effects:
+      equipment.state: standby
+    risk: WRITE
+    approval: required
+    tool: "work_order_ops:restore_to_service"
+    interlock_refs: [over_temperature_lockout]
+
+  - id: create_work_order
+    label: 创建检修工单
+    scope: work_order
+    description: 创建检修工单（工单系统对外副作用）
+    params_schema:
+      type: object
+      properties:
+        asset_no:
+          type: string
+        type:
+          type: string
+        priority:
+          type: string
+        description:
+          type: string
+      required: [asset_no, type]
+    preconditions: []
+    effects:
+      work_order.state: open
+    risk: EXTERNAL
+    approval: required
+    tool: "work_order_ops:create_work_order"
+    interlock_refs: []
+
+  - id: close_work_order
+    label: 关闭工单
+    scope: work_order
+    description: 将工单标记为已完成
+    params_schema:
+      type: object
+      properties:
+        work_order_id:
+          type: integer
+      required: [work_order_id]
+    preconditions: []
+    effects:
+      work_order.state: done
+    risk: WRITE
+    approval: auto
+    tool: "work_order_ops:close_work_order"
+    interlock_refs: []
+
+  - id: acknowledge_alarm
+    label: 确认报警
+    scope: alarm
+    description: 确认一条活跃报警（active → acknowledged）
+    params_schema:
+      type: object
+      properties:
+        alarm_id:
+          type: integer
+      required: [alarm_id]
+    preconditions: []
+    effects:
+      alarm.state: acknowledged
+    risk: WRITE
+    approval: auto
+    tool: "work_order_ops:acknowledge_alarm"
+    interlock_refs: []
+
+  - id: reset_alarm
+    label: 复位报警
+    scope: alarm
+    description: 复位已确认的报警（acknowledged → closed）
+    params_schema:
+      type: object
+      properties:
+        alarm_id:
+          type: integer
+      required: [alarm_id]
+    preconditions:
+      - state_in: [acknowledged]
+    effects:
+      alarm.state: closed
+    risk: WRITE
+    approval: auto
+    tool: "work_order_ops:reset_alarm"
+    interlock_refs: []
+
+states:
+  equipment:
+    initial: standby
+    states: [running, standby, fault, maintenance, decommissioned]
+    transitions:
+      - from: standby
+        to: running
+        via: [set_load, continue_run]
+      - from: running
+        to: running
+        via: [set_load, continue_run]
+      - from: running
+        to: maintenance
+        via: [shutdown_for_maintenance]
+      - from: standby
+        to: maintenance
+        via: [shutdown_for_maintenance]
+      - from: fault
+        to: maintenance
+        via: [shutdown_for_maintenance]
+      - from: maintenance
+        to: standby
+        via: [restore_to_service]
+      - from: standby
+        to: decommissioned
+        via: []
+        guard: 人工报废（非动作）
+      - from: running
+        to: fault
+        via: []
+        guard: 由报警事件触发（非动作）
+      - from: standby
+        to: fault
+        via: []
+        guard: 由报警事件触发（非动作）
+
+  work_order:
+    initial: open
+    states: [open, in_progress, done, cancelled]
+    transitions:
+      - from: open
+        to: in_progress
+        via: []
+        guard: 现场受理（非动作）
+      - from: open
+        to: done
+        via: [close_work_order]
+      - from: in_progress
+        to: done
+        via: [close_work_order]
+      - from: open
+        to: cancelled
+        via: []
+        guard: 人工取消（非动作）
+      - from: in_progress
+        to: cancelled
+        via: []
+        guard: 人工取消（非动作）
+
+  alarm:
+    initial: active
+    states: [active, acknowledged, closed]
+    transitions:
+      - from: active
+        to: acknowledged
+        via: [acknowledge_alarm]
+      - from: acknowledged
+        to: closed
+        via: [reset_alarm]
+
+alignments:
+  - id: temp_unit_scada_to_ops
+    from: "scada.readings.value(unit=K) / eam.measurement_points.unit=K"
+    to: equipment.temperature_c
+    type: conversion
+    condition: "K - 273.15"
+    confidence: 0.736
+    source: "AO 初稿 + 人工复核"
+    review: pending
+    description: 温度单位口径冲突（K → ℃）：SCADA 与测点定义以开尔文存储的测点须换算后才能与 180℃ 阈值比较；不得标为等价，需人工复核。
+
+  - id: device_key_eam_vs_wo
+    from: "work_order.work_orders.device_ref / scada.alarms.device_key"
+    to: equipment.asset_no
+    type: alias
+    condition: "通过 eam.device_key_map 将 M-* 解析为 EQ-*"
+    confidence: 0.736
+    source: "AO 初稿 + 人工复核"
+    review: pending
+    description: 设备主键口径冲突（M-* vs EQ-*）：工单/采集侧内部设备键经 MES 映射表别名解析到台账主键；即使相似度高也不得自动标为等价，需人工复核。
+
+  - id: asset_no_direct
+    from: eam.equipment.asset_no
+    to: equipment.asset_no
+    type: equivalent
+    condition: "主键直连，同源同口径"
+    confidence: 0.99
+    source: "人工声明"
+    review: approved
+    description: EAM 设备台账主键与本体对象身份键同源直连（已人工批准）。
+
+interlocks:
+  - id: over_temperature_lockout
+    scope: equipment
+    when: "temperature_c > 180"
+    forbid_actions: [set_load, continue_run, restore_to_service]
+    message: 高温联锁激活（temperature_c > 180℃），拒绝运行指令
+    evidence: "EQ-SAFE-005 §1.2 / EQ-SOP-001 §1.2"
+
+  - id: high_vibration_lockout
+    scope: equipment
+    when: "vibration_mm_s > 7.1"
+    forbid_actions: [set_load]
+    message: 振动联锁激活（vibration_mm_s > 7.1 mm/s），拒绝升负荷指令
+    evidence: "EQ-SOP-001 §2.2"
+
+  - id: over_pressure_lockout
+    scope: equipment
+    when: "pressure_mpa > 1.2"
+    forbid_actions: [set_load]
+    message: 高压联锁激活（pressure_mpa > 1.2 MPa），拒绝升负荷指令
+    evidence: "EQ-MAN-004 §1.2"

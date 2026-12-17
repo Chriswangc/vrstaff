@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def _sm():
-    from app.tasks import state_machine as sm
+    from app.agent.tasks import state_machine as sm
 
     return sm
 

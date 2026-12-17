@@ -10,7 +10,7 @@
   （`packs/<id>/pack.yaml` 的 `tools.builtin: [shell]`）⇒ 测试造一个
   声明了它的包、用**产品代码**（`builtin_server_config`）算传输配置 ⇒
   测试与产品走同一条代码路径。
-  ⚠️ 审批重放链（`app/actions/resume.py`）会按动作行上的 server_id
+  ⚠️ 审批重放链（`app/agent/actions/resume.py`）会按动作行上的 server_id
     **重新**取一次绑定（`server_binding(get_active_pack(), server_id)`）
     ⇒ 它拿到的必须是**同一个 server id**（`shell`）与**同一份环境**
     （沙箱根）⇒ 所以这里把沙箱根放进**进程环境**。
@@ -104,15 +104,15 @@ def seeded_shell_server(tmp_db_path, tmp_path, monkeypatch):
     ⭐ 旧形态: server 定义在 extensions 表里 + 风险档/绑定都从表里读。
     ⭐ 新形态: 声明在**包**里（`tools.builtin: [shell]`）⇒ 风险档、传输配置
       都由产品代码算出 ⇒ 测试与产品同一条路径。
-    ⚠️ 审批重放链（`app/actions/resume.py`）会按动作行上的 server_id
+    ⚠️ 审批重放链（`app/agent/actions/resume.py`）会按动作行上的 server_id
       **重新**取一次绑定 ⇒ 它拿到的必须是**同一个 server id**（`shell`）
       与**同一份环境**（沙箱根）⇒ 所以这里把沙箱根放进**进程环境**。
     """
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.packs.models import Employee, Pack
-    from app.packs.toolbinding import builtin_server_config
-    from app.retrieval.mcp_client import make_server_executor
-    from app.tasks import repo
+    from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    from app.packs.models import AgentSpec, Pack
+    from app.agent.tools.toolbinding import builtin_server_config
+    from app.agent.tools.mcp_client import make_server_executor
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     ws = tmp_path / "workspace"
@@ -130,8 +130,8 @@ def seeded_shell_server(tmp_db_path, tmp_path, monkeypatch):
         id="it_support",
         name="IT 运维助手",
         builtin_tools=("shell",),
-        employees=(
-            Employee(id="it_support", name="IT 服务台", tools=("shell",)),
+        agents=(
+            AgentSpec(id="it_support", name="IT 服务台", role="supervisor", tools=("shell",)),
         ),
         root=str(tmp_path),
     )
@@ -161,7 +161,7 @@ def task_ctx():
     # 返给测试 —— 每个测试一个真任务, 互不干扰。
     import uuid
 
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.create_task(
         title=f"shell-smoke-{uuid.uuid4().hex[:8]}",
@@ -183,8 +183,8 @@ def _approve_last_pending(task_id: str) -> None:
     """测试辅助: DESTRUCTIVE 档每条都审批 ——
     用 find_pending_approval_by_action 反查 approval_id (list_actions 不带这列)。
     """
-    from app.actions.resume import resume_after_decision
-    from app.tasks import repo
+    from app.agent.actions.resume import resume_after_decision
+    from app.agent.tasks import repo
 
     actions = repo.list_actions(task_id)
     pending = [a for a in actions if a["status"] == "PENDING_APPROVAL"]
@@ -203,13 +203,20 @@ def _run_with_approval(seeded, ctx, args):
     #   构造), 下面那几行赋值会把 import 整个覆盖, 是死代码。
     #   留着它还会让 ruff 报 F811(重复定义), 而那种重复定义会掩盖
     #   "到底用的是哪一个 ActionBus"这个问题。
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     ActionBus = seeded["ActionBus"]
     ActionContext = seeded["ActionContext"]
     ActionRequest = seeded["ActionRequest"]
     action_scope = seeded["action_scope"]
-    bus = ActionBus(executor=seeded["executor"])
+    from app.agent.validation.action_gate import GateDecision
+
+    bus = ActionBus(
+        executor=seeded["executor"],
+        gate=lambda aid, a: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(aid)
+        ),
+    )
     with action_scope(ActionContext(**ctx)):
         out = bus.invoke(
             ActionRequest(
@@ -219,6 +226,7 @@ def _run_with_approval(seeded, ctx, args):
                 tool_name="bash",
                 args=args,
                 declared_risk="DESTRUCTIVE",
+                action_id="bash",
                 server_id="shell",  # ⭐ 审批恢复链按 server_id 重建执行器, 必须有
             )
         )
@@ -243,7 +251,7 @@ def test_pack_declared_binding_is_destructive_risk(seeded_shell_server):
     ⭐ 切片 2 · 2d 之后风险档来自 `BUILTIN_SERVER_SCRIPTS` 那**一份**声明，
       传输配置里的 `risk` 与绑定信息里的 `risk` 不会漂。
     """
-    from app.packs.toolbinding import server_configs
+    from app.agent.tools.toolbinding import server_configs
 
     pack = seeded_shell_server["pack"]
     bindings = {b.server_id: b for b in server_configs(pack)}
@@ -268,7 +276,7 @@ def test_binding_to_a_role_is_declared_in_the_pack(seeded_shell_server):
       · `allowed_server_ids(pack, employee_id)` —— 某身份能用哪些 server
       两处必须**一致** ⇒ 界面上显示的绑定 = 实际能调用的 server。
     """
-    from app.packs.toolbinding import allowed_server_ids, bound_roles
+    from app.agent.tools.toolbinding import allowed_server_ids, bound_roles
 
     pack = seeded_shell_server["pack"]
     roles = bound_roles(pack)
@@ -346,11 +354,17 @@ def test_bash_rejects_non_whitelisted(seeded_shell_server, task_ctx):
     总线视此为"动作完成", status EXECUTED + result 文本是拒绝说明。
     文件未删, 任务上下文安全。
     """
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.tasks import repo
+    from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    from app.agent.tasks import repo
+    from app.agent.validation.action_gate import GateDecision
 
     fixture = seeded_shell_server
-    bus = ActionBus(executor=fixture["executor"])
+    bus = ActionBus(
+        executor=fixture["executor"],
+        gate=lambda aid, a: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(aid)
+        ),
+    )
     with action_scope(ActionContext(**task_ctx)):
         result = bus.invoke(
             ActionRequest(
@@ -360,6 +374,7 @@ def test_bash_rejects_non_whitelisted(seeded_shell_server, task_ctx):
                 tool_name="bash",
                 args={"command_name": "rm", "args": ["-rf", "a.txt"]},
                 declared_risk="DESTRUCTIVE",
+                action_id="bash",
                 server_id="shell",
             )
         )
@@ -441,12 +456,18 @@ def test_destructive_pending_approval_blocks_execution_until_approval(
       1) 未经 invoke 调用 invoke → PENDING_APPROVAL, 副作用不落
       3) repo.decide_approval → resume_after_decision → EXECUTED + 真副作用
     """
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.actions.resume import resume_after_decision
-    from app.tasks import repo
+    from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    from app.agent.actions.resume import resume_after_decision
+    from app.agent.tasks import repo
+    from app.agent.validation.action_gate import GateDecision
 
     fixture = seeded_shell_server
-    bus = ActionBus(executor=fixture["executor"])
+    bus = ActionBus(
+        executor=fixture["executor"],
+        gate=lambda aid, a: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(aid)
+        ),
+    )
 
     # ---- 1) 第一次 invoke: 不带 approved_by, 应停 PENDING_APPROVAL ----
     with action_scope(ActionContext(**task_ctx)):
@@ -458,6 +479,7 @@ def test_destructive_pending_approval_blocks_execution_until_approval(
                 tool_name="bash",
                 args=_cmd_read_file("a.txt"),
                 declared_risk="DESTRUCTIVE",
+                action_id="bash",
                 server_id="shell",
             )
         )
@@ -488,11 +510,17 @@ def test_self_approval_rejected(seeded_shell_server, task_ctx):
     演示任务发起人多半就是 admin (current_user), 但本测试强制让请求与
     批准同一人 → repo.decide_approval 抛 SelfApprovalError (actions.py:409-419)。
     """
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.tasks import repo
+    from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    from app.agent.tasks import repo
+    from app.agent.validation.action_gate import GateDecision
 
     fixture = seeded_shell_server
-    bus = ActionBus(executor=fixture["executor"])
+    bus = ActionBus(
+        executor=fixture["executor"],
+        gate=lambda aid, a: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(aid)
+        ),
+    )
     with action_scope(ActionContext(**task_ctx)):
         bus.invoke(
             ActionRequest(
@@ -502,6 +530,7 @@ def test_self_approval_rejected(seeded_shell_server, task_ctx):
                 tool_name="bash",
                 args=_cmd_list_dir(),
                 declared_risk="DESTRUCTIVE",
+                action_id="bash",
                 approved_by=None,  # 走"未审批 → 落 PENDING_APPROVAL"
                 server_id="shell",
             )

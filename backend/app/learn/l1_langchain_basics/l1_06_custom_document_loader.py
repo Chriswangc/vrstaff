@@ -66,7 +66,7 @@ class VRCompanyDocLoader(BaseLoader):
             Document 实例,page_content 是文本,metadata 包含 source/filename/loaded_at
         """
         # 复用 L0 现有 parser(避免重复实现 PDF/DOCX 解析)
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         with open(self.file_path, "rb") as f:
             content_bytes = f.read()

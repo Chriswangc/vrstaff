@@ -67,7 +67,7 @@ SLICE1_PREFIXES = (
     "app/graph/escalation.py",
     "app/graph/dispatch_log.py",
     "app/graph/injection_guard.py",
-    "app/retrieval/graph_rag.py",
+    "app/knowledge/retrieval/graph_rag.py",
     "app/evaluation/multihop.py",
     "app/evaluation/dispatch_injection.py",
     "app/evaluation/rules.py",
@@ -84,8 +84,8 @@ SLICE1_PREFIXES = (
 #: 切片 2/3 的归属
 SLICE2_PREFIXES = (
     "app/api/extensions.py",
-    "app/actions/bus.py",
-    "app/actions/resume.py",
+    "app/agent/actions/bus.py",
+    "app/agent/actions/resume.py",
     "app/memory/org_facts.py",
     "frontend/src/components/ExtensionManager.tsx",
     "frontend/src/components/pages/OfficeScene.tsx",
@@ -96,7 +96,7 @@ SLICE2_PREFIXES = (
     "frontend/src/assets/office/",
 )
 SLICE3_PREFIXES = (
-    "app/tasks/",
+    "app/agent/tasks/",
     "app/api/tasks.py",
     "frontend/src/components/WorkforceView.tsx",
 )

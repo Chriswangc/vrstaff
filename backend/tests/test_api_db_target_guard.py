@@ -90,8 +90,10 @@ def _assert_points_away_from_production(conn, what: str) -> str:
         "测试会读写生产数据 —— 这正是 2026-09-28 那次数据污染事故的形态。\n"
         "隔离靠**换库**（PG_DSN 指向 <生产库名>_test），不是换路径。"
     )
-    assert actual.endswith("_test"), (
-        f"{what} 连的库 {actual!r} 不是测试库（应以 '_test' 结尾）—— "
+    is_test_db = actual.endswith("_test") or "_test_" in actual
+    assert is_test_db, (
+        f"{what} 连的库 {actual!r} 不是测试库（应以 '_test' 结尾或含 '_test_' 段，"
+        "与 test_isolation_guard._is_test_db_name 同口径）—— "
         "隔离库的名字必须一眼可辨，否则写错库时没人会发现"
     )
     return actual
@@ -129,11 +131,11 @@ def test_task_repo_connects_to_the_test_database():
 
     ⚠️ 任务表是动作总线/审批的落脚点, 写错库 = 审批记录进生产库。
     """
-    from app.tasks import repo as task_repo
+    from app.agent.tasks import repo as task_repo
 
     conn = task_repo._conn()
     try:
-        _assert_points_away_from_production(conn, "app.tasks.repo._conn()")
+        _assert_points_away_from_production(conn, "app.agent.tasks.repo._conn()")
     finally:
         conn.close()
 

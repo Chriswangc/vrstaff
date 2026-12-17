@@ -20,7 +20,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND.parent
 sys.path.insert(0, str(BACKEND))
 
-from app.kernel.tool_guard import inspect_tool_result  # noqa: E402
+from app.agent.tools.tool_guard import inspect_tool_result  # noqa: E402
 
 
 def main() -> int:

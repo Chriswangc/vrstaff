@@ -236,3 +236,141 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `tests/test_ontology_guard.py`（**14 条**，本体模块新增） | ⭐ **本体（旁路部署的 Auto Ontology）的架构不变量**，每一条都对应一个"不会自己报错"的失效：**不落 VRstaff 的库**（无 DDL / 不碰 `dbx` / `alembic/versions` 里不许出现本体迁移 —— 真相源在 AO 自己的 PG，两份真相源漂移是**静默**的）；**不加第 7 个内置工具**（本体是领域私有的 ⇒ 只能随包携带；包不许把它塞进 `tools.builtin`，`toolbinding.BUILTIN_SERVER_SCRIPTS` 里也不许出现）；⭐ **权限是行为级验证**（枚举全部路由真发请求：零权限 ⇒ **每条** 403；只有 `ontology:read` ⇒ 读能过、**写全 403**；两码都有 ⇒ 没有一条 403 —— 不看接线看效果）；⭐ **系统角色矩阵与文档同口径**（读 = admin/editor、写 = admin/editor、viewer 不给；判据走 `get_user_permissions` 这条真生效路径）——⭐⭐ **这条是实施时撞出来的真漂移**（2026-12-11）：台账 §2.53 / AGENTS.md / `rbac.py` 自己的注释都写「读 admin/editor、写 admin/editor」，而常量里**只给了 admin** ⇒ editor 静默读不到本体、界面只会演成「取不到」，**全程零报错**；⚠️ 第一版还给 viewer 加了读权限，被**既有守卫** `test_role_permission_effectiveness.py:257`（viewer 权限集精确钉死）当场拦下 ⇒ 口径定为 viewer 不给本体；**术语编辑面没有 `synonyms`**（AO 侧就没这个字段；判据落在 **AST 代码 token** 上 ⇒ docstring 里记录这个决定不算违规，且带**反向自检**证明判据看得见真违规）；**凭据不进仓库**（`AO_*` 的**类默认值**必须是空串 —— 查 `model_fields[...].default` 而不是运行期 settings，否则本机 `.env` 的真值会被误判成泄露）；**配置字段都有读者**（不许留"改了不起任何事的旋钮"）；**快照落数据根**（跟着 `VRSTAFF_DATA_DIR` 走，否则换盘时兜底留在旧盘） | `scripts/dev/probe_ontology_red.py`（**22 个变异**）：端点漏挂权限码 / 写权限降级 / 读权限升级 / zones 的 AO 用户 id 闸被摘 / AO 拒凭据被透传成 403 / AO 5xx 被透传 / 重建三道闸（确认·快照·新鲜度）逐个摘掉 / 快照失败仍继续生成 / AO 正在编译仍放行 / 凭据头发错 / ingestion 带上凭据头 / loader 的 `ontology.connection` 校验被摘 / 注入 DDL / 注入 `dbx` / 注入 `synonyms` / 凭据默认值写死 / 包把本体塞进 builtin / 迁移里出现本体表 / **editor 丢掉本体读写权限** / **viewer 越权拿到本体读权限**。⚠️ pytest 退出码 4 = no tests ran ⇒ 一律判**假红** |
 | `tests/test_permission_catalog_parity.py`（**2 条**，2026-12-11 本体实施时**撞出来的真 bug** 新增） | ⭐ **权限目录 ⇄ rbac 常量同源**：`app/rbac.py::_SYSTEM_ROLE_PERMS` 决定**生效**的权限，`app/api/admin.py::_ensure_tables` 的 `perms` 列表决定**权限矩阵 UI 能勾什么** + `role_permissions` 能不能落行。漂了的后果**全部不会自己报错**（常量有、目录没有 ⇒ 自定义角色勾不到；系统角色 seed 拿不到 id ⇒ 插 NULL ⇒ PG 拒 ⇒ **整个 `_ensure_tables` 抛**，凡是调它的端点全 500）。⭐ 判据是**行为级**的（真 seed + 真查库比对，不是两个列表文本相等 —— 文本比较查不出「seed 根本没跑成」）。⭐⭐ **本条守卫的由来**: `_ensure_tables` 里那道「目录缺码就吭声」的闸写成了 `if pid is None`, 而 `pid` 是**上面权限目录那个 for 的残留变量**（永远非 None）⇒ **这道闸从来没生效过**；本体新增 `ontology:read` / `ontology:manage` 时第一次撞上（症状 `null value in column "permission_id"`）⇒ 已改成 `if role_pid is None` 并由本守卫钉住 | `scripts/dev/probe_ontology_red.py`（**2 个变异**：目录里摘掉 `ontology:read` / 缺码闸又判错变量 ⇒ 两条都红） |
 | `tests/test_config_security.py` **T11 三条**（2026-12-11 AO 快照收编新增） | ⭐ **第三方快照（`vendor/`）的凭据豁免必须精确**。收编后仓库级扫描撞上上游自己的测试夹具（假私钥块）与 `.env.example` 示例默认值 ⇒ 口径是**精确豁免**（`scripts/dev/scan_secrets.py::VENDOR_EXEMPTIONS`，路径 × 形状 × 键名），**不是**把 `vendor/` 整目录排除 —— 后者与前者扫描结果**完全一样**（都是 0 条），但 vendor 里以后真躺进一枚 key 就**永远扫不到**。三条：① 豁免只许落在 `vendor/` 下（不许借它豁免我们自己的代码）；② 每条豁免必须**仍然需要**（不带豁免重扫该文件必须真的产生那条命中 ⇒ 过期即红，强制清理）；③ vendor 里**非豁免路径 / 非豁免键名**的真形状仍要被抓（这条正是「整目录排除」与「精确豁免」的判别式）；外加**全仓扫描必须真的干净**（CI security-audit 走的就是这条路径）。⭐⭐ 同轮修掉一处**两套实现**的漂移：T5/T6 原来自己遍历仓库 + 自己跑正则，**绕过** `find_in_content` ⇒ 豁免只对扫描器生效时，同一份仓库在 CI 里干净、在本地守卫里仍红 ⇒ 两条改为走**单一实现** | `scripts/dev/probe_secret_scan_vendor_red.py`（**6 个变异全红**：豁免放宽成整目录不扫 / `.env.example` 豁免放宽成整文件 / 豁免跑到 vendor 外 / 豁免过期未清 / 清单被清空 / 豁免过滤被摘掉）。⚠️ 只支持**就地模式**（扫描范围是真实仓库里 git 会提交的文件，隔离副本里既没有 git 也没有 vendor ⇒ 那是「没跑到」不是「红」）；⭐ 先跑**基线自检**（不变异时三条必须绿）否则「变异后变红」证明不了任何事 |
+
+## 5. 工业垂类四层重构（S1–S6）新增 / 改写的守卫
+
+> 对应计划：`.run/plan.txt`（工业垂类四层架构重构计划）。切片进度以本表与
+> `docs/baseline/slice1-implementation-status.md` 为真相源；每切片收尾在此登记。
+
+### S1 · L1 数据底座（`app/data/`）
+
+| 守卫 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/test_layer_dependency_guard.py`（S1 新建，S2 扩容到 L2） | ⭐ **四层依赖方向** `api → agent → knowledge → ontology → data → storage`：L1 `app/data` 不得 import 上层 / 声明加载层 `app.packs.loader`；L2 `app/ontology` 不得 import knowledge / agent / api / 声明加载层；过渡期仅允许 `ao_service.py` import `app.packs.runtime`（`ONTOLOGY_LEGACY_ALLOWLIST`，S4 删除时移除）。判据为 AST import，不扫注释；带扫描器自检（合成违规必须被报出）+ 扫描面哨兵自检（漏文件即红） | `scripts/dev/probe_layer_dependency_red.py`（**3 个变异全红**：L1 塞入向上 import / 扫描器被改成永远扫不到 / L2 塞入向上 import `app.knowledge`） |
+| `tests/test_data_equipment_ops.py`（**16 条**，S1 新） | L1 数据层：迁移 0004 建 `eam/scada/work_order/ops` 表；seed 幂等；只读查询白名单（任意 SQL 拒绝）；`data/catalog.py` 目录与血缘查询；`data/control.py` 数值联锁判定；`data/state.py` 乐观并发写 `device_state` | 随 `tests/test_data_equipment_ops.py` 本体测试（含负例：未知查询 / 非法表名拒绝） |
+
+### S2 · L2 本体契约 + 规则服务 + 对齐 + AO 离线初稿导入
+
+| 守卫 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/test_ontology_contract_guard.py`（**13 条**，S2 新） | ⭐ **本体契约不变量**（每条都带反向自检防恒绿）：① 出厂 `packs/equipment_ops/ontology.yaml` 可解析并通过字段/引用校验；② **独立重算 `equivalent` 闸门**（直接从原始 YAML 算，不调 `alignment.gate_errors`，防共因失效）：`equivalent` 必须 `confidence ≥ 0.95` 且 `review == approved`，冲突对齐不得标 `equivalent`；③ 独立引用完整性检查（约束/动作/状态/联锁/对齐 id 互指必须存在）；④ `rules.py` / `alignment.py` **纯函数零 I/O**（AST 扫 import 白名单）；⑤ 运行时链路（`service` / `loader` / `contract` / `rules` / `alignment`）不 import AO 客户端或网络库（运行时只读契约，不连 AO）；⑥ 包工具脚本**自足**（不 import `app.*`、不联网、无相对 import）；⑦ `pack.yaml` 声明 `ontology.contract`，只登记只读 `ontology_semantic` server 且员工绑定齐备 | `scripts/dev/probe_ontology_contract_red.py`（**5 个变异全红**：冲突对齐标 `equivalent` / 约束 `forbid` 塞入幽灵动作 / `rules.py` 加 `import app.data.db` / `service.py` 加 `from app.ontology.client import AoClient` / 包工具加 `import app.ontology.service`） |
+| `tests/test_ontology_contract.py` / `test_ontology_rules.py` / `test_ontology_alignment.py` / `test_ontology_draft_import.py` / `test_ontology_contract_api.py` / `test_ontology_pack_tool.py`（**89 条**，S2 新） | 契约字段级校验与拒绝加载（13 条引用/字段突变参数化 + 10 条对齐字段参数化 + 边界 0.95/approved）、规则纯函数（优先级 stop>block_action>warn、缺变量 fail-closed、状态转移守卫、effects 纯函数）、对齐闸门与换算（0.92 → 0.736、低置信 `equivalent` 降级 `unverified`、rejected 不可用）、AO 离线初稿导入（草案不覆盖正式契约、永不产出 `equivalent`、上游非 JSON/5xx/401 显式报错、diff 摘要）、契约 API（PUT 校验→快照→原子写→刷缓存、409 带 `current_version`、缺 `base_version` 422、快照失败中止、权限 read vs manage）、包工具与 `app.ontology.rules` 对拍（10 用例全字段一致） | 上表探针 + 各文件内负例用例 |
+
+### S3 · L3 知识库（`app/knowledge/` 迁移 + 机理规则 + 本体语义增强 + 知识资产）
+
+| 守卫 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/test_layer_dependency_guard.py`（S3 扩容 L3，**9 条**） | ⭐ **L3 不得 import 上层**（`api` / `kernel` / `actions` / `tasks` / `agent`），并显式禁止 `app.packs.loader`（知识层不重新读包）；扫描面哨兵加入 `mechanism.py` / `ontology_link.py` 等 8 个关键文件（漏文件即红）；含扫描器自检与 L3 合成违规反向自检 | `scripts/dev/probe_layer_dependency_red.py`（**5 个变异全红**：L1 塞入 `app.agent` / 扫描器被改瞎 / L2 塞入 `app.knowledge` / L3 塞入 `app.api.chat` / L3 `kg/schema.py` 塞入 `from app.packs.loader`） |
+| `tests/test_ontology_mechanism_guard.py`（**13 条**，S3 新） | ⭐ **契约 ⇄ 机理 ⇄ 工具的跨文件一致性**（每条带反向自检防恒绿）：① 出厂 `mechanism.yaml` 能被严格解析器加载且表达式在受控白名单内；② 跨文件引用完整（约束 `mechanism_ref` / 公式阈值 `mechanism_ref` / 故障树 `related_mechanisms` ⊆ 机制 id；故障树 `actions` ⊆ 契约动作 id；且至少一条约束真的引用了机制 —— 防空转）；③ **证据编号有出处**（机理规则 `evidence` 首位必须是包内 `knowledge/` 真实文档编号）；④ **条件变量属于 scope 对象属性**（`temp_c` vs `temperature_c` 漂移 ⇒ S4 取数恒缺变量 fail-closed 全部拦下且零报错）；⑤ `app/knowledge/mechanism.py` 纯函数叶子（import 白名单 = stdlib + yaml）；⑥ `mechanism_server.py` 自足且源码无 `eval` / `exec` / `compile` / `__import__` 调用；⑦ `pack.yaml` 登记 `knowledge.mechanism` / `eval.golden_set` / 两个 READ 档 server 且员工绑定齐备 | `scripts/dev/probe_ontology_mechanism_red.py`（**7 个变异全红**：约束 `mechanism_ref` 指幽灵 / 故障树动作指幽灵 / 证据编号无出处 / 联锁条件变量漂移成 `temp_c` / 机理规则塞入 `__import__` 表达式 / 包工具 import `app.*` / `mechanism.py` import `app.data.db`） |
+| `tests/test_mechanism.py` / `test_mechanism_pack_tool.py`（**53 条**，S3 新） | 机理求值（阈值边界严格 `>` / 输入路径三种解析 / 公式 RMS 与负下标温升 / 缺输入与类型错误显式抛出）、**受控表达式白名单**（`^`=幂、白名单函数、拒绝属性访问/lambda/推导式/未知函数/字符串/除零/`sqrt(-1)`/非有限数/越界下标）、解析期字段级拒绝加载（未知字段/缺必填/重复 id/未知引用/自引用/非法表达式）、`evaluate_all` 逐条记错不中断、故障树匹配（空查询返回 `[]`、LIFO 按命中数排序、未知 id 报错）；**包工具与 `app/knowledge/mechanism.py` 对拍同键同值**（阈值 + 公式 + 故障树全字段一致） | 各文件内负例用例 + 上表探针 |
+| `tests/test_ontology_link.py`（**23 条**，S3 新） | 本体语义增强：`build_links` 对出厂契约解析出对象/属性/动作/约束/对齐与证据编号（温度题、报警题、工单题、报废题、M-* 题、无关题）；对齐警示只经 `alignment.warning_text`（未复核映射不得说成等价）；**纯函数且无包字面量**（合成契约也能工作）；契约不可用 ⇒ `resolve_question_links` 返回带 `error` 的**可见降级**；`search_documents` **扩展词只进 BM25**（向量仍原问题）、`ontology_links=False` 不解析、两路检索失败时 ontology 仍随结果返回；`format_entries` 追加规则证据/对齐警示/证据编号块且形状异常不影响正文；`relation_hints` 与 `graph_query.schema_info` 含设备拓扑 `[:FEEDS*1..2]` 提示，`validate_cypher` 接受该写法 | 各文件内负例用例 |
+| `tests/test_equipment_golden_set.py`（**8 条**，S3 新） | 设备包黄金集（14 条 × 14 类）：包清单声明 `eval.golden_set` 且 `load_pack_golden_set` 读回同一份；必需字段齐全 / id 唯一；期望条款与转人工受理组 id 在包里真实存在；**证据编号有出处**（文档编号存在 + 章节号/案例名在正文里找得到）；检查层新增 `expected_evidence` 判据（缺证据判红 / 未声明不判） | 各文件内负例用例 + 证据出处反向自检 |
+| `tests/test_knowledge_equipment_ops_import.py`（**5 条**，S3 新） | 设备包知识资产导入回归：≥6 篇文档；**BM25 always**（无向量库也能建可检索索引、ids 带 `pkg_equipment_ops_` 前缀、指纹幂等跳过）；向量路失败**显式 failed + errors 但不影响 BM25**；注入假向量库验证按 `(pack_id, collection)` 清空并写入；图谱种子用假驱动验证节点/关系全部按包写入（零跳过） | 各文件内负例用例 |
+
+**S3 回归实测**：S1–S3 相关测试子集 **221 passed**（14 个文件）；知识层回归子集 **444 passed, 1 skipped**（skip = `test_ingestion_crud.py` 依赖真实 Milvus 的历史环境 skip）；`probe_layer_dependency_red.py` **5/5**、`probe_ontology_contract_red.py` **5/5**、`probe_ontology_mechanism_red.py` **7/7** 均 exit 0。
+
+### S4 · L4 多智能体 + 三处校验（`app/agent/` 重组 + 中心型编排 + 验证三处）
+
+| 守卫 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/test_action_gate.py`（**S4 新**） | 动作前领域闸（确定性）：契约 `forbid_actions` → `DENIED` 且 reason 带约束 id + 证据编号；控制层联锁独立于契约（契约放行也 `INTERLOCKED`）；缺动作 id / 未知动作 / 契约不可用 fail-closed；设备键别名归一化（`device_ref` / `M-*` → `asset_no`）；L1 取值读真实状态与最新读数（缺值不填 0） | `scripts/dev/probe_validation_red.py`（**11/11 自证红**） |
+| `tests/test_output_check.py`（**S4 新**） | 答案出口确定性核对：答案中数值必须能在证据（检索/机理/取值）里找到依据，否则附 `data` 提示；高风险结论缺证据 ⇒ 降级（不直接给操作建议） | 同上探针（出口校验 2 条变异） |
+| `tests/test_post_check.py`（**S4 新**） | 执行后复核：`ops.device_state` / 工单状态与契约 `effects` 比对（ok / mismatch / unverified）；`ops.verification_events` 落库与查询端点；mismatch 升级任务 FAILED（纯函数）；崩溃恢复对账幂等；ActionBus 成功/拒绝/联锁路径分别不写/写复核事件；联锁状态与 DENIED 不可混 | 同上探针（复核 6 条变异） |
+| `tests/test_multi_agent.py`（**S4 新**） | 中心型多智能体：委派预算（次数/墙钟/深度上限 1/白名单）；工具裁剪按 `agents[].tools` 声明（专家未声明的 server/工具不可用）；`[DISPATCH]` 协议解析；SSE `agent` 事件（start/end，含 parent_agent）；子运行线程含 agent 段（`{conv}:{agent_id}`）与 trace `span_meta` 父子层级；专家不绑 `dispatch_to_agent`；无人值守（任务）不绑 `ask_user`；名册能力视图真实读包声明（`binding.tool_specs`） | `scripts/dev/probe_orchestration_red.py`（**13/13 自证红**） |
+| `tests/test_layer_dependency_guard.py`（S4 扩容） | 四层依赖方向：L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.knowledge` 不 import `api/kernel/actions/tasks/agent`；L4 下 `agent.*` 子层可向下用 L1–L3 | `scripts/dev/probe_layer_dependency_red.py`（5/5） |
+| `tests/test_sse_event_contract_guard.py`（S4 契约变更） | 后端下发事件集合 == 契约快照：`employee` 随「删多岗位转接」退役、`agent` 新增（chat.py 里 `"type": "agent"` 字面量，AST 快照可见）；前端处理面 ⊆ 后端下发面；退役名单 `{role, safety, employee}` 不许复活 | 反向自检用例（死分支判据自证） |
+| 变异注册表 / 覆盖矩阵（S4 清理） | 目标路径重映射（`app/tasks|actions|kernel` → `app/agent/...`）；删除指向已删功能（office / autonomy / 巡检契约 / 办公室前端）的 30 条死变异；修复 6 处失效锚点；`--check-anchors` **907 条全部恰好命中 1 次**；`backend_matrix_expand write` 重算受管 108 文件 / 登记 360 / 豁免 470 / 待补测 455；其余由注册表/CI 守卫自动对账 | `test_mutation_registry_guard.py`、`--check-anchors` |
+
+**S4-G 回归实测**（2026-12-16）：
+- 顶层修复批次：`test_query_normalize_gating.py`（21 passed）、基线/文档/README/观测/评估真相守卫（60 passed）、CI 预算/矩阵/墙矩阵/切片台账（65 passed）、16 个定向文件（150 passed）等。
+- 探针：`probe_validation_red.py` **11/11 exit 0**；`probe_orchestration_red.py` **13/13 exit 0**。
+- `ci_timeout_budget.py check` ✅（entries 72 = wall 套件条数；timeout 225 分钟自洽）；`map_mutation_matrix_to_slices.py --write` 已重渲染冻结台账。
+- 生成物刷新：`readme_test_counts --write` → `measure_slice4_final --write`（`--check` 绿）。
+- ⚠️ **未验证 / 未做**：前端相关三条守卫（`test_permission_capability_visibility.py` 2 条、`test_frontend_case_mutation_coverage_guard.py` 2 条、`test_frontend_measurement_backing_guard.py` 2 条）随 S5 前端重构同步；`tests/` 子目录（actions/tasks/kernel/evaluation/observability/learn/retrieval/kg/agents/docs）未逐文件复跑；全量 `pytest tests/` 未在 S4-G 收尾时重跑；`ci_budget_measurements.json` 仍为 101 条墙套件的上一轮实测（仅 `@budget entries` 按当前 72 条更新，墙矩阵未重跑）。
+
+### S5 · 前端全量重构（工业运维工作台 + `design-taste-frontend`）
+
+| 守卫 / 测试 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `frontend/tests/viewsRegistry.test.ts`（S5 改写） | 单模块工业运维工作台导航：`views.ts` 仍是唯一导航真相源（运行 / 资产 / 语义 / 系统 四组 + 每个视图注册且可渲染）；旧双模块 / 虚拟办公室 / 工作流页签不许复活 | 新页单测（下条）；`views.ts` 单源 |
+| 9 个新页/组件测试（`agentActivityBar` / `alignmentsPage` / `auditLedgerPanel` / `chatAgentEvents` / `devicesPage` / `draftImportPage` / `mechanismPage` / `ontologyContractPage` / `orchestrationPage`） | S5 新工作台视图：对话专家轨迹（`agent` 事件 / 工具活动 / 审批卡 / ask_user 挂起）、设备台账、本体契约浏览、对齐复核、机理规则、AO 初稿导入 diff、动作账本 | 各文件内负例用例 |
+| `frontend/e2e/`（8 份 spec / 16 条） | shell 2 / chat 2 / hitl 2 / devices 2 / ontology 4 / semantics 2 / approvals 1 / audit 1；隔离后端 + 假 LLM 真实浏览器路径；旧 44 份 spec 已删 | `backend/scripts/dev/probe_e2e_skip_discipline_red.py`（**5/5**；现存 2 处条件 skip：`chat.spec.ts` 需向量检索、`ontology.spec.ts` 需图谱种子 —— 环境事实，skip ≠ 通过） |
+| `frontend/tests/e2eSkipDiscipline.test.ts`（S5 改阈值） | R0 文件数下限 10 → **8**（S5 新套件 8 份 spec）；恒真停用 / 整组停用仍不许；skip 必须由运行期事实驱动且写清理由 | 同上探针 5/5 |
+| `frontend/tests/e2eRaceHygiene.test.ts`（S5 改阈值） | `expect.poll(` 计数下限 30 → **6**（S5 新套件实测 6 处） | — |
+| `frontend/tests/uxv6StyleObjectGuard.test.ts`（S6 改） | 局部合并对象豁免表去掉已删的 `components/StatusDot.tsx:59`（`CodePane` / `SemanticTag` 两处保留） | 删 `StatusDot.tsx` 后守卫当场变红（「登记过的豁免站点不见了」）→ 删登记后转绿 |
+| `frontend/tests/themeTokens.test.ts`（S6 改） | 辉光 token 是封闭枚举：S5 删 `--glow-live`；S6 删 `--glow-running` / `--glow-danger`（StatusDot 退役）⇒ 只剩 `pending` 一种，仍只被 `status-ring-*` 消费 | `deadTokenGuard` / `deadCssClassGuard` 红过 |
+| `frontend/tests/deadCssClassGuard.test.ts` / `deadTokenGuard.test.ts`（S6 实测红） | 删 `StatusDot.tsx` 后遗留 4 条死规则（`.status-ring-running` / `.status-ring-danger` / `.fe-status-dot` / `.fe-size`）被守卫当场抓出；清掉规则 + `--glow-running` / `--glow-danger` 后转绿 | 先红后绿（5 条样式守卫 44 passed） |
+| `backend/scripts/dev/probe_pack_loading.py`（S5 改） | 指到 `packs/equipment_ops`：坏包夹具改用 `agents` 字段、期望字段集改 schema 级（`name` / `welcome.description` / `agents[0|1].handoff_to`） | 退出码 0 |
+| design-taste 验收（`design-taste-frontend` skill） | `copy-lint` 0 FAIL / 0 WARN；`assets/layout/check.mjs` 五档（1440/1024/820/768/390）`no findings`；`shoot.mjs` 截图（1440 / 390）已逐张看；`perf.mjs` **6 FAIL / 2 WARN**（JS parsed 1644 KiB / font files 9 / font bytes 477.6 KiB ×2 宽度 + host CPU load）；`gate.mjs` **`GATE: OPEN 3`** + `.taste-skill/waivers.json` **5 条** | 不删检查、不改 skill 自带文件 |
+
+**S5 回归实测**（2026-12-16/17）：
+- 前端 `npm run typecheck` 通过；`npm run build` 成功（`dist/index.html` 已重建）。
+- `frontend/e2e` 8 份 spec **16 条全绿**（分片跑、每片换一组隔离端口）。
+- 前端全量 vitest：见下方 S6 收尾轮次的最终结果（S5 当轮首跑 6 failed / 766 passed，其中守卫类已修、超时类为并行负载所致）。
+- ⚠️ **未验证 / 未覆盖**：design-taste 检查器只覆盖登录页（工作台内页未覆盖）；权限门 / 窄屏 / 文档与图谱抽屉 / admin / extensions / 登录页 未进新 e2e；`GATE: OPEN 3` 的残项与 perf 3 类 FAIL 未消除。
+
+### S6 · 评测、对照实验、清账与文档
+
+| 守卫 / 测试 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/evaluation/test_action_guards.py` + `tests/evaluation/test_task_golden_suite.py`（S6 扩写，**47 passed**） | 动作守门黄金集 v2.0（`specs/task-action-golden-set.json` **14 条**）：新增 `INTERLOCKED`（G3）与 `expected_denials`（G6）；`ActionBus` 被拦原因写入 `task_actions.error`；`runner --suite task` **14 条不符 0 条** | 各文件内负例用例 |
+| `tests/evaluation/test_ontology_ablation.py`（**S6 新，6 passed**） | 本体增强对照实验：题集 20–30 题（现 24 题：query 9 / judgement 11 / mechanism 4）；三档上下文严格嵌套无泄露（T0 1072 / T1 2858 / T2 24388 字符）；评分严格；离线档为上下文门控桩（`meta.content_concluded=false`，**不是模型能力结论**）；`--mode real` 缺 `LLM_API_KEY` 退出码 2 且不落盘 | 题集/嵌套/评分/门控/JSON 解析/缺 key 拒绝 6 条 |
+| `tests/test_slice4_docs_guard.py`（S6 改写判据） | 五条原则 → **四层地基**（`FOUR_LAYERS` 标题判据 `test_architecture_doc_covers_four_layers`）；代码落点接受 `backend/` 可选前缀；黄金集判据接受「包黄金集 N 条」或「N 条黄金集」 | `scripts/dev/probe_slice4_docs_red.py`（**15 条变异全红**，M5 改为删 L1 标题、M11 改为 `包黄金集 N 条` 翻倍、M13 改为正则替换 `N+ 条后端测试`） |
+| `tests/docs/test_docs_match_code.py` / `tests/test_readme_frontend_truth_guard.py`（S6 同步） | README / AGENTS 的数字与代码真相一致（测试数从生成产物读；`5 层渐进课程结构`；黄金集计数双分支单 group 提取） | 三文件 27 passed；`readme_test_counts --check` 绿；`measure_slice4_final --check` 绿 |
+| 生成产物 | `readme_test_counts --write` → `docs/test-counts.json` = 后端 **3826**（L0 3607 + learn 219）/ 前端静态 **839**；`measure_slice4_final --write` 后 `--check` 绿（`.backend_unit.lines` **87285**）；`ci_timeout_budget.py check` ✅ | — |
+
+**S6 回归实测**（2026-12-17）：
+- 动作守门黄金集：`runner --suite task` **14 条不符 0 条**；`tests/actions` 等回归 **161 passed**。
+- 对照实验离线档：**T0 4/24、T1 8/24、T2 24/24**（`docs/baseline/ontology-ablation-offline.json`）；`--mode real` rc=2 且不落盘。
+- 文档/README 守卫：27 passed；`probe_slice4_docs_red.py` **15/15 自证红（exit 0）**；`probe_e2e_skip_discipline_red.py` **5/5 自证红（exit 0）**。
+- 样式收尾：`StatusDot.tsx` 及 4 条死 CSS 规则、2 个死 token、1 条豁免登记清理后，5 条样式守卫 **44 passed**。
+- 前端全量 vitest（最终）：**99 文件 / 772 用例全绿，rc=0**（`--minWorkers=2 --maxWorkers=4`）；`npm run typecheck` 通过、`npm run build` 成功。
+- `tests_e2e` 离线档（`--offline-llm`）：首跑 7 failed / 30 passed / 18 skipped（全是换域/删能力后遗留的过期 e2e）→ 改写 4 个文件后 **37 passed / 18 skipped / 0 failed（31s，rc=0）**：
+  - `test_e2e_approval_loop.py`：效果层证据从旧 `it_ticketing.json` 改为 L1 `work_order.work_orders`（`GET /api/devices/EQ-0001`），岗位 `it_support` → `maintenance_engineer`；`tests_e2e/conftest.py::_seed_e2e_equipment` 在 `ensure_e2e_database(reset=True)` 后灌 `seed_equipment_ops(days=2)`（与浏览器级 `globalSetup` 同款；否则隔离库无 EQ-0001 ⇒ 写工具返回「设备台账不存在」）。
+  - `test_e2e_chat_sse.py`：旧 `employee` 事件 / `transfer_to_employee` 身份转接两条 → 改为 S4 新契约：普通对话不得出现 `employee`（退役）与 `agent`（未委派）；`ERR-E2E-DISPATCH` 触发委派 ⇒ SSE `agent` start/result（`agent_id=diagnostician`、`parent_agent=ops_lead`、`ok=True`）。
+  - `test_e2e_health_auth.py`：只读端点 `/api/observability/autonomy`（已删）→ `/api/tasks/queue`（同为 `task:read`）。
+  - `test_e2e_queue_scan.py`：hooks source `it_ticket` → `equipment_ops`，`employee_id: it_support` → `ops_lead`，目标改设备运维域。
+  - 保留 18 条 skip：8 条 fullstack 需 Neo4j(:27687)、10 条 real_llm_smoke 离线档明确 skip（skip ≠ 通过）。
+- 浏览器 e2e（Playwright，2 片，每片独立端口 + 隔离库 + 假 LLM）：分片 1 **8 passed**、分片 2 **8 passed** ⇒ **16/16 全绿**。
+- **全量后端 `pytest tests/`（两段式，收尾轮）**：首轮后台跑 3451/3826 条（~90%）时撞 2h 任务上限被 kill（无 summary）；第二段剩余 36 文件 386 条 → 4 failed / 381 passed / 1 skipped。追踪首轮进度点 + 第二段失败共定位 12 处，逐条修复后**全部定向重跑转绿**（总计：13 文件 130 条首跑 9 failed/106 passed/15 errors → 修后 5 文件 **51 passed / 1 skipped / 0 failed**；另 8 文件早前已逐组转绿）：
+  - `tests/tasks/test_pack_write_tool_guard.py`：S4 后 `server_config()` 不含 `"tools"` ⇒ 改读 `tool_specs_for_server(...)`。
+  - `tests/test_equipment_golden_set.py`：EQ-G-011 新增 `privacy` 期望 ⇒ 答案补 `notices['privacy']`。
+  - `scripts/dev/run_ontology_ablation.py`：`_write_json` 用 `write_bytes`（`test_generator_line_ending_guard`）。
+  - `scripts/dev/verify_e2e_catches_regressions.py`：修 10 个过期锚点（`[w3] G3` `_CLOSED_AFTER_APPROVAL`、`G4b` 加 `INTERLOCKED`、`[w9]` 文档数字 14/3800/800、`[8-P]` `.status-ring-pending`）⇒ `--check-anchors` ✅ 734 条。
+  - `docs/baseline/mutation-matrix-freeze.md`：`map_mutation_matrix_to_slices.py --write` 重渲染（934→734 条、必跑 101→72）。
+  - `backend/tests/data/backend_case_coverage.json`：删 `tests/test_entry_outcome_guard.py` 4 条陈旧登记（3 个已删用例 + 1 条注册表已无的 `[8-R]` 变异）后 `backend_matrix_expand write` 重算（受管 108 / 登记 356 / 豁免 478 / 待补测 463），`check` ✅。
+  - `tests_e2e/test_e2e_approval_loop.py`：docstring 去掉 `work_order_ops_server.py` 已删文件子串（`test_slice2_deletion_guard`）。
+  - `tests/test_api_db_target_guard.py` / `test_admin_seed_password.py` / `test_ingestion_crud.py`：`endswith("_test")` 放宽为 `endswith("_test") or "_test_" in name`（与 `test_isolation_guard._is_test_db_name` 同口径；根因 = `tests/tasks/conftest.py` 会话夹具把 `PG_DSN` 改成 `vrstaff_test_tasks_<pid>` 不恢复，**生产库无污染**：只读核查 0 users/0 docs/0 tasks/0 conversations）。
+  - 刷新生成产物：`measure_slice4_final --write/--check`（87285）、`readme_test_counts --write/--check`（3826/839）；包黄金集离线档重跑 14 条门禁通过（`docs/baseline/slice1-pack-golden-offline.json`）。
+- ⚠️ **未验证 / 未做**：对照实验**真模型档未跑**（`backend/.env` 无 `LLM_API_KEY`）；浏览器 e2e 未覆盖：权限门 / 窄屏 / 文档与图谱抽屉 / admin / extensions / 登录页；墙矩阵 `ci_budget_measurements.json` 仍是旧基线（仅 `ci_timeout_budget.py check` 绿）；**全量后端未一次完整跑完**（2h 后台上限截断 ⇒ 只有「前半按日志定位修复 + 后半修复重跑 + 失败文件定向重跑」两段式合计，修复后未再整体复跑 3826 条）；`tests/` 另有 1 条 skip（`test_ingestion_crud.py:224` Milvus 未运行）。
+
+### S6 · 探针清账轮（verifier 补证，2026-12-17）
+
+**触发**：verifier 复核 S1–S6 交付时指出 4 个 `probe_*_red.py` 失败（锚点/路径指向 S4 后已迁移或已删除的文件）。按「守卫仍在 ⇒ 修探针锚点；守卫已随功能删除 ⇒ 探针退役删除」的原则清账，并对全部 60 个探针做静态锚点 + 节点 id 扫描，把同类陈旧一并修掉。
+
+| 探针 | 处置 | 自证红结果 |
+|---|---|---|
+| `probe_pack_tool_binding_red.py` | `PACK_YAML_REL` 指到 `packs/equipment_ops/pack.yaml`；14 条变异锚点改到 S4 当前实现（`app/agent/tools/toolbinding.py` / `pack_tools.py` / `actions/conversation.py` / `pack.yaml`） | **14/14 红，rc=0** |
+| `probe_pack_write_tool_red.py` | 目标改为 `packs/equipment_ops/pack.yaml` + `tools/{work_order_ops_server,equipment_server}.py` | **13/13 红，rc=0** |
+| `probe_kernel_identity_red.py` / `probe_tool_guide_single_source_red.py` | 守卫已随 S4 删除（`packs/employees.py`、旧 prompt 机制）⇒ 探针**退役删除** | —（死锚点不留） |
+| `probe_kernel_interrupt_guard_red.py` | 目标改为 `app/agent/kernel/graph.py`；解释器改 `sys.executable` | rc=0 |
+| `probe_slice1_triage_a_red.py` | `KERNEL_DIR`→`app/agent/kernel`，`tools.py`→`app/agent/tools/builtin.py`；删去守卫已退役的 autonomy/guard 两条变异 | **4/4 红，rc=0** |
+| `probe_slice1_number_truth_red.py` | 按当前 `tests/test_number_truth_source.py` 8 条用例重写 7 条变异（repo 计数 / api/tasks / kg/queries） | **7/7 红，rc=0** |
+| `probe_kernel_guards_red.py` | 路径改到 `agent/kernel` + `agent/tools/{builtin,tool_guard}.py`；降级侧车与「未解决判定」锚点更新（后者目标守卫改 `tests/test_disclaimer_eval_consistency.py::test_disclaimer_does_not_make_every_answer_unresolved`：旧 `test_real_pack_normal_answer_...` 在 equipment_ops 包下与声明文案已无交集 ⇒ 变成空判据） | **22/22 红，rc=0** |
+| `probe_slice1_triage_d_red.py` | 两条 `tests/test_transfer_handoff.py` → `tests/agents/test_transfer_disclaimer_guard.py`；修一个空答案降级锚点 | **15/15 红，rc=0** |
+| `probe_slice1_legacy_fallbacks_red.py` | 局部闸门变异改 `tests/agents/test_employee_retrieval_results_guard.py`；graph_rag 变异改 `app/permissions/retrieval_filter.py::entity_node_visible`（守卫 `tests/test_graph_path_permissions.py::test_node_from_unauthorized_doc_is_hidden`）；标签变异改 `tests/test_graph_rag_extra.py::test_live_recall_paths_have_labels`（清空 vector 标签）；「死标签」判据已无守卫 ⇒ 该变异退役 | **12/12 红，rc=0** |
+| `probe_display_actor_source_red.py` | 锚点改 `app/agent/tasks/display.py::_agent_display_names`（id 顶替显示名 / 空映射） | **2/2 红，rc=0** |
+| `probe_harness_llm_red.py` | 3 个锚点跟上 S4 内核复用（自由文本收尾 / verdict / 收尾绕过预算 `not result.finish_result`） | **8/8 红，rc=0** |
+| `probe_slice2_deletion_red.py` | `EmployeeAvatar.tsx` / `people.tsx` 改「新建文件」型变异（+ mkdir），tokens.css 锚点改 `:root {` 注入 `--emp-*`，注册表锚点改 `app/api/graph.py` 路径篡改 | **7/7 红，rc=0** |
+| `probe_sse_event_contract_red.py` | 已退役的 `employee` 事件变异 → `agent` 事件改名为 `agent_v2`（前端仍处理 `agent` ⇒ 死分支） | **6/6 红，rc=0** |
+| `probe_recall_paths_red.py` | 旧 `graph_rag.py::RECALL_PATHS` 已删 ⇒ 重写为变异 `app/agent/kernel/knowledge.py::_recall_bm25` 的 `permitted_set` 参数，目标守卫 `tests/test_recall_scope_policy.py::TestRecallScopePolicy::test_every_recall_path_reads_the_scope` | 变异红→还原绿，rc=0 |
+| `probe_task_degradation_producer_red.py` | 任务路径已改用 `run_agent` 结果 `result.degradations` ⇒ 重写 7 条变异（3 种 failed_paths 读法 / 不取内核结果 / 内核图不调共享口径 / 摘定义 / 不落库） | **7/7 红，rc=0** |
+| `probe_extension_readonly_test_red.py` | `TOOLBINDING` 路径改 `app/agent/tools/toolbinding.py` | 4/4 变红，rc=0 |
+| `probe_llm_http_guard_red.py` | 硬编码 `.venv/Scripts/python.exe`（Windows）→ `sys.executable` | canary 红，rc=0 |
+| `probe_migration_gate_retired_red.py` | M6 store 目标改 `src/stores/documents.ts`（旧 `office.ts` 已删）；M7 tokens.css 锚点改 `:root {` | **7/7 红，rc=0** |
+| `probe_slice1_triage_b_red.py` | 静态锚点/节点复核（无需改） | **5/5 红，rc=0** |
+| `probe_slice1_e2e_red.py` | 4 条 RBAC 变异锚点跟上 S4 权限码（viewer/editor 块已加长、注释在 `}` 前） | **10/10 红，rc=0** |
+| `probe_slice1_triage_e_red.py` | 静态锚点/节点复核（无需改） | **18/18 红，rc=0** |
+| `probe_wall_matrix_red.py` | 静态锚点复核（无需改） | **10/10 红，rc=0** |
+
+同时清理了 `backend/vrstaff_case_probe_{42875,73842}.json` 两个旧探针落盘残留；`measure_slice4_final --check`、`readme_test_counts --check`、`ci_timeout_budget.py check` 仍全绿；`docs/baseline/slice1-triage-C.md` 加注 3 个已退役探针。

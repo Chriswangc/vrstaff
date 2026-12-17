@@ -102,7 +102,7 @@ def _headers(uid: str, username: str, roles: list[str]) -> dict:
 
 
 def _seed_tasks(count: int, employee_id: str = "hr_assistant") -> None:
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     for i in range(count):
@@ -121,7 +121,7 @@ class TestTaskListTotal:
     def test_total_is_reported_and_exceeds_page(self, iso_db):
         """真实 60 条 ⇒ 返回 50 行但 total 必须是 60."""
         _seed_tasks(60)
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         rows = repo.list_tasks(limit=50)
         total = repo.count_tasks()
@@ -130,7 +130,7 @@ class TestTaskListTotal:
 
     def test_total_respects_the_same_filter_as_the_list(self, iso_db):
         """⭐ total 与列表必须是**同一个集合** —— 否则两个数会互相顶替."""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         for i in range(5):
@@ -153,7 +153,7 @@ class TestTaskListTotal:
     def test_active_total_is_subset_of_total(self, iso_db):
         """非终态数必须 ≤ 总数 (两个数同源的基本自洽)."""
         _seed_tasks(5)
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         assert repo.count_active_tasks() <= repo.count_tasks()
 
@@ -177,7 +177,7 @@ class TestApprovalListTotal:
 
     def test_approval_total_respects_status_filter(self, iso_db):
         """⭐ total 必须按**与列表相同的 status**算 —— 否则"待批总数"是假的."""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         for i in range(3):

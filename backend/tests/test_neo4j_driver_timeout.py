@@ -35,7 +35,7 @@ class _FakeGraphDatabase:
 
 def test_driver_created_with_connection_timeouts(monkeypatch):
     """驱动创建必须显式配置两个超时参数 (故障时秒级失败, 而非 24~30s 重试)"""
-    import app.kg.queries as queries
+    import app.knowledge.kg.queries as queries
 
     monkeypatch.setattr(queries, "GraphDatabase", _FakeGraphDatabase)
     queries._driver = None
@@ -59,7 +59,7 @@ def test_driver_created_with_connection_timeouts(monkeypatch):
 
 def test_timeout_values_come_from_settings(monkeypatch):
     """超时值必须取自 settings (单一真相源), 不允许就地硬编码后无法调参"""
-    import app.kg.queries as queries
+    import app.knowledge.kg.queries as queries
     from app.config import settings
 
     monkeypatch.setattr(queries, "GraphDatabase", _FakeGraphDatabase)
@@ -87,7 +87,7 @@ def test_settings_have_timeout_defaults():
 
 def test_driver_singleton_semantics_preserved(monkeypatch):
     """加超时不得破坏驱动单例语义 (进程级一个 driver)"""
-    import app.kg.queries as queries
+    import app.knowledge.kg.queries as queries
 
     monkeypatch.setattr(queries, "GraphDatabase", _FakeGraphDatabase)
     queries._driver = None

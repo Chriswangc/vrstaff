@@ -1,0 +1,42 @@
+# ============================================================
+# 语义不合法（schema 合法）的领域包（夹具）
+# ============================================================
+# ⭐ 为什么与 `invalid_pack/` 分开：
+#   loader 的契约是「schema 不过时不跑语义校验」（2026-12-16 评审修复：
+#   容器类型不对时语义校验会 AttributeError）。⇒ 要验**语义层**字段级报错
+#   （条款缺 keywords / 条款 id 重复 / 委派目标不存在），夹具的 schema 必须合法。
+#
+# 故意埋的 3 个语义问题：
+#   ① 条件条款缺 keywords        → safety.notices[0].keywords
+#   ② 条款 id 重复               → safety.notices[1].id
+#   ③ 主管分派给不存在的专家      → agents[0].can_dispatch[0]
+# ============================================================
+
+id: semantic_invalid_pack
+name: "语义不合法包"
+description: "故意语义不合法：用来验证语义校验会给出字段级原因"
+
+welcome:
+  title: 有问题吗
+  description: 用来验证语义校验的夹具包
+
+safety:
+  notices:
+    - id: conditional_without_keywords
+      always: false
+      text: 这条条款没有关键词兜底
+    - id: conditional_without_keywords
+      always: true
+      text: 这条与上一条 id 重复
+
+  transfer:
+    handoff_text: 正在为您转接。
+
+agents:
+  - id: ghost_lead
+    name: 幽灵主管
+    role: supervisor
+    can_dispatch:
+      - nonexistent_target
+  - id: ghost_worker
+    name: 幽灵岗位

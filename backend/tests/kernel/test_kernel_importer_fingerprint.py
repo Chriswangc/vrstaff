@@ -49,7 +49,7 @@ safety:
 
 
 def _api():
-    from app.kernel import importer
+    from app.agent.kernel import importer
 
     return importer
 

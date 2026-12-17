@@ -111,15 +111,15 @@ class TestEmployeeStatsCarryWindow:
 
     ⚠️⚠️ 切片 1: 名册(/api/employees)与办公室(/api/office)端点**已停用**
        (恒 503 + 迁移标记) ⇒ 本组**直接调统计函数**, 不走 HTTP:
-         · `app.tasks.repo.employee_task_stats()` —— **主路径**(有任务时走它)
+         · `app.agent.tasks.repo.employee_task_stats()` —— **主路径**(有任务时走它)
          · `app.api.tasks._office_stats()`           —— 办公室的统计入口
-         · `app.api.tasks._empty_employee_stats()`   —— **兜底形状**
+         · `app.api.tasks._empty_agent_stats()`   —— **兜底形状**
        语义一条没减: 窗口必须随统计**一起**下发, 且兜底与主路径形状一致。
     """
 
     def _seed_one_task(self, employee_id: str = "it_support") -> str:
         """造一条任务, 让统计走**主路径**(不是兜底)。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         task_id = repo.create_task(
@@ -135,8 +135,8 @@ class TestEmployeeStatsCarryWindow:
 
     def test_t1_employee_stats_carry_window_days(self, tmp_db_path):
         """名册下发的每一份统计都必须带 window_days。"""
-        from app.tasks import repo
-        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+        from app.agent.tasks import repo
+        from app.agent.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
 
         self._seed_one_task("it_support")
         self._seed_one_task("hr_assistant")
@@ -154,27 +154,26 @@ class TestEmployeeStatsCarryWindow:
 
         # ⭐ 兜底形状(没有任何任务的那位员工)同样必须带窗口 ——
         #   否则"没活干的员工"看起来是对的, "有活干的员工"却是错的。
-        from app.api.tasks import _empty_employee_stats
+        from app.api.tasks import _empty_agent_stats
 
-        assert _empty_employee_stats()["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+        assert _empty_agent_stats()["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
 
     def test_t1_stats_from_real_tasks_carry_window_days(self, tmp_db_path):
         """⭐⭐⭐ **有任务时走的是 repo 主路径** —— 那条路径也必须带窗口。
 
         ⚠️⭐⭐ 这条是**补上**的, 而且补的缘由本身就是一次教训:
         首轮变异自证时, 把 `repo.py` 里的 `window_days` 改掉, 守卫**照样全绿**。
-        ⇒ 根因: **空库**时名册对每个员工都走 `_empty_employee_stats()` 兜底
+        ⇒ 根因: **空库**时名册对每个员工都走 `_empty_agent_stats()` 兜底
         ⇒ **repo 主路径根本没被执行过** ⇒ 守在兜底路径上的守卫打不到它。
 
         ⇒ 纪律: 「兜底路径正常」**不等于**「主路径正常」。
         凡是同一个值有**两条产出路径**的, 两条都得被断言,
         且主路径那条必须**先造出触发它的数据**。
 
-        ⇒ 这里造一个任务, 让那位员工命中 repo 主路径, 再断言两个产出点
-          (名册侧的 repo.employee_task_stats / 办公室侧的 _office_stats)。
+        ⇒ 这里造一个任务, 让那位员工命中 repo 主路径。
+        ⚠️ S4：办公室子系统（_office_stats）已删除 —— 只需断言名册侧主路径。
         """
-        from app.api.tasks import _office_stats
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         self._seed_one_task("it_support")
 
@@ -189,33 +188,9 @@ class TestEmployeeStatsCarryWindow:
         )
         assert bucket["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
 
-        # 同一个道理在办公室的统计入口上也成立 —— 它走的是同一个 repo 函数
-        office_stats, available = _office_stats()
-        assert available is True, "办公室统计取不到 ⇒ 前置条件不成立"
-        office_bucket = office_stats.get("it_support")
-        assert office_bucket is not None, "办公室没拿到这位员工的统计"
-        assert (
-            "window_days" in office_bucket
-        ), "办公室的 repo 主路径同样没带 window_days ⇒ 抽屉只能写死窗口"
-        assert office_bucket["window_days"] == repo.EMPLOYEE_STATS_WINDOW_DAYS
-
-    def test_t1_office_stats_carry_window_days(self, tmp_db_path):
-        """办公室下发的每一份统计也必须带 window_days。"""
-        from app.api.tasks import _office_stats
-        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
-
-        self._seed_one_task("it_support")
-        self._seed_one_task("finance")
-
-        stats_by_emp, available = _office_stats()
-        assert available is True, "办公室统计取不到 ⇒ 断言锚点错了"
-        assert stats_by_emp, "办公室统计是空的 —— 断言锚点错了"
-
-        for emp, bucket in stats_by_emp.items():
-            assert "window_days" in bucket, (
-                f"{emp} 的 stats 里没有 window_days ⇒ 抽屉只能写死窗口"
-            )
-            assert bucket["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
+    # ⚠️ S4：`test_t1_office_stats_carry_window_days` 随虚拟办公室子系统
+    #    （app/api/tasks.py::_office_stats / app/agent/tasks/office.py）删除而退役——
+    #    该功能已整体下线，留着用例只会 import 不到而假红。
 
     def test_t1_empty_stats_shape_matches_repo_shape(self, tmp_db_path):
         """⭐⭐ 兜底形状与 repo 下发的形状必须**逐字一致**。
@@ -226,15 +201,15 @@ class TestEmployeeStatsCarryWindow:
 
         ⚠️ 切片 1: 这里直接比两个**统计函数**的形状(不再走 HTTP 端点)。
         """
-        from app.api.tasks import _empty_employee_stats
-        from app.tasks import repo
+        from app.api.tasks import _empty_agent_stats
+        from app.agent.tasks import repo
 
         self._seed_one_task("it_support")
 
         repo_bucket = repo.employee_task_stats().get("it_support")
         assert repo_bucket is not None, "主路径没被命中 ⇒ 断言会变成空跑"
 
-        empty = _empty_employee_stats()
+        empty = _empty_agent_stats()
         assert set(empty.keys()) == set(repo_bucket.keys()), (
             f"兜底 stats 形状与 repo 的真形状不一致: "
             f"{sorted(empty.keys())} vs {sorted(repo_bucket.keys())}"
@@ -255,9 +230,9 @@ class TestEmployeeStatsCarryWindow:
 
         ⇒ 这条守卫把"常量改了名字没改"变成**红的**。
         """
-        from app.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
+        from app.agent.tasks.repo import EMPLOYEE_STATS_WINDOW_DAYS
 
-        src = _backend_source("tasks/repo.py")
+        src = _backend_source("agent/tasks/repo.py")
         # 只认**代码**里的字段名(SQL 别名与 dict 键), 不认注释。
         found = {int(n) for n in re.findall(r"\b(?:done|failed)_(\d+)d\b", src)}
         assert found, (

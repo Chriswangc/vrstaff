@@ -46,7 +46,7 @@ def test_get_graph_empty_permitted_never_exposes_document_nodes():
       · 谓词在 → Document 节点必须 doc_id IN $permitted_doc_ids
       · 参数是 [] → `doc_id IN []` 在 Cypher 里恒为 false → 全部被挡掉
     """
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -77,7 +77,7 @@ def test_get_graph_dst_query_uses_the_same_visibility_predicate():
     从边的另一端挂出来。谓词现在由 `_visibility_clause()` 一处生成, src/dst
     共用 —— 这条守卫钉住"两端不会漂移"。
     """
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -114,7 +114,7 @@ def test_get_graph_dst_query_uses_the_same_visibility_predicate():
 
 def test_get_node_detail_empty_permitted_returns_none():
     """get_node_detail(permitted=[]) 对 Document 节点应返回 None"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -143,7 +143,7 @@ class _EmptyResult(list):
 
 def _node_detail_driver(record):
     """get_node_detail 的替身驱动: 首查返回 record, 其余查询返回空。"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     queries._driver = None
     mock_driver = MagicMock()
@@ -162,7 +162,7 @@ def test_get_node_detail_ingest_made_entity_hidden_without_permitted_source():
     来源属性 (修复前导入的存量实体都是这样) 或来源是空列表时, 一个分支都不进,
     直接放行: 私密文档的实体描述从抽屉端点原样读出。
     """
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     record = {
         "labels": ["Product"],
@@ -178,7 +178,7 @@ def test_get_node_detail_ingest_made_entity_hidden_without_permitted_source():
 
 def test_get_node_detail_emptied_sources_are_hidden_not_treated_as_seed():
     """来源是空列表 ≠ 内置种子: 对所有人隐藏。"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     record = {
         "labels": ["Product"],
@@ -193,7 +193,7 @@ def test_get_node_detail_emptied_sources_are_hidden_not_treated_as_seed():
 
 def test_get_node_detail_delegates_to_entity_node_visible_with_labels():
     """接线: 判定只有 entity_node_visible 一份; 抽屉把 labels 一并交给它。"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     from app.permissions import retrieval_filter
 
     record = {"labels": ["Product"], "n": {"name": "支付网关", "status": "active"}}
@@ -224,7 +224,7 @@ def test_get_graph_missing_user_id_is_passed_as_empty_string():
     图谱页的调用方 (api/graph.py::get_graph) 就不传 user_id —— 漏了这一步,
     表现是"图谱页看不到任何设置过黑名单的文档", 而且不报错。
     """
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -337,7 +337,7 @@ def test_get_user_permitted_doc_ids_real_body_runs(monkeypatch):
     import app.api.graph as graph_mod
     from app.api.deps import UserContext
 
-    monkeypatch.setattr("app.ingestion.ingest.list_documents", lambda: [])
+    monkeypatch.setattr("app.knowledge.ingestion.ingest.list_documents", lambda: [])
 
     mock_user = UserContext(id="u1", username="u1", roles=[], team_id=None)
     out = graph_mod._get_user_permitted_doc_ids(mock_user)
@@ -358,7 +358,7 @@ def test_get_user_permitted_doc_ids_real_body_with_docs(monkeypatch):
             "team_id": "team_default", "read_deny_user": "[]",
         },
     ]
-    monkeypatch.setattr("app.ingestion.ingest.list_documents", lambda: fake_docs)
+    monkeypatch.setattr("app.knowledge.ingestion.ingest.list_documents", lambda: fake_docs)
 
     # viewer 角色含 doc:read:public —— 无角色用户连公开密级都无权(密级链第 2 级)
     mock_user = UserContext(id="u2", username="u2", roles=["viewer"], team_id="team_default")

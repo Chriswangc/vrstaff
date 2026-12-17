@@ -1,347 +1,248 @@
-# VRstaff 架构：Anthropic 五条原则 → 代码落点
+# VRstaff 架构：工业设备运维的四层地基
 
-> 这份文档回答一个问题：**为什么现在是这个架构**。
-> 每个取舍都指向具体代码位置 —— 只看代码不知道为什么这么做，看这份才知道。
+> 这份文档回答一个问题：**为什么现在是这个架构**，以及每一层的边界与不变量落在哪个文件。
+> 只看代码不知道为什么这么做，看这份才知道。
 >
 > - 接手指南（当前为真的架构 / 不变量 / 常用命令）→ `AGENTS.md`
+> - 实施台账（每个切片做了什么、什么还没验）→ `docs/baseline/slice1-implementation-status.md`
+> - 守卫与自证红探针总账 → `docs/baseline/guard-ledger.md`
 > - 沉淀的判据与工艺 → `docs/lessons/`
-> - v1 历史（已删除的旧编排）→ `docs/archive/`
+> - 已删除的历史架构（v1 多节点编排 / 虚拟办公室 / 自定义工作流 / 组织级事实 / AO 在线运行时）→ `docs/archive/`
 
 ---
 
-## 一、五条原则与落点
+## 一、为什么换域：从「通用企业知识库」到「工业设备运维」
 
-| 原则 | 一句话 | 代码落点 |
+通用问答（文档检索 + 安全兜底）回答不了工业现场的三类问题：
+
+1. **数据在多个系统里、口径彼此冲突** —— EAM 台账主键 `EQ-*`、工单/采集侧内部键 `M-*`；
+   温度测点有的存 ℃、有的存 K。不做对齐就得出错误结论，而且**不会报错**。
+2. **处置必须受约束** —— 「温度 > 180℃ 禁止升负荷、必须停机检修」这类规则必须是**确定性**的：
+   阈值、动作前置条件、状态转移、安全联锁不能靠模型「记得住」。
+3. **答案与动作都要可验证** —— 动作执行前要过领域闸，答案出口要做确定性核对，
+   执行后要复核实际状态是否与契约一致。
+
+因此把系统重组为 **四层地基**（单进程、同一仓库、依赖方向单向向下）：
+
+```
+L4 工业智能体平台   backend/app/agent/      内核 · 工具 · 动作总线 · 任务 harness · 编排 · 三处校验
+L3 工业知识库       backend/app/knowledge/  文档/图谱/机理规则(mechanism) · 本体语义增强 · 检索
+L2 工业本体         backend/app/ontology/   契约(ontology.yaml) · 规则/对齐/联锁 · 修订/快照 · AO 离线初稿导入
+L1 工业数据库       backend/app/data/       多源 schema(eam/scada/work_order/ops) · 数据目录 · 设备状态 · 安全联锁
+```
+
+**依赖方向不变量**（守卫 `tests/test_layer_dependency_guard.py` + 探针
+`scripts/dev/probe_layer_dependency_red.py`）：
+L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.knowledge` 不 import
+`api / kernel / actions / tasks / agent`；L4 的 `agent.*` 子层可向下用 L1–L3。
+
+---
+
+## 二、L1 · 工业数据库（`backend/app/data/`）
+
+- **模拟多源 = 一个 PostgreSQL 的四个 schema**：`eam`（设备台账/测点/键映射）·
+  `scada`（时序读数/报警）· `work_order`（工单/巡检）· `ops`（设备状态/复核证据）。
+  schema 由 **Alembic** 迁移 `0004_equipment_ops.py` 建（`backend/alembic/` 是 schema 唯一真相源）。
+- **种子**：`backend/scripts/seed_equipment_ops.py`（幂等，TRUNCATE 重灌参考数据；`ops.device_state`
+  只补缺）。12 台设备 / 24 测点 / 读数（分钟粒度，参数 `days` 默认 30）/ 25 条报警 / 18 张工单 /
+  10 条巡检记录；并刻意注入 **2 个口径冲突**（K vs ℃；`M-*` vs `EQ-*`）。
+- **数据目录**：`packs/<id>/data/catalog.yaml`（sources/tables/fields/lineage/**conflicts**）由
+  `app/data/catalog.py` 读取 —— 目录是**包的声明**，不是产品代码里的硬编码。
+- **设备状态**：`app/data/state.py`（`ops.device_state`，`updated_at` 兼作乐观并发版本）。
+- **安全联锁**：`app/data/control.py`（刹车不在 agent 手里）—— 联锁**独立于契约与审批**，
+  独立读取随包 `data/interlocks.yaml`；即使审批通过、即使契约被误改，联锁仍会拦。
+- **对外只读接口**：`app/api/operations.py`（`GET /api/devices`、`/api/devices/{asset_no}`、
+  `/api/mechanism`、`/api/audit/actions`、`/api/audit/verifications`）。
+
+## 三、L2 · 工业本体（`backend/app/ontology/`）
+
+**真相源是包内 `packs/<id>/ontology.yaml`**（由 `pack.yaml` 的 `ontology.contract` 指向）；
+运行时**只读契约文件，不连 AO 服务**；AO（NVIDIA Auto Ontology）只作为**离线初稿来源**共存。
+
+- `contract.py` / `loader.py`：字段级校验（不一致 = 拒绝加载，不降级）；**版本 = 文件内容 sha256**
+  ⇒ 内容一变版本就变（乐观并发 409 与「已开始的轮次冻结旧版本」靠它）；不可变缓存，每次取用核对哈希。
+- `rules.py`（纯函数规则引擎）：
+  - 约束求值 `evaluate_constraints` —— 变量缺失/类型无法比较 ⇒ **fail-closed 按触发处理**；
+  - 动作判定 `check_action` —— 参数校验 → 约束（前置/禁止动作）→ 状态守卫 → 合法状态转移；
+  - 状态机 `is_legal_transition` —— 以包内 `states` 声明为唯一真相源。
+- `alignment.py`：对齐映射五类（conversion/alias/conditional/aggregate/equivalent）解析；
+  **`equivalent` 闸门**：只有已人工批准且置信度 ≥ 阈值才算等价，否则运行时降级为 `unverified`
+  （低置信度映射不得画等号）；自动候选置信度打八折（0.92 × 0.8 = **0.736**）；`warning_text` 是警示文案唯一出处。
+- `service.py`：契约读侧服务 + **修订管线**（校验 → 快照 → 原子写 → 刷新缓存）；
+  写接口 `PUT /api/ontology/contract`、对齐复核 `POST /api/ontology/contract/alignments/{id}/review`
+  （`app/api/ontology_contract.py`；错误码 422/409/503/502 各有映射）。
+- `snapshots.py`：修订前快照落数据根 `$VRSTAFF_DATA_DIR/ontology/snapshots`（**不落库**）。
+- `draft_import.py`：**AO 离线初稿导入** —— 把 AO 的术语/规则 draft 转成契约草案 + diff
+  （`POST /api/ontology/draft-import`）；`client.py` 是访问 AO 的唯一 HTTP 传输层（离线可选）。
+
+本体声明里同时是**动作与联锁的契约**：`actions`（`risk` 四档 / `approval` / 前置 / effects / 绑定工具）、
+`constraints`（`when` 表达式 + `forbid_actions` / `require_actions` + 证据编号）、
+`interlocks`（`when` + `forbid_actions`）、`alignments`（口径冲突的对齐声明与复核状态）。
+
+## 四、L3 · 工业知识库（`backend/app/knowledge/`）
+
+- 文档导入流水线（`ingestion/` · `chunking/` · `kg/`）与检索（`retrieval/`：pgvector 向量 +
+  BM25 + Neo4j 图谱，RRF 融合 → 重排），全部按 **`pack_id` 隔离**（存储键 / 索引路径 / 图谱谓词）。
+- ⭐ **机理规则是确定性知识资产**（`mechanism.yaml` + `mechanism.py` 纯函数求值器）：
+  - 阈值判定（`temp_high > 180℃`、`vibration_high > 7.1 mm/s`、`pressure_high > 1.2 MPa`）；
+  - 受控表达式求值（`vibration_rms: sqrt(mean(x^2))`、`temp_rise_30min: x[-1] - x[0]`）——
+    **不是 Python eval**：只允许四则/幂/括号/白名单函数/下标，未知语法拒绝加载；
+  - 故障树（`bearing_overheat` / `impeller_unbalance` / `heat_exchanger_fouling` / `seal_leakage`）：
+    症状关键词匹配 → 原因 + **必需证据** + 推荐动作（与 L2 动作 id 对齐）。
+- ⭐ **本体语义增强**（`ontology_link.py`）：从问题确定性地解析相关本体对象 / 属性 / 约束 / 对齐，
+  产出**检索扩展词**（只进 BM25，向量仍原问题）与规则证据编号；对齐警示只经 `alignment.warning_text`；
+  契约不可用时返回带 `error` 的**可见降级**（不静默）。
+- 包文档启动期导入在 `app/main.py::_import_pack_documents`（阶段由 `VRSTAFF_PACK_IMPORT_STAGES` 控制：
+  `bm25` / `vectors` / `graph`；pytest 进程默认全关）。BM25 索引持久化为 JSON（`settings.BM25_INDEX_PATH`）。
+
+## 五、L4 · 工业智能体平台（`backend/app/agent/`）
+
+### 5.1 单 agent 内核（`kernel/`）
+
+- `graph.py`：**3 个节点** —— `agent`（模型步，`bind_tools` 绑内置工具）→ `tools`（工具执行）→
+  `safety`（**唯一出口**：随包合规层 + 出口确定性校验）。内核不问「这是什么问题」。
+- `tools/builtin.py`：领域无关的内置工具（`knowledge_search` / `document_read` / `graph_query` /
+  `ask_user` / `transfer_to_human`）；`ask_user` 触发 `interrupt()` 真 HITL（`Command(resume)` 恢复）。
+- `checkpointer.py`：`AsyncPostgresSaver` + **包前缀**（thread_id = `{pack_id}:{conversation_id}`）。
+- `prompt.py` / `history.py` / `state.py` / `knowledge.py`（检索 + `[n]` 引用校验）/
+  `importer.py`（包文档指纹幂等导入）/ `router.py`（checkpointer 单例）。
+- 真流式：`api/chat.py::_iter_graph_events` 监听 `on_chat_model_stream`；SSE 新增 `agent` 事件
+  （专家轨迹 start/end，含 `parent_agent`）。
+
+### 5.2 多智能体：中心型编排（`orchestration/`）
+
+- 包里 `agents:` 声明主管（`ops_lead`，can_dispatch → 诊断/检修/验收）与专家；**每个 agent 复用
+  3 节点内核**（独立线程 `{conv}:{agent_id}` / 工具子集按声明裁剪 / 每实例 safety / trace 父子 span）。
+- `budget.py`：**纯函数预算内核** —— 委派深度上限 1、每轮委派次数、单专家工具步、墙钟上限；
+  触顶即收敛（返回部分结果 + 说明）。
+- 主管是唯一持有 `dispatch_to_agent` 的 agent；专家不绑该工具；无人值守（任务）不绑 `ask_user`。
+
+### 5.3 工具与动作总线（`tools/` · `actions/`）
+
+- 包内 `tools.mcp_servers[]` 声明随包 MCP server（脚本在 `packs/<id>/tools/`）；
+  主管可用全部 server 的工具，专家只用自己声明的；**全部经 ActionBus**。
+- `actions/bus.py` 是**副作用的唯一收口点**：四档风险（READ/WRITE/EXTERNAL/DESTRUCTIVE，
+  缺省最严）+ 幂等键 + 双闸（风险闸 / 审批闸 + 自审批拦截）+ 审计流水（每种结局必落一行）；
+  被拦截时原因写入账本 `error`（可审计、可评测）。
+- `actions/conversation.py`：会话作用域风险闸（对话里的写操作拦截）；`actions/resume.py`：审批定案后恢复驱动。
+
+### 5.4 任务域（`tasks/`）
+
+- 一等公民任务：任务域四表（`tasks`/`task_events`/`task_actions`/`task_approvals`，`repo.py`）+ 乐观并发、**纯函数状态机**（`state_machine.py`）、
+  自审批拦截（`approval.py`）、队列（`queue.py`）、巡检（`patrol.py` / `harness_patrol.py`）、
+  webhook 验签（`webhook.py`）。
+- **harness**：初始化器出计划 → 工作者每步全新上下文 → 验收按标准判定；三种预算在纯函数
+  `harness.py`；`harness_llm.py` 三个角色；`harness_run.py` 编排器（可续跑）。
+- ⭐ **审批拒绝分叉只有唯一真相源** = `harness.py::approval_transition`。
+
+### 5.5 三处校验（`validation/`）+ 联锁（L1）
+
+| 处 | 文件 | 性质 |
 |---|---|---|
-| **简单优先；区分 workflow 与 agent** | agent 只有一个工具循环；合规层、ActionBus、状态机、审批是**代码写死的 workflow**，包在它外面 | `backend/app/kernel/graph.py`（3 节点：`agent` / `tools` / `safety`）、`backend/app/kernel/safety.py`、`backend/app/actions/bus.py`、`backend/app/tasks/state_machine.py`、`backend/app/tasks/approval.py` |
-| **上下文工程** | 按需检索与读深、结果预算、对话历史压缩、任务笔记作为结构化交接 | `backend/app/kernel/knowledge.py`、`backend/app/kernel/history.py`、`backend/app/kernel/state.py`、`backend/app/tasks/harness.py`（步骤与笔记） |
-| **工具设计** | 领域无关的 6 个内置工具、统一命名空间、描述规范、结果带来源编号 | `backend/app/kernel/tools.py`、`backend/app/packs/schema.json`（包的工具声明）、`backend/app/kernel/knowledge.py`（`[n]` 引用编号） |
-| **长时运行 harness** | 初始化器出计划，工作者每步全新上下文，状态落库可续跑 | `backend/app/tasks/harness.py`、`backend/app/tasks/harness_llm.py`、`backend/app/tasks/harness_run.py`、`backend/app/tasks/repo.py` |
-| **多智能体的成本账** | 不设子 agent；跨岗位靠**身份切换**；工具定义足迹进 trace | `backend/app/kernel/tools.py`（`transfer_to_employee`）、`backend/app/packs/employees.py`、`backend/app/observability/tracer.py` |
+| 动作前领域闸 | `validation/action_gate.py`（ActionBus 内，风险闸之后） | 确定性：契约 `check_action` → `DENIED`（reason 以 `domain:` 开头，带约束 id + 证据编号）；控制层联锁 → `INTERLOCKED`（独立于契约/审批）；取值读 L1 真实状态与最新读数（缺值不填 0，fail-closed）；设备键别名归一化 |
+| 答案出口确定性校验 | `validation/output_check.py`（`safety` 节点内） | 答案中数值须能在证据里找到依据，否则附 `data` 提示；高风险结论缺证据 ⇒ 降级（不直接给操作建议） |
+| 执行后复核 | `validation/post_check.py` | 比对契约 `effects` 与实际状态（ok / mismatch / unverified）→ 写 `ops.verification_events`；mismatch 升级任务 FAILED；崩溃恢复对账幂等 |
 
-### 1. 简单优先；区分 workflow 与 agent
+⚠️ **「唯一出口」不许混淆**：**答案**只从 `safety` 出；**副作用**只从 ActionBus 出；
+**任务状态**只从纯函数状态机出；**联锁**只从 `app/data/control.py` 出。
 
-**agent 的部分**只有一个：内核图里的 `agent` 节点 —— 模型步，`bind_tools` 绑 6 个内置工具
-（`knowledge_search` / `document_read` / `graph_query` / `ask_user` / `transfer_to_human` /
-`transfer_to_employee`）。内核**不问「这是什么问题」**，只问「下一个工具要不要调」：
-没有意图识别、没有实体抽取、没有派单、没有答案融合。
+### 5.6 权限（`app/rbac.py`）
 
-**workflow 的部分**全部是代码写死的，模型碰不到：合规层（`kernel/safety.py`，唯一出口）、
-副作用收口（`actions/bus.py`）、任务状态机（`tasks/state_machine.py`）、审批（`tasks/approval.py`）。
-⚠️ 判据落点**产出答案的那一层**，不是「哪条路径忘了绕过」。
+`equipment:read` / `equipment:operate`（admin+editor）、`ontology:read` / `ontology:manage`（admin+editor）、
+`audit:read`；viewer 只读公开文档与任务。`workflow:manage` 等旧权限码随功能删除。
 
-### 2. 上下文工程
-
-- **按需**：工具循环里模型自己决定检索什么、读多深；检索恒空时它会反复换词（实测打满 10 次工具步）。
-- **压缩**：`kernel/history.py` 把长对话压成摘要；`kernel/state.py` 声明全部状态键
-  （节点返回的键必须**先在状态里声明**，否则 LangGraph 静默丢弃）。
-- **结构化交接**：任务跨步骤靠**笔记**（`tasks/harness.py`），不是靠塞一整段上文。
-
-### 3. 工具设计
-
-- 内置工具**领域无关**：换垂类不改内核工具表。
-- 领域工具由**领域包声明**（`packs/<id>/pack.yaml` → `tools.mcp_servers[]` / `tools.builtin[]`），
-  岗位用 `employees[].tools` 绑定 ⇒ **换垂类只改包**。
-- 结果带来源编号（`[n]`），后端是引用编号的**唯一真相源**。
-- ⚠️ 领域工具**全部经 ActionBus**；内核的 5 个只读工具例外（守卫 `tests/actions/test_bypass_guard.py`）。
-
-### 4. 长时运行 harness
-
-三个角色（`tasks/harness_llm.py`）：**初始化器**出计划 → **工作者**每步全新上下文执行 →
-**验收**按验收标准判定。状态落库（`tasks/repo.py`，六表 + 乐观并发）⇒ 进程挂了可续跑。
-预算三种触顶（步数 / 工具调用 / 墙钟）都在纯函数内核 `tasks/harness.py` 里，编排器只负责调用。
-
-### 5. 多智能体的成本账
-
-**不设子 agent**：每个子 agent 都是一份上下文预算 + 一份出错面。跨岗位改为**身份切换**
-（`transfer_to_employee`，包里声明了岗位才绑；每轮最多 2 次转接）⇒ 同一份上下文换个身份继续。
-工具定义的足迹进 trace（`observability/tracer.py`）⇒ 成本能归因到「哪次工具定义」。
-
----
-
-## 二、当前真架构速览
+## 六、领域包：`packs/equipment_ops`（换垂类只改包）
 
 ```
-前端 React(SSE 真流式)
-  └─ API (FastAPI)  api/chat.py · api/tasks.py
-       └─ 内核 LangGraph 3 节点  kernel/graph.py
-            agent(模型步 + 6 内置工具) ⇄ tools(工具执行) → safety(唯一出口 · 随包合规层)
-       └─ 领域包 packs/<id>/pack.yaml  ← 人设/知识/岗位/安规/工具/评测
-       └─ 动作总线 actions/bus.py  ← 副作用唯一收口(风险四档 + 幂等 + 双闸 + 审计)
-       └─ 任务 harness tasks/harness*.py  ← 初始化器/工作者/验收 + 审批重入
-       └─ 数据 一个 PostgreSQL 17（业务表 + 向量表 pgvector + LangGraph checkpointer 同库同实例）
-                 + BM25（进程内）+ Neo4j（按包 id 隔离）
+packs/equipment_ops/
+├─ pack.yaml          # id/人设/欢迎语/推荐问题/agents:/tools.mcp_servers[]/safety/ontology.contract/mechanism/eval
+├─ ontology.yaml      # L2 本体契约: objects/relations/constraints/actions/states/alignments/interlocks
+├─ mechanism.yaml     # L3 机理: mechanisms(阈值/公式) + fault_trees
+├─ data/catalog.yaml  # L1 数据目录+血缘+2 个口径冲突
+├─ data/interlocks.yaml # 控制层联锁副本(独立于契约)
+├─ knowledge/*.md     # 6 篇设备文档(规程/手册/案例/安全制度; 含证据编号 EQ-SOP-001 §1.2 等)
+├─ kg/{schema.yaml,seed.json}    # 图谱种子(按包写 Neo4j)
+├─ eval/golden.yaml   # 包黄金集 14 条
+└─ tools/*.py         # 4 个随包 MCP server:
+                      #   equipment_server(READ, 7 工具) / ontology_server(READ, 5 工具)
+                      #   mechanism_server(READ, 3 工具) / work_order_ops_server(WRITE/EXTERNAL, 8 工具, 逐工具绑 action)
 ```
 
-⚠️ 三个「唯一出口」不许混淆：**答案**只从 `safety` 出；**副作用**只从 ActionBus 出；
-**任务状态**只从纯函数状态机出。
+⚠️ **领域字面量守卫零容忍**（`tests/test_domain_literal_scan.py`，只扫 `backend/app` AST）：
+包里的术语（设备/报警码/机理 id/约束 id）不得写进产品代码。
 
-### 2.1 本体（旁路部署的 NVIDIA Auto Ontology）
+## 七、存储与运行时（短版）
 
-⭐ **旁路, 不是内建**: 本体的真相源在 AO 自己的 PostgreSQL 里。VRstaff **不落本体的库** ——
-无新表、无 Alembic 迁移、不碰 `dbx`。VRstaff 只是「REST 代理 + 权限闸 + 生成前快照兜底」。
-理由: AO 已经带完整的术语 / SQL 属性 / rules / tags / zones 模型与自己的迁移, 再抄一份进
-VRstaff 必然漂 —— 而「两个真相源不一致」这种错**不会报错**。
+- **一个 PostgreSQL 17**：业务表 + 向量表 `chunks`（`vector(1024)` + HNSW）+ LangGraph checkpointer 同库；
+  业务读写走 `app/storage/dbx.py`（`dbx.connect()` → 行式 `Row`）；schema 唯一真相源 = Alembic。
+- **Neo4j 5.x**：图谱路按 `pack_id` 隔离；种子由 `app/knowledge/kg/pack_importer.py` 幂等写入。
+- **BM25**：进程内 rank_bm25 + jieba，路径 `settings.BM25_INDEX_PATH`（写 A 读 B ⇒ 检索恒空）。
+- **Embedding/Rerank**：进程内本地推理（bge-m3 / bge-reranker-v2-m3），启动期预热；
+  `VRSTAFF_DISABLE_MODEL_WARMUP=1` 关闭 ⇒ 向量路降级（重排降级日志判据见 `docs/lessons/`）。
+- **测试库**：`vrstaff_test`（`tests/_pg_isolation.py` 派生 + 自动建库/迁移）⇒ 测试不写脏生产库。
+- **端口**：后端 **18000**（不是 8000）；前端 `localhost:3100` 经 vite 代理 `/api/*`。
 
-```
-前端 OntologyView / OntologyDetailBody（抽屉正文）
-  └─ api/ontology.py   ← 权限两档 ontology:read / ontology:manage + 状态码映射（唯一口径 _translate）
-       └─ ontology/service.py  ← 有副作用的那几件：生成单飞 / 重建三道闸 / 快照兜底
-            ├─ ontology/client.py   ← 唯一出网点（stdlib urllib，可注入 transport ⇒ 自动化全打桩）
-            └─ ontology/snapshots.py← 文件快照落 $VRSTAFF_DATA_DIR/ontology/snapshots
-       └─ agent 侧：packs/it_support/tools/ontology_server.py（stdio MCP，READ 档，走 ActionBus）
-```
+## 八、前端：工业运维工作台（单模块 IA）
 
-三条不变量（守卫 `tests/test_ontology_guard.py` + 探针 `probe_ontology_red.py`）：
+- `frontend/src/views.ts` 是**唯一导航真相源**（`View` 集合 / 分组 / 抽屉型视图 / `SIDER_WIDTH`）：
+  - 运行：对话 `chat`（主管 + 专家轨迹）/ 任务台 `tasks` / 审批中心 `approvals`
+  - 资产：设备台账 `devices`（详情走抽屉）/ 文档 `docs`（抽屉）/ 知识图谱 `graph`（抽屉）
+  - 语义：本体契约 `ontology` / 对齐复核 `alignments` / 机理规则 `mechanism` / AO 初稿导入 `draft-import`
+  - 系统：审计与观测 `observability` / 设置 `settings`（内嵌拓展 `extensions` 与管理 `admin`）
+- **单主题 + token 管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` →
+  `theme/antdTheme.ts`；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）。
+  主色青绿 `#0D7480`（design-taste `cool-white-slate` + `instrument` 字体）；语义色（风险四级/agent 紫）不动。
+- 抽屉外壳 `AppDrawer.tsx`（非模态）；演示数据 `DemoBadge` 角标（守卫 `demoBadgeGuard`）；
+  登录页 `LoginPage.tsx`（左对齐卡片、可见 `<label>`、单焦点环）。
+- 前端全量重构后旧的虚拟办公室 / 双模块切换 / 自定义工作流 / 员工工作台组件已删除（`docs/archive/`）。
 
-1. **不落库 / 不加内置工具** —— 本体是领域私有的 ⇒ 只能随包携带（server id `ao_semantic`，
-   ⚠️ 刻意不叫 `ontology`：它会成为领域字面量，让 `app/api/ontology.py` 里的
-   `tags=["ontology"]` 红）。
-2. **生成前必先快照** —— ⚠️⚠️「重新编译是否覆盖人工编辑」至今**未核实**（AO 的
-   `docs/architecture.md` 抓取超时）⇒ 触发生成是一个**可能毁掉人工编辑且没有任何报错**的动作。
-   增量生成前自动落快照（失败即中止 ⇒ 502 `ontology_snapshot_failed`）；
-   全量重建要二次确认 + 必须有**新鲜的**人工快照（`AO_REBUILD_SNAPSHOT_TTL_S`）。
-3. **AO 拒的是我们的凭据, 不是用户** —— AO 的 401/403 一律翻成 **502**；
-   透传成 403 会让前端把「凭据配错」演成「你没权限」。其余 4xx（400/404/409/422）**原样透传**。
+## 九、评测与守卫
 
-⚠️ 已知的上游限制（**不在代码里假装解决**，首次人工验收必须专门验）：
-AO 的 `/ingest` · `/ingest/delete` · `/semantic/reset` 全部非阻塞 ⇒ VRstaff 只能保证按顺序**发出**，
-不能保证 AO 侧按顺序**执行**；`trigger_ingest` 只用 body 的 `database` 字段去已加载的 connector
-里找 ⇒ 找不到时 AO 只打一条 error 日志并**静默跳过**，那时 `accepted: true` 是**假成功**。
+- **三套评测**：① 包黄金集 `packs/equipment_ops/eval/golden.yaml`（14 条，检查层 `app/evaluation/pack_golden.py`）；
+  ② 动作守门黄金集 `specs/task-action-golden-set.json`（14 条，`python -m app.evaluation.runner --suite task`；
+  闸门 G1–G6 含 `expected_denials`）；③ 本体增强对照实验 24 题 × 三档
+  （`scripts/dev/run_ontology_ablation.py`，报告 `docs/baseline/ontology-ablation.md`）。
+- **守卫与探针**：每条守卫配 `scripts/dev/probe_<name>_red.py` 自证红（退出码 4 = 没跑到 = 失败）；
+  总账 `docs/baseline/guard-ledger.md`。
+- **生成产物不许手改**：`docs/test-counts.json`、`docs/baseline/slice4-final-baseline.{md,json}`
+  （刷新顺序：`readme_test_counts --write` → `measure_slice4_final --write`）。
 
----
+## 十、已删除的历史架构（一句话版）
 
-## 三、存储层与运行时数据根（2026-10-20，**先读这一节再动数据目录/启动脚本**）
+v1 多节点编排（`app/graph/` 20 节点 supervisor、`app/agents/`、`app/domain/`）· 虚拟办公室
+（`VirtualOffice`/`OfficeScene`）· 自定义工作流（原 app/tasks/workflow.py、`workflows` 表、`workflow:manage`）·
+组织级事实记忆（原 app/memory/org_facts.py）· 多岗位转接（`transfer_to_employee`）· 旧领域包
+（`packs/it_support`、`packs/hr`）· **AO 在线运行时入口**（旧 `api/ontology.py` 生成/重建/快照代理）。
+历史细节与教训见 `docs/archive/` 与 `docs/baseline/slice1-implementation-status.md`。
 
-### 3.0 当前存储层（切片 5 起，**现状**）
+## 十一、代码落点总表（守卫会逐条核对存在性）
 
-- ⭐ **一个 PostgreSQL 17 实例**装下三样东西：**业务表**（对话 / traces / 任务域六表 / org_facts …）+
-  **向量表**（`chunks`，`vector(1024)` + HNSW，pgvector 扩展）+ **LangGraph checkpointer**
-  （`AsyncPostgresSaver`）。容器 `vrstaff-postgres`（pgvector 镜像），宿主端口 **15432**。
-  ⇒ 落点：`backend/app/storage/dbx.py`（业务读写适配层，`dbx.connect()` ⇒ 行式 `Row`，
-  `row[0]` 与 `row["col"]` 都支持）、`backend/app/retrieval/vector_store.py`（向量端口 `PgVectorStore`）、
-  `backend/app/kernel/checkpointer.py`（会话记忆）。
-- ⭐ **schema 的唯一真相源是 Alembic**（`backend/alembic/`）⇒ **业务模块里不许有 DDL**。
-  新库与旧库升级都必须先跑 `python -m alembic upgrade head`（`./start.sh` 会自动跑）；
-  没跑就起后端 ⇒ `relation does not exist`。
-- ⭐ **按包隔离靠"键"，不靠"库"**：向量表定位键 = `(pack_id, collection)` 两列；
-  checkpointer 靠 **thread_id 包前缀**（`{pack_id}:{conversation_id}`，`app/kernel/checkpointer.py::scope_thread_id`）
-  ⇒ 切包读不到旧包会话。⚠️ **同步 saver 在 `astream_events`/`ainvoke` 下直接 NotImplementedError**
-  ⇒ 生产入口一律 `await get_kernel_graph_async()`。
-- ⭐ **测试连的是独立测试库** `vrstaff_test`：由 `backend/tests/_pg_isolation.py` 从生产 DSN 派生库名，
-  自动建库 + 跑迁移 ⇒ **测试不会写脏生产库**。业务表由 Alembic 建，checkpointer 的表由 saver `setup()` 自建。
-- ⚠️ **连接池必须跨 `app.*` 模块重置存活**（否则批量跑会打满 PG 的 `max_connections`）；
-  向量路不可用时**只降级不报错**（判别特征：检索日志出现「重排服务不可用, 保持 RRF 顺序」）。
-- ⚠️ `settings.SQLITE_PATH` / `settings.CHECKPOINT_DB_PATH` 是**退役中**的旧字段（切片 5.5 才物理删除），
-  现阶段只剩"派生路径 / 测试隔离令牌"用途；**别再把它们当存储层真相**——存储层真相是 `settings.PG_DSN`。
-
-### 3.1 历史复盘：2026-11-21 的 Milvus / 内嵌 etcd 事故（**已随向量库退役整体消失**）
-
-> ⚠️ 本小节是**历史叙述**，保留是因为它解释了"为什么数据根必须是稳定的本地盘"这条至今有效的纪律。
-> 事故本身发生在 **Milvus + 内嵌 etcd** 时代；切片 5 换成 PostgreSQL 之后，
-> 这条故障链（内嵌 etcd 在坏盘上"起来就退 ⇒ ExitCode=0 ⇒ restart:unless-stopped 无限重启"）
-> **在 PG 上整体不存在**（PG 的 WAL 刷盘失败会明确报错退出，不会静默正常收工）。
-> ⇒ 下文里 **Milvus 专属的排障步骤**（etcd 卷属主、`fix_milvus_etcd_perm`、Milvus 健康检查）
-> **已失效**（`start.sh` 里没有这些步骤了）；**仍然有效的只有一条**：
-> **运行时数据根必须是稳定的本地盘**（会复位的 USB 外接盘会把任何数据库拖进重启循环）。
-
-事故：`./start.sh` 报「Milvus 健康检查超时」，但 `docker logs vrstaff-milvus` 里 99% 是 etcd 的 raft 噪声
-（`no leader at term N` 每秒几百行），看不出所以然。真实链条（四层，每层都有硬证据）：
-
-1. **D: 是 USB 3.0 外接盘**（`Get-PhysicalDisk`：BusType=USB）。Windows 事件日志 8 小时内 **548 条
-   `UASPStor` 129「Reset to device」**（每 16 秒一次），外加 `Ntfs` 140
-   「failed to flush data to the transaction log, corruption may occur in VolumeId: D:」。
-2. 盘一卡住，**读操作"永不返回"而不是抛异常** → Milvus 的 rocksdb 初始化阻塞在 cgo 调用里
-   （goroutine dump 实测卡在 `gorocksdb.OpenDb`）。
-3. **内嵌 etcd 与 Milvus 是同一个进程** → 同一个进程被阻塞，raft 选不出 leader →
-   日志刷 `no leader at term N`。
-4. Milvus 等 etcd 超时 → **以 `ExitCode=0` 退出**（它自己认为"正常收工"）→
-   `restart: unless-stopped` 立刻拉起 → 再阻塞 → **无限重启循环**（实测一晚 **750 次**）。
-   而 healthcheck **只认进程退出**，所以容器永远不报 unhealthy，用户只看到"健康检查超时"。
-
-### 3.2 数据根不变量（**仍然有效** —— 与存储层换成什么无关）
-
-- ⭐ **本机现状（2026-10-20）**：运行时数据已迁到 `C:/vrstaff-data`（写在 `backend/.env`
-  的 `VRSTAFF_DATA_DIR`）。**D: 是 3.7TB USB 3.0 外接盘，每 16 秒复位一次，
-  后续会换成健康盘或改成内置分区** —— 在那之前它不再承载任何运行时读写。
-  仓库里保留 `D:/vrstaff-data` 作为**默认值**（换机器可移植），本机用 `.env` 覆盖。
-  ⚠️ `D:/vrstaff-data` 里还留着迁移前的旧副本（**2026-10-23 实测 6.58GB** —— 其中 `models` 6.41GB、
-  `milvus` 0.14GB，其余为零头；⚠️ **D: 上的枚举会挂住**：实测读 `D:\elasticsearch` 25s 无响应），
-  等新盘就位、确认 C: 上的数据没问题后再删。
-  ⭐ 另有**第三份模型副本**在**仓库工作区** `C:\codePlace\VRstaff\models`（6.41GB；`.gitignore` 的
-  `models/` 已忽略它）—— 实测 `MODELS_DIR` 解析为 `C:/vrstaff-data/models`，**它不被配置使用**
-  ⇒ 也是可删候选。两处合计约 **13GB**；删除属**人工操作**（D: 读会挂），别交给自动化。
-- ⚠️ **运行时数据根必须是稳定的本地盘**，不能是会复位的 USB 外接盘。换盘只改一个变量：
-  `VRSTAFF_DATA_DIR=C:/vrstaff-data`（compose 的 bind mount 与后端 6 个路径由它派生，两边同源）。
-- ⚠️ **数据根是单一真相源**：`docker-compose.yml` 用 `${VRSTAFF_DATA_DIR:-D:/vrstaff-data}/...`，
-  `backend/app/config.py::Settings._derive_runtime_paths` 派生 `MODELS_DIR` / `BM25_INDEX_PATH` /
-  `SQLITE_PATH` / `CHECKPOINT_DB_PATH` / `UPLOAD_DIR` / `WORKSPACE_DIR`。
-  守卫：`tests/test_data_root_single_source.py`
-  - ⭐ **PostgreSQL 的数据卷也在数据根下**（compose bind mount `${VRSTAFF_DATA_DIR}/postgres`），
-    但**连接串不派生**——走 `settings.PG_DSN`（`backend/.env`）⇒ 换盘改数据根，**换库改 `PG_DSN`**。
-  - **根一旦显式设置就是整棵树的权威**（6 个路径全部重算）——否则"只改一半"就是**分裂脑**：
-    容器写新盘、后端读旧盘，数据看似导入了、检索却恒空，且**没有任何报错**；
-  - 根用默认值时，各字段保持"谁被显式设置谁赢"（`.env` 钉的路径照旧生效，**默认行为零变化**）。
-  - ⭐ **测试/E2E 进程里别乱设根**：`VRSTAFF_DATA_DIR` 一旦显式，派生规则会**连显式给的
-    `SQLITE_PATH` / `UPLOAD_DIR` / `CHECKPOINT_DB_PATH` / `BM25_INDEX_PATH` 一起覆盖** ——
-    E2E 的数据隔离四件套（`tests_e2e/conftest.py` 显式注入的临时路径）会被废掉 → **直写生产库**。
-    代价是 `MODELS_DIR` / `WORKSPACE_DIR` 会落到默认根 `D:/vrstaff-data`（D 盘不可访问），
-    所以这两个要**单独显式**钉到可用的盘。
-    ⚠️ **口径已被 2026-10-23 批次 7-I 改写**（见 §25）：E2E 现在**必须**显式设根 ——
-    `tests_e2e/conftest.py` 把**根与 4 条子路径一起**指向同一个临时目录，派生重算后仍落在临时目录；
-    只注入子路径反而会被根逐条覆盖。上面那句"E2E 四件套会被废掉"描述的是 7-I 之前那套
-    "只注入子路径"的隔离；**单测至今仍是那套**（`tests/conftest.py` 只注入 `SQLITE_PATH` /
-    `UPLOAD_DIR`、**不设根**，兜底靠 `_apply_isolation()` 直接改属性）。
-  - ⚠️ **隔离副本（worktree）必须有等价的 `backend/.env`**：`tests/test_isolation_guard.py`
-    的 `_prod_db_path()` **只读 `.env` 文件**（刻意**不**读 `settings.SQLITE_PATH` ——
-    守卫生效时那个值已被指向 tmp_path，读了断言就永远成立 = 假绿）。
-    副本没有 `.env` → 落到回落分支「返回 live settings.SQLITE_PATH」→ **prod 恰好等于 tmp**
-    → 5 条核心防线一起红，而报错完全指不到真因（2026-10-22 实测）。
-    补 `.env` 时**只写 `SQLITE_PATH`**（别写根，理由同上一条）。
-    ⚠️ 2026-10-23 修正：`_prod_db_path()` 现在**先看根再看 `SQLITE_PATH`**
-    （`tests/test_isolation_guard.py:71-79`）⇒ 补 `.env` 时**写根**（`VRSTAFF_DATA_DIR`）
-    最省事（一条覆盖 6 条派生路径）；只写 `SQLITE_PATH` 也行 —— 但那样其余 5 条会落回
-    默认根 `D:/vrstaff-data`（本机 D: 不可访问），必须再单独钉 `MODELS_DIR` / `WORKSPACE_DIR`。
-    且**只写必要字段**（别把密钥复制进副本）。
-- ⚠️ **`docker compose down -v` 之后必须修 etcd 卷属主**：named volume 新建时是 `root:root 755`，
-  而 Milvus 以 uid=999 运行 → `InitEtcdServer` 失败 → `GetEtcdClient()` 解引用 nil →
-  `panic: SIGSEGV` → **同样 `ExitCode=0` → 同样无限重启循环**（"换了存储层但忘了 chown"会伪装成
-  和原来一模一样的症状）。修法在 `start.sh::fix_milvus_etcd_perm`（compose 注释里承诺过、此前**并不存在**）。
-- ⚠️ **别把 etcd 的 named volume 当成"存储层已解决"**：它只保护 etcd 自己的 WAL，
-  **保护不了 Milvus 的 rocksdb**（`rdb_data` 仍在数据根上）。盘一卡，etcd 与 Milvus 一起完蛋。
-- ⚠️ **`ExitCode=0` + `restart: unless-stopped` = 静默的重启风暴**：每次重启都在同一块出问题的盘上重试。
-  `start.sh` 现在会**识别重启风暴（RestartCount 增长 ≥3）→ 打印可执行诊断 → 停掉容器**
-  （`docker stop` 后 `unless-stopped` 不会自动拉起），避免把偶发故障变成持续损坏。
-  诊断内容：重启次数 / 退出码 / `no leader` 日志证据 / 数据根位置 + 两条可粘贴的
-  `Get-WinEvent` 命令（查 `UASPStor` 与 `Ntfs`）。⚠️ 启动脚本里**不自己查磁盘健康**——
-  盘坏时 WMI/CIM 查询本身就会挂住，在启动路径里挂住比报错更糟。
-
-### 检索链路上被这个事故掩盖的另一个真 bug（已修）
-
-`backend/data/seed_data.py::seed_retrieval` 里 `from app.retrieval.source_names import derive_source_name`
-写在 FAQ 循环**之后** → Python 把整个函数作用域的同名名字判成**局部变量** → 循环里第一次调用就
-`UnboundLocalError` → 异常发生在**写 Milvus 与建 BM25 之前** → **向量路与关键词路一起废掉**，
-而外层只打印一句「retrieval 导入失败(不影响主链路)」，末行却是「Milvus:✗」。
-守卫：`tests/test_seed_retrieval_import_order.py`（已验真：把导入还原回循环后守卫变红）。
-
-## ⭐ 数字员工子系统（ActionBus / 任务域）——本次重构的承重墙
-
-「企业智能员工」把 VRstaff 从问答 chatbot 升级为执行任务的虚拟员工。以下不变量**全部有守卫测试**，改这些区域前先读对应测试。
-
-### A. 动作总线（`app/actions/`）—— 所有副作用的唯一收口点
-
-- **四档风险分级**（`risk.py`）：`READ`（自动）/ `WRITE`（可逆写，自动+审计）/ `EXTERNAL`（外部副作用，需审批）/ `DESTRUCTIVE`（不可逆，需审批+确认）。⚠️ **未声明 risk 的工具一律按 `DESTRUCTIVE`**——`normalize_risk` 对 None/空串/未知名/unhashable 输入归最严档且**不抛异常**。缺省宽松 = 静默越权（与 §8.1 的 `permitted_doc_ids` 同源教训）。守卫：`tests/actions/test_risk_gate.py`
-- **`ActionBus.invoke()` 是唯一执行入口**（`bus.py`）：幂等键 `sha256(task_id|step_index|tool_name|canonical_json(args))` + `task_actions.idempotency_key` UNIQUE；重放=读存储结果**不重跑**；双闸 = 状态机闸（`may_execute`）+ 风险闸（含**自审批拦截** `decided_by != requested_by`，在纯函数层，API/定时/测试都逃不掉）；每种结局（EXECUTED/FAILED/REJECTED/DENIED/PENDING_APPROVAL）必落一行 `task_actions`。守卫：`tests/actions/test_idempotency.py` + `test_risk_gate.py`
-- **AST 守卫两件套**（改工具/MCP 接线前必读）：
-  - `tests/actions/test_bypass_guard.py`：全 `app/**` 扫描，任何绕过 ActionBus 直接把 MCP 传输层包成 StructuredTool 的位置即红。⚠️ 词汇表封闭在 mcp_client 的函数名上——裸用 mcp SDK 的旁路抓不到，别绕开 StructuredTool 路线
-  - `tests/actions/test_exit_point_guard.py`：`call_mcp_tool/list_mcp_tools` 只能出现在 mcp_client 的总线执行器闭包内；`action_scope` 必须绑在员工 `__call__` 里
-- **执行器工厂唯一**：`mcp_client.make_server_executor(config)`——工具包装与审批恢复驱动共用，别复制执行语义
-- **MCP 失败语义三件事**（每件都曾把失败变成"成功"）：① 传输层错误要抛（不吞成文本）② `is_error`/`isError` 标志要查（stdio 与 **SSE 两条路径都要**，MCP 失败是正常返回不是异常）③ 失败判定必须在 `render_outcome` **之前**（渲染成"[动作失败]…"文本交回 = Agent 以为成功）。守卫：`tests/actions/test_mcp_wiring.py` + `tests/retrieval/test_mcp_transport.py`
-
-### A2. 员工文件/Shell 工具（2026-10-08 新增）⭐
-
-让数字员工真正"动手"——两个内置 stdio server，绑 it_support 试点：
-
-- **`workspace_server`**（`mcp_servers/workspace_server.py`，风险档 `WRITE`）：`read` / `write` / `edit` 三件套，路径严格落在 `WORKSPACE_DIR`（`config.py` 默认 `D:/vrstaff-data/workspace`，生产经环境变量覆盖）之内。校验用 `mcp_servers/_workspace.py::resolve_workspace_path` —— 拒绝绝对路径 / `..` / symlink 逃逸（code_search.py:224-242 同款三层防御，调用方**必须使用返回值**）。`read` 大于 256KB 截断+标注（防止 LLM 上下文被巨型日志撑爆），`edit` 非 `replace_all=True` 时 old_string 出现次数 ≠1 拒绝（防误替换）。
-- **`shell_server`**（`mcp_servers/shell_server.py`，风险档 `DESTRUCTIVE`，每条必审批）：**白名单 + 参数数组**实现（不是任意 `bash`）。名字沿用 `bash` 因用户原始需求，实现是 `subprocess.run([cmd, *args], shell=False, cwd=WORKSPACE_DIR, timeout=60s)`，命令名硬白名单（POSIX: `ls/cat/find/grep/head/tail/wc/pwd/echo` 等安全可读子集；Windows: `findstr/where`，env `ALLOWED_SHELL_COMMANDS` 可追加），参数走数组**不展开 shell 元字符**——LLM 无法用 `$VAR` / glob / `;` `&&` `|` 注入。**安全闸=审批**：每条必停 PENDING_APPROVAL + 审批后 `resume_after_decision` 重放真执行 + 自审批拦截（`risk.py:140-148` + `repo.decide_approval` 纯函数层双闸）。
-- ⭐ **白名单必须诚实**（2026-10-10 实测修正）：Windows 侧曾收录 `dir` / `type` / `cd` —— 它们是 **cmd.exe 内建、没有对应 exe**，而实现是 `shell=False` 的 `subprocess.run`，于是 100% `FileNotFoundError`，报成"命令 'dir' 不在 PATH 中"。**症状极具误导性**：白名单明明写着 dir，看到"不在 PATH"的人会去查 PATH 传递，而真因是这个能力从一开始就不存在。白名单是安全边界，**边界承诺做不到的能力比不做更糟**。守卫：`tests/actions/test_shell_server.py::test_windows_whitelist_has_no_shell_builtins`。加任何命令前先确认它在目标平台上**有真 exe**。
-- **stdio MCP 子进程 + stdlib 净化环境的坑**：`mcp SDK` 启动 server 用净化 env，普通 `os.environ` 传不到子进程 —— 任何 workspace/shell 路径相关 env **必须**经 `extensions.config["env"]` 字段注入（`MCP_STATE_DIR` 同款先例）。新测试在 fixture 里就这么做。**`PYTHONPATH` 必须显式塞进 env**（子进程需要能找到 `_workspace.py` 模块），这是 mcp_servers/ 跨进程启动的隐藏成本。
-- **沙箱不变量**（见 `mcp_servers/_workspace.py` 头注释）：
-  1. workspace_server / shell_server 共享 `resolve_workspace_path`，任何文件操作必须使用其返回值（**校验与使用不同值 = 防护失效**，code_search.py:268-274 同款教训）
-  2. tool 函数内不直接执行副作用，工具调用经 ActionBus → 走 `task_actions` 审计 + 幂等键（`sh256(task_id|step_index|tool_name|args)`）—— 所以同一个意图重试不会执行两次
-  3. 失败必须以异常穿透（`mcp_client._render_or_raise`），不能渲染成"成功"文本
-- 守卫：`tests/actions/test_workspace_server.py`（8 项）+ `tests/actions/test_shell_server.py`（8 项，含 DESTRUCTIVE 审批闭环实弹 + 自审批拦截）+ `tests/test_employees_roster_fields.py`（capability 形状漂移）+ `tests/test_extension_readonly_pack_guard.py`（切片 2d：写接口下线 / 风险档逐个声明 / 前端只读）
-  ⭐ **切片 2 · 2d 起**：这两个 server 是**内核内置 server**（`app/packs/toolbinding.py::BUILTIN_SERVER_SCRIPTS`），**由包声明启用**（`tools.builtin: [workspace, shell]`）并绑定给岗位；**server id 就是包里声明的 id**（`workspace` / `shell`，不是旧库的 `workspace_server`）⇒ 动作行上的 `server_id` 必须按新 id 写，否则审批重放按 id 反查不到。
-- ⚠️ 旧的两个 demo 脚本（demo_e2e_workspace.py / demo_e2e_mcp.py）已随**切片 2 · 2d**（数据库种子下线）删除。
-- ⭐ **切片 2 · 2d 起，拓展管理页是**只读清单**（规约决策 49/65/80）：列表 = **包里声明的 server**，显示 server / **绑定岗位** / **风险档** / **探活结果**；新建·修改·删除**全部下线**（路由表里只剩 `GET /api/extensions`、`GET /api/extensions/status`、`POST /api/extensions/{id}/test`）⇒ **要改绑定，改包的清单一行再重启**（页面不再是配置入口）。
-- ⚠️ **it_support 绑了这两个 server 后, 它不再走"无工具单趟作答"**——任何有 `task_id` 的图状态都会进 `_run_tool_loop`。`graph/test_employee_nodes.py::TestEmployeeBindsActionContext::test_context_is_bound_while_answering` 用 `task_id=""` 强制走单趟路径, 反映真实边界
-
-### B. 任务域（`app/tasks/`）—— 任务是一等公民
-
-- **状态机**（`state_machine.py`，纯函数）：9 状态 15 转移，穷尽表、终态不可迁出；`may_execute` 规定 WAITING_APPROVAL 下任何高风险动作不得执行（即使带审批标志）。⚠️ `repo.compare_and_set_status` 是**唯一写入口**且内置转移表校验（非法迁移抛 ValueError，合法但状态不匹配返回 False——两个失败轴不要混）；新代码禁止直写 `UPDATE tasks SET status`。守卫：`tests/tasks/test_state_machine.py` + `test_repo.py`
-- **审批是独立资源**：`POST /api/approvals/{id}`（不是 `/tasks/{id}/approve`——审批中心是跨任务待办列表）；自审批 403 且**不消耗审批额度**；审批单由总线在落 PENDING_APPROVAL 时**自动**创建；动作停进 PENDING_APPROVAL 时总线同时把任务 CAS 到 WAITING_APPROVAL
-- **审批定案后必须驱动恢复**（`actions/resume.py::resume_after_decision`）：批准→重放已批动作（claim 仲裁 + `approved_by` 回写动作行）→ **重入当前步骤**（`harness_run.reenter_after_approval`，全新上下文；已批动作的结果从动作账本读）；拒绝→动作 REJECTED、任务 CANCELLED。曾断在这里：approve 只改审批表，`render_outcome` 承诺"自动继续"但什么都不会发生
-- ⭐ **harness（切片 3，规约决策 30-35）**：`harness.py` 是**纯函数**内核（计划结构 / 续跑点 / 三种预算触顶 / 验收重做 / 审批分叉 / 一步上下文，**不 import repo/LLM**）；`harness_llm.py` 是三个 LLM 侧角色（初始化器=一次调用出结构化计划、工作者=每步全新上下文的工具循环且**必须以 `finish_step` 收尾**、验收=每步一次调用判通过/不通过+理由）；`harness_run.py` 是编排器（PENDING→PLANNING→PLANNED→EXECUTING→VERIFYING→DONE/FAILED；审批挂起 ⇒ WAITING_APPROVAL；EXECUTING 的任务从库里**未完成的步骤**续跑）；`harness_patrol.py` 是巡检（到期入队→串行认领执行→过期审批/停滞动作清扫）。
-  - ⭐ **`finish_step` 是任务层工具，不进内核内置工具表**（规约决策 24 的内核工具表是封闭的 6 个）⇒ 加第 7 个会破掉那份表。
-  - ⭐ **三种预算触顶分别显式失败并写明原因**（步数 / 工具调用 / 时长）——「卡了」不是原因。
-  - ⭐ **收尾那次工具调用也计入预算**（否则「第 16 次才收尾」的步绕过预算 ⇒ 预算成了一句空话）。
-  - ⚠️ 守卫阈值必须用**字面量**，常量另有独立断言（阈值引用被测常量 ⇒ 空判据）。
-  - 守卫：`tests/tasks/test_harness_{budget,llm,run,scope}_guard.py`（70 条）+ 探针 `scripts/dev/probe_harness_*_red.py`（28 条变异全部自证红）
-- **任务执行入口**：`POST /api/tasks/{id}/run` 走 harness（同步 LLM 调用 ⇒ 端点用 `asyncio.to_thread` 包）；`POST /api/tasks/hooks/scan` = `harness_patrol.run_due_tasks`（到期入队 + **排空队列** + 过期审批清扫 + 看门狗）；`POST /api/chat` 带 `task_id` = 以任务身份对话（内核侧，状态取库里真实值）；`POST /api/tasks/hooks/{source}` = **事件入口只留一条**（规约决策 39）：验签（缺密钥时如实标注 `unverified`）+ 事件去重 → **建任务**（Trigger 收件箱与 LLM 二筛已删除）
-- **队列**（`queue.py`）：dedup_key UNIQUE 承担跨任务幂等（webhook 至少一次语义 + 周期巡检都会重复投递）；任务终态必须 `release()` 释放 dedup_key，否则周期任务第二轮被永久去重；⚠️ `scan_due` 入队的必须是**原任务**，克隆新任务 = 审计分裂在两个 task_id 上
-- **`GET /api/tasks/queue` 等字面量路由必须注册在 `/tasks/{task_id}` 之前**——FastAPI 按注册顺序匹配，遮蔽后 404 "Task not found: queue"（同一坑踩过三遍：hooks/scan、taskmeta/health、queue）
-- **组织级事实记忆**（`memory/org_facts.py`）：只从 **DONE** 任务沉淀 SOP/制度类事实（不从对话抽取——防幻觉固化），每条带 `source_task_id` 可回溯可撤销，写入走总线 risk=WRITE
-- ⭐ **读任务的函数必须自己保证表存在**（2026-10-20 修复）：`repo.employee_task_stats()` 曾假定"任务表已经被建好了"——而任务表要等**第一次建任务**才被 `ensure_schema()` 建出来。于是全新库上名册端点 `/api/employees` 每次轮询都抛 `no such table: tasks` → 被调用方 except 吞掉 → 静默降级成"全员 idle"。**"全员 idle"既可能是算出来的也可能是崩出来的，界面上完全一样**（实测一次 E2E 刷了 78 条 warning）。修法：repo 层函数自己先 `ensure_schema()`（幂等）——先例是 `queue.py` 的巡检入口注释："不该要求调用方先建表"。守卫：`tests/test_employees_roster_fields.py::TestFreshDatabaseRoster`
-
-### C. 新表与新权限位
-
-- 新表（内联 `CREATE TABLE IF NOT EXISTS`，无迁移框架）：`tasks` / `task_events`（append-only 审计）/ `task_actions`（幂等+审计）/ `task_approvals` / `org_facts` / `task_queue`
-- RBAC 新权限位（`app/rbac.py`——注意在 app 根不在 auth/ 下）：`task:read` / `task:create` / `action:approve`（仅 admin）/ `action:execute`（admin+editor，驱动运行器与巡检）。**审批权与执行权分离**：editor 能发起能执行，不能批
-- 前端员工体系（员工是一等对象）：
-  `components/pages/`（`ChatRetrievalPage`（标准 RAG 知识库画布）/ `EmployeesPage`（名册卡阵画布）/
-  `OrchestrationPage`（ActionBus 审计流水 + 任务台；DAG 画布已删）/ `ObservabilityPage`）、
-  `components/SettingsPage.tsx`（设置页：文档与知识图谱 / 知识与检索 / 系统三组折叠承载；会话（对话管理）不在这里重复出现）/
-  `shell/`（`ModuleRail.tsx`（左栏：知识库模块渲染「会话」分组（对话管理，内嵌 Sidebar）+ 全局设置入口；虚拟员工模块渲染自己的分组 + 全局设置入口；唯一名册轮询挂载点）/
-  `ModuleSwitch.tsx`（知识库 / 虚拟员工双模块切换器）/
-  `RailGroup.tsx` / `ConversationRailGroup.tsx` / `DocumentRailGroup.tsx` /
-  `StationRailGroup.tsx` / `navigation.ts`（导航规则全局单主））、
-  `TopNav.tsx`（细品牌条：品牌位 + 用户菜单）/ `MessageDock.tsx`（纯通知 FAB）/
-  `AppDrawer.tsx`（全局抽屉外壳）+ `DocumentDetailPanel.tsx` / `GraphDrawer.tsx` /
-  `RetrievalConfigDrawer.tsx` / `NotificationDrawer.tsx`、
-  `DemoBadge.tsx`（演示档角标）/ `StatusDot.tsx`（状态点）/ `CodePane.tsx`（恒暗代码块）、
-  `EmployeesRoster.tsx`（名册卡阵）/ `EmployeeWorkspace.tsx`（工作台三 tab）、
-  `VirtualOffice.tsx`（虚拟办公室·卡通场景）+ `OfficeScene.tsx` / `OfficeRoom.tsx` /
-  `OfficeDesk.tsx` / `OfficeDeskArt.tsx` / `OfficePerson.tsx` + `OfficeEmployeeDrawer.tsx`、
-  `assets/office/{people,furniture,room}.tsx`（六名员工的坐姿像与房间家具·内联 SVG）、
-  `EmployeeAvatar.tsx`（手绘 SVG + `employee_id` 确定性 identicon 兜底）、
-  `EmployeeActivityBar.tsx`（对话流里的受理人 / 动作流水 / 等审批横幅）、
-  `views.ts`（视图注册表·`Module` + 四槽位 `NavSlot` + `CANVAS_TAB_VIEWS` 深链表 + 侧栏宽度真相源）、
-  `theme/antdTheme.ts`（`buildThemeConfig()` 常量工厂）+ `theme/tokens.gen.ts`（单表）、
-  `styles/tokens.css`（中性灰单主题设计系统，唯一真相源）+ `styles/shell.css`（全局外壳样式层）+
-  `styles/office.css`（虚拟办公室样式层）+ **`styles/views/*.css`（视图样式层·七份，含 `settings.css`）**、
-  API 封装 `frontend/src/api/tasks.ts` + `frontend/src/api/office.ts`
-
-### C2. 管理页（RBAC 操作面）的字段语义（2026-10-20 修复，**先读这一节再改 `app/api/admin.py`**）
-
-事故：管理 → 用户管理 → 编辑用户 → 团队选择器上点叉清空 → 保存。
-界面弹绿色「已更新」，**团队纹丝不动**。两层叠加，每层单独看都很合理：
-
-1. 前端 `team_id: editForm.teamId || undefined` —— `JSON.stringify` 会把
-   `undefined` 的键**整个丢掉**，请求体里根本没有 `team_id`。
-2. 后端 `if req.team_id is not None:` —— Python 的 `None` 同时代表"没传"和
-   "传了 null"，于是"清空"被当成"没传"**静默吞掉**；端点又固定回
-   `{"ok": true}`，于是"什么也没改"和"改成功了"在响应上**完全一样**。
-
-现在的**三条**不变量（守卫：`backend/tests/test_admin_user_update_semantics.py` 9 条 +
-`frontend/e2e/admin.spec.ts` 9 条，**改前先读**）：
-
-- ⭐ **"缺席"与"显式 null"必须可区分**：
-  - 前端清空某字段一律发 **`null`**（`team_id: value || null`），**不发 `undefined`**；
-  - 后端判据用 Pydantic v2 的 `model_fields_set`（**只含客户端实际发来的字段名**），
-    即 `if "team_id" in req.model_fields_set:`，**不要**用 `is not None`。
-  - FastAPI 构造 body model 时保留该语义（`{}` → `fields_set=[]`；
-    `{"team_id": null}` → `fields_set=['team_id']`）。
-- ⚠️ **同一个接口里两套清空约定**：`role_ids` 用 **`[]`** 表示清空
-  （`[] is not None` 成立），`team_id` 用 **`null`**。历史包袱，但改它会波及
-  更多调用方、收益为零 → 保持现状，**两套都要写进守卫**。
-- ⭐ **给更新类端点写断言要断言"回读后的状态"，不要断言状态码**：
-  `status_code in (200, 204)` 证明不了任何事（既有 `test_update_user` 就这么写的，
-  后端完全忽略 `team_id` 它照样绿）。改完**再查一次**（GET 或查库），断言字段真的变了。
-- ⭐ **操作一个可能不存在的对象要先确认存在并回 404**：
-  `update_user` / `disable_user` / `reset_password` 曾对不存在的 `user_id`
-  一律回 ok —— 其中重置密码会给一个**不存在的账号**生成并返回初始密码
-  （给幽灵发凭证）。现统一 404 `User not found`。
-- ⭐ **外键语义的字段要有引用完整性防线**（2026-10-20 补）：
-  `users.team_id` 有外键语义，但库里**没有真的建外键约束**（Alembic 的 `users.team_id`
-  只建了索引，没建 FK —— 切片 5 迁 PG 后同样如此）。没有约束 + 没有校验 → 就能写进一个不存在的 `team_id`
-  → **悬空引用**成立：编辑弹窗的团队选择器显示裸 id，用户保存时还把它原样写回。
-  两条防线（守卫：`backend/tests/test_admin_user_update_semantics.py` 7 条）：
-  - **写之前校验**：`update_user` / `create_user` 写 `team_id` 前用 `_team_exists`
-    确认目标团队存在，不存在回 **400**（注意是 400 不是 404：被操作的用户**存在**，
-    有问题的是**请求体里引用的那个团队**不存在）。显式 `null`（清空）不校验 ——
-    它是"解除引用"，不指向任何团队。
-  - **删之前解引用**：`delete_team` 只挡 **active 成员**；已禁用成员不在挡的范围内，
-    于是它们的 `team_id` 会指向一个**即将被删掉的团队**。现在删之前先把
-    非 active 成员的 `team_id` 置空（同一事务），悬空状态就不会产生。
-  - `delete_team` 对**不存在的团队**回 404（否则"删了个不存在的"与"删成功了"
-    在响应上完全一样）。
+| 层 | 落点 | 说明 |
+|---|---|---|
+| L1 | `backend/app/data/db.py` | L1 数据库连接与只读查询门面 |
+| L1 | `backend/app/data/catalog.py` | 数据目录 / 血缘 / 口径冲突读取 |
+| L1 | `backend/app/data/state.py` | `ops.device_state` 读写（乐观并发） |
+| L1 | `backend/app/data/control.py` | 安全联锁执行器（独立于契约与审批） |
+| L2 | `backend/app/ontology/contract.py` | 契约模型与字段级校验 |
+| L2 | `backend/app/ontology/loader.py` | 契约加载（sha256 版本 + 不可变缓存） |
+| L2 | `backend/app/ontology/rules.py` | 纯函数规则引擎（约束/动作/状态转移） |
+| L2 | `backend/app/ontology/alignment.py` | 对齐五类映射 + `equivalent` 闸门 |
+| L2 | `backend/app/ontology/service.py` | 契约读侧 + 修订管线（校验→快照→原子写） |
+| L2 | `backend/app/ontology/draft_import.py` | AO 离线初稿导入 |
+| L3 | `backend/app/knowledge/mechanism.py` | 机理求值器（受控表达式/阈值/故障树） |
+| L3 | `backend/app/knowledge/ontology_link.py` | 本体语义增强（扩展词 / 证据编号） |
+| L3 | `backend/app/knowledge/retrieval/vector_store.py` | pgvector 向量端口 |
+| L4 | `backend/app/agent/kernel/graph.py` | 3 节点单 agent 内核 |
+| L4 | `backend/app/agent/kernel/safety.py` | 唯一出口（合规层 + 出口校验） |
+| L4 | `backend/app/agent/tools/builtin.py` | 5 个领域无关内置工具 |
+| L4 | `backend/app/agent/actions/bus.py` | ActionBus（副作用唯一收口点） |
+| L4 | `backend/app/agent/actions/risk.py` | 四档风险分级（缺省最严） |
+| L4 | `backend/app/agent/tasks/state_machine.py` | 纯函数任务状态机 |
+| L4 | `backend/app/agent/tasks/harness.py` | harness 纯函数内核 + `approval_transition` |
+| L4 | `backend/app/agent/orchestration/runtime.py` | 中心型多智能体运行时 |
+| L4 | `backend/app/agent/orchestration/budget.py` | 委派预算（纯函数） |
+| L4 | `backend/app/agent/validation/action_gate.py` | 第一处：动作前领域闸 |
+| L4 | `backend/app/agent/validation/output_check.py` | 第二处：答案出口确定性校验 |
+| L4 | `backend/app/agent/validation/post_check.py` | 第三处：执行后复核 |
+| L4 | `backend/app/api/operations.py` | 设备/机理/审计只读接口 |
+| L4 | `backend/app/api/ontology_contract.py` | 契约读写/对齐复核/初稿导入 |

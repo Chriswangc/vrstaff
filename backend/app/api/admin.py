@@ -192,9 +192,10 @@ def _ensure_tables():
             ("perm_task_create", "task:create", "创建任务", "task"),
             ("perm_action_approve", "action:approve", "审批动作", "action"),
             ("perm_action_execute", "action:execute", "执行动作", "action"),
-            # ⭐ 自定义工作流的管理权（与 rbac.py 的常量同源 ——
-            #   两处都要有, 否则权限矩阵 UI 里勾了也不生效）。
-            ("perm_workflow_manage", "workflow:manage", "管理工作流", "task"),
+            # ⭐ 设备运维域权限码（与 rbac.py 常量同源 —— 两处都要有,
+            #   否则权限矩阵 UI 里勾了也不生效）。
+            ("perm_equipment_read", "equipment:read", "查看设备与工单数据", "equipment"),
+            ("perm_equipment_operate", "equipment:operate", "提交设备操作与工单", "equipment"),
             # ⭐ 本体（旁路部署的 Auto Ontology）的读/写两档 —— 与 rbac.py 的常量同源。
             #   ⚠️ 目录缺码 = 自定义角色配了也拿不到（矩阵 UI 的勾选列表来自这张表）。
             ("perm_ontology_read", "ontology:read", "查看本体语义层", "ontology"),

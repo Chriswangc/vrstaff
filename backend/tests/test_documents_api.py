@@ -37,7 +37,7 @@ def auth_client(temp_db):
     # P0-09 防护: upload 端点会启动 run_ingest daemon 线程 (真实库/跨测试污染),
     # 文档 API 测试不测 ingest 本体 → 统一 mock 掉
     with patch("app.api.documents.run_ingest"), \
-         patch("app.ingestion.ingest.run_ingest"):
+         patch("app.knowledge.ingestion.ingest.run_ingest"):
         client = TestClient(app)
         admin_api._ensure_tables()
         initial_pwd = admin_api.seed_initial_admin()
@@ -253,7 +253,7 @@ def test_update_permissions_invalid_security_level(auth_client):
         )
     doc_id = up.json()["doc_id"]
     # 改 status 为 published 才能改权限
-    from app.ingestion.ingest import _update_doc
+    from app.knowledge.ingestion.ingest import _update_doc
     _update_doc(doc_id, doc_status="published")
     r = client.put(
         f"/api/documents/{doc_id}/permissions",
@@ -272,7 +272,7 @@ def test_update_permissions_invalid_doc_status(auth_client):
             headers=headers,
         )
     doc_id = up.json()["doc_id"]
-    from app.ingestion.ingest import _update_doc
+    from app.knowledge.ingestion.ingest import _update_doc
     _update_doc(doc_id, doc_status="published")
     r = client.put(
         f"/api/documents/{doc_id}/permissions",
@@ -291,7 +291,7 @@ def test_update_permissions_empty_team_id(auth_client):
             headers=headers,
         )
     doc_id = up.json()["doc_id"]
-    from app.ingestion.ingest import _update_doc
+    from app.knowledge.ingestion.ingest import _update_doc
     _update_doc(doc_id, doc_status="published")
     r = client.put(
         f"/api/documents/{doc_id}/permissions",
@@ -310,10 +310,10 @@ def test_update_permissions_success(auth_client):
             headers=headers,
         )
     doc_id = up.json()["doc_id"]
-    from app.ingestion.ingest import _update_doc
+    from app.knowledge.ingestion.ingest import _update_doc
     _update_doc(doc_id, doc_status="published")
     # 图谱同步有专门的用例; 这里不为了一个 200 去连真 Neo4j
-    with patch("app.ingestion.ingest.sync_document_permission_stores", return_value=True):
+    with patch("app.knowledge.ingestion.ingest.sync_document_permission_stores", return_value=True):
         r = client.put(
             f"/api/documents/{doc_id}/permissions",
             json={"is_public": False, "security_level": "internal", "doc_status": "draft"},
@@ -409,7 +409,7 @@ def test_update_permissions_syncs_the_graph_document_node(auth_client):
     client, headers = auth_client
     doc_id = _upload(auth_client)
 
-    with patch("app.ingestion.ingest.sync_document_permission_stores", return_value=True) as sync:
+    with patch("app.knowledge.ingestion.ingest.sync_document_permission_stores", return_value=True) as sync:
         r = client.put(
             f"/api/documents/{doc_id}/permissions",
             json={"is_public": False}, headers=headers,
@@ -425,7 +425,7 @@ def test_update_permissions_reports_failed_graph_sync(auth_client):
     client, headers = auth_client
     doc_id = _upload(auth_client)
 
-    with patch("app.ingestion.ingest.sync_document_permission_stores", return_value=False):
+    with patch("app.knowledge.ingestion.ingest.sync_document_permission_stores", return_value=False):
         r = client.put(
             f"/api/documents/{doc_id}/permissions",
             json={"is_public": False}, headers=headers,
@@ -441,7 +441,7 @@ def test_update_permissions_with_nothing_to_change_leaves_the_graph_alone(auth_c
     client, headers = auth_client
     doc_id = _upload(auth_client)
 
-    with patch("app.ingestion.ingest.sync_document_permission_stores") as sync:
+    with patch("app.knowledge.ingestion.ingest.sync_document_permission_stores") as sync:
         r = client.put(f"/api/documents/{doc_id}/permissions", json={}, headers=headers)
 
     assert r.status_code == 200, r.text

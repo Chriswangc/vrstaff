@@ -91,7 +91,9 @@ ART_ASSET_SYMBOLS: tuple[str, ...] = (
 DELETED_PATH_FRAGMENTS: tuple[str, ...] = (
     "finance_server.py",
     "hr_server.py",
-    "ops_server.py",
+    # ⚠️ 必须带目录前缀：只写 `ops_server.py` 会误伤包内的
+    #    `packs/equipment_ops/tools/work_order_ops_server.py`（子串包含）。
+    "mcp_servers/ops_server.py",
     "sales_server.py",
     "mcp_servers/_common.py",
     "state/finance.json",

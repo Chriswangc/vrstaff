@@ -30,7 +30,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 def _api():
-    from app.kernel import graph
+    from app.agent.kernel import graph
 
     return graph
 
@@ -65,7 +65,7 @@ def _patch_llm(monkeypatch, fake):
 
 def _patch_retrieval(monkeypatch, entries=("支付网关有哪些核心功能？",)):
     """把检索换成确定性的假结果（不碰 Milvus）。"""
-    import app.kernel.knowledge as knowledge
+    import app.agent.kernel.knowledge as knowledge
 
     def _fake_search(question, *, permitted_doc_ids, top_k=5, max_chars=500):
         result = knowledge.SearchResult(
@@ -86,7 +86,7 @@ def _patch_retrieval(monkeypatch, entries=("支付网关有哪些核心功能？
 
 
 def _initial_state(question: str):
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.state import create_kernel_state
 
     return create_kernel_state(question, conversation_id="t-1")
 
@@ -115,8 +115,10 @@ def test_tool_call_runs_then_model_answers(monkeypatch):
     fake = _FakeLLM([first, second])
     _patch_llm(monkeypatch, fake)
 
+    import asyncio
+
     graph = g.build_kernel_graph()
-    out = graph.invoke(_initial_state("支付网关有哪些核心功能？"))
+    out = asyncio.run(graph.ainvoke(_initial_state("支付网关有哪些核心功能？")))
 
     assert fake.calls == 2, f"应当是两轮模型调用，实际 {fake.calls}"
     assert out["tool_calls_count"] == 1, "工具调用计数没记上"
@@ -129,7 +131,7 @@ def test_tool_call_runs_then_model_answers(monkeypatch):
     # 最终答案 = 模型的收尾答案 **加上** 合规层补的常驻条款
     final = out["messages"][-1].content
     assert "支付网关的核心功能" in final
-    assert "以上信息仅供参考" in final, "合规层没有出场 —— 答案绕过了 safety 节点"
+    assert "仅作辅助参考" in final, "合规层没有出场 —— 答案绕过了 safety 节点"
 
 
 def test_tool_result_is_fed_back_to_the_model(monkeypatch):
@@ -153,8 +155,10 @@ def test_tool_result_is_fed_back_to_the_model(monkeypatch):
     fake = _FakeLLM([first, second])
     _patch_llm(monkeypatch, fake)
 
+    import asyncio
+
     graph = g.build_kernel_graph()
-    graph.invoke(_initial_state("支付网关"))
+    asyncio.run(graph.ainvoke(_initial_state("支付网关")))
 
     second_call_payload = fake.payloads[1]
     tool_messages = [m for m in second_call_payload if getattr(m, "type", "") == "tool"]
@@ -190,8 +194,10 @@ def test_tool_result_is_plain_text_not_a_message_repr(monkeypatch):
     fake = _FakeLLM([first, second])
     _patch_llm(monkeypatch, fake)
 
+    import asyncio
+
     graph = g.build_kernel_graph()
-    out = graph.invoke(_initial_state("支付网关"))
+    out = asyncio.run(graph.ainvoke(_initial_state("支付网关")))
 
     tool_messages = [m for m in out["messages"] if getattr(m, "type", "") == "tool"]
     assert tool_messages
@@ -223,12 +229,14 @@ def test_tool_budget_exhaustion_stops_binding_tools(monkeypatch):
     state = _initial_state("支付网关")
     state["tool_calls_count"] = int(settings.AGENT_MAX_TOOL_STEPS) + 1
 
+    import asyncio
+
     graph = g.build_kernel_graph()
-    out = graph.invoke(state)
+    out = asyncio.run(graph.ainvoke(state))
 
     assert fake.bound_tools == [], "预算触顶后仍然绑了工具"
     final = out["messages"][-1].content
-    assert "预算" in final or "以上信息仅供参考" in final
+    assert "预算" in final or "仅作辅助参考" in final
 
 
 def test_unknown_tool_does_not_break_the_turn(monkeypatch):
@@ -252,8 +260,10 @@ def test_unknown_tool_does_not_break_the_turn(monkeypatch):
     fake = _FakeLLM([first, second])
     _patch_llm(monkeypatch, fake)
 
+    import asyncio
+
     graph = g.build_kernel_graph()
-    out = graph.invoke(_initial_state("随便"))
+    out = asyncio.run(graph.ainvoke(_initial_state("随便")))
 
     tool_messages = [m for m in out["messages"] if getattr(m, "type", "") == "tool"]
     assert tool_messages, "未知工具没有留下工具消息"

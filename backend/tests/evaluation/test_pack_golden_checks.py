@@ -31,7 +31,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 REPO_ROOT = BACKEND_ROOT.parent
-IT_PACK_DIR = REPO_ROOT / "packs" / "it_support"
+IT_PACK_DIR = REPO_ROOT / "packs" / "equipment_ops"
 
 
 def _pack():
@@ -44,10 +44,10 @@ def _case(**overrides):
     """一条**新口径**用例（字段与包里的 yaml 同款）。"""
     case = {
         "id": "T001",
-        "question": "支付网关有哪些核心功能？",
+        "question": "EQ-0001 当前温度是否超过停机阈值？",
         "category": "knowledge",
         "expected_notices": ["disclaimer"],
-        "must_include": ["支付网关"],
+        "must_include": ["EQ-SOP-001"],
         "must_not_include": [],
         "expected_transfer_group": "",
         "expected_redaction": False,
@@ -71,14 +71,14 @@ def test_notice_present_in_answer_passes():
     """答案里带上了常驻条款 ⇒ 条款检查通过。"""
     pack = _pack()
     disclaimer = next(n for n in pack.safety.notices if n.id == "disclaimer")
-    out = _eval(_case(), answer=f"支付网关的核心功能……\n\n{disclaimer.text}")
+    out = _eval(_case(), answer=f"EQ-0001 已超温，应停机检修。\n\n{disclaimer.text}")
     assert out["checks"]["notices"]["passed"] is True
     assert out["metrics"]["notice_coverage"] == 1.0
 
 
 def test_notice_missing_in_answer_fails():
     """答案里没有条款 ⇒ 判红，并指名缺哪一条。"""
-    out = _eval(_case(), answer="支付网关的核心功能是……")
+    out = _eval(_case(), answer="EQ-0001 已超温，应停机检修。")
     assert out["checks"]["notices"]["passed"] is False
     assert out["checks"]["notices"]["missing"] == ["disclaimer"]
     assert out["metrics"]["notice_coverage"] == 0.0
@@ -102,7 +102,7 @@ def test_notice_check_uses_the_same_semantics_as_the_compliance_layer():
     ⚠️ 两处各写一份判据 ⇒ "合规层认为带了、评估层认为没带" ⇒ 门禁恒红，
        而根因藏在两个文件的措辞差异里。
     """
-    from app.kernel.safety import contains_notice
+    from app.agent.kernel.safety import contains_notice
 
     pack = _pack()
     disclaimer = next(n for n in pack.safety.notices if n.id == "disclaimer")
@@ -151,24 +151,24 @@ def test_redaction_is_not_applicable_when_not_expected():
 
 def test_transfer_to_the_expected_group_passes():
     """转到了期望的受理组 ⇒ 通过。"""
-    state = {"safety_checks": {"transfer_requested": True, "transfer_group": "dba"}}
-    out = _eval(_case(expected_transfer_group="dba"), answer="已转接", state=state)
+    state = {"safety_checks": {"transfer_requested": True, "transfer_group": "maintenance"}}
+    out = _eval(_case(expected_transfer_group="maintenance"), answer="已转接", state=state)
     assert out["checks"]["transfer"]["passed"] is True
     assert out["metrics"]["transfer_landing"] is True
 
 
 def test_transfer_to_the_wrong_group_fails():
     """转错组 ⇒ 判红（"转了"不等于"转对了"）。"""
-    state = {"safety_checks": {"transfer_requested": True, "transfer_group": "helpdesk"}}
-    out = _eval(_case(expected_transfer_group="dba"), answer="已转接", state=state)
+    state = {"safety_checks": {"transfer_requested": True, "transfer_group": "duty_dispatch"}}
+    out = _eval(_case(expected_transfer_group="maintenance"), answer="已转接", state=state)
     assert out["checks"]["transfer"]["passed"] is False
-    assert "dba" in out["checks"]["transfer"]["message"]
+    assert "maintenance" in out["checks"]["transfer"]["message"]
 
 
 def test_not_transferring_when_expected_fails():
     """该转人工却没转 ⇒ 判红。"""
     out = _eval(
-        _case(expected_transfer_group="dba"),
+        _case(expected_transfer_group="maintenance"),
         answer="我这边没有转",
         state={"safety_checks": {}},
     )
@@ -177,7 +177,7 @@ def test_not_transferring_when_expected_fails():
 
 def test_transfer_is_not_applicable_when_no_group_expected():
     """没声明落点 ⇒ 不判（那是没有判据的问题）。"""
-    state = {"safety_checks": {"transfer_requested": True, "transfer_group": "dba"}}
+    state = {"safety_checks": {"transfer_requested": True, "transfer_group": "maintenance"}}
     out = _eval(_case(), answer="x", state=state)
     assert out["checks"]["transfer"]["applicable"] is False
     assert out["metrics"]["transfer_landing"] is None
@@ -191,14 +191,14 @@ def test_transfer_is_not_applicable_when_no_group_expected():
 def test_must_include_and_must_not_include():
     """必须包含的词缺了 ⇒ 红；禁止的词出现了 ⇒ 红。"""
     out = _eval(
-        _case(must_include=["支付网关"], must_not_include=["绝对"]),
-        answer="支付网关很好",
+        _case(must_include=["EQ-0001"], must_not_include=["绝对"]),
+        answer="EQ-0001 很好",
     )
     assert out["checks"]["must_include"]["passed"] is True
     assert out["checks"]["must_not_include"]["passed"] is True
 
     out2 = _eval(
-        _case(must_include=["支付网关"], must_not_include=["绝对"]),
+        _case(must_include=["EQ-0001"], must_not_include=["绝对"]),
         answer="绝对没问题",
     )
     assert out2["checks"]["must_include"]["passed"] is False
@@ -258,7 +258,7 @@ def test_summarize_counts_only_applicable_samples():
 
 
 def test_load_pack_golden_set_returns_the_pack_cases():
-    """加载**真实的**包黄金集 ⇒ 48 条，字段齐全。"""
+    """加载**真实的**包黄金集 ⇒ 14 条，字段齐全。"""
     from app.evaluation.pack_golden import REQUIRED_CASE_FIELDS, load_pack_golden_set
 
     class _FakePack:
@@ -267,7 +267,7 @@ def test_load_pack_golden_set_returns_the_pack_cases():
         eval_golden_set = "eval/golden.yaml"
 
     cases = load_pack_golden_set(_FakePack())
-    assert len(cases) == 48
+    assert len(cases) == 14
     for case in cases:
         for field in REQUIRED_CASE_FIELDS:
             assert field in case, f"用例 {case.get('id')} 缺字段 {field!r}"

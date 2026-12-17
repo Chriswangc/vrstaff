@@ -785,7 +785,7 @@ class _AnchorMiss(Exception):
     ⭐ 为什么单独一个异常类型, 而不是复用 AssertionError:
       锚点没匹配到**不是**"变异写错了", 而是"这条变异针对的代码在这个
       checkout 里不存在" —— 最常见的原因是它指向**别人还没提交的在途改动**
-      (实测: 某条变异指向 app/tasks/repo.py 里一段只有未提交版本才有的代码,
+      (实测: 某条变异指向 app/agent/tasks/repo.py 里一段只有未提交版本才有的代码,
       干净 checkout 里锚点不匹配 → 旧行为直接 AssertionError → **整轮崩**,
       后面所有变异一条没跑, 结论段都没打印出来)。
 
@@ -1521,7 +1521,7 @@ def main() -> int:
             "BM25 重建守卫（去掉\"读回 0 条就中止\"防线）",
             # 防线 1: 读回 0 条时**中止并保留原索引**。去掉它 = 用空索引覆盖
             # 已有索引 → 关键词检索(错误码/工单号)彻底失效且不报错。
-            BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "ingest.py",
             r"^(\s+)if not entries:",
             r"\1if False:  # 变异: 去掉\"读回 0 条就中止\"的防线",
             ["tests/test_ingest_bm25_rebuild_guard.py"],
@@ -1530,7 +1530,7 @@ def main() -> int:
             "FAQ 标题兜底（删掉 question 回落 = FAQ 溯源断链）",
             # 派生函数的第二跳。删掉它, FAQ 就既无 doc_name 也无 question,
             # 两路同时退化成技术标签 —— 与上一条是**不同**的失效面, 都要守。
-            BACKEND_ROOT / "app" / "retrieval" / "source_names.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "source_names.py",
             r'^(\s+)return \(meta\.get\("question"\) or ""\)\.strip\(\)',
             r'\1return ""  # 变异: 去掉 FAQ 标题兜底',
             ["tests/test_source_names_citation.py"],
@@ -1644,7 +1644,7 @@ def main() -> int:
             # ⭐ S2 修复的 C1 (SPEC orchestration-review-fix-spec §2.3):
             #   create_approval 曾在 try 外, 失败异常从 _record 穿透 invoke。
             #   变异让 except 分支改为 raise, 契约守卫必须变红。
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r"^(\s+)except Exception as exc:  # noqa: BLE001 - 契约优先: 失败以 outcome 表达$",
             # ⚠️ 替换串必须用**非 raw** 字符串: raw 的 \n 若落在行尾注释里,
             #   后续插入的 raise 会被注释吞掉 → 变异成空操作 → 假绿。
@@ -1652,7 +1652,7 @@ def main() -> int:
             ["tests/actions/test_executing_recovery.py"],
         ),
         # ============================================================
-        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **合规层**（app/kernel/safety.py）
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **合规层**（app/agent/kernel/safety.py）
         #   ⭐ 这批是切片 1 建的**新承重墙**, 但旧矩阵一条都没覆盖它
         #     （实测: 951 条里合规层 0 条）⇒ 「每条对外答案必过合规层」
         #     这条承重墙**从来没有被变异证明过**。
@@ -1661,42 +1661,42 @@ def main() -> int:
         # ============================================================
         (
             "[4-4c] 合规层：常驻条款不再追加（每条对外答案都缺免责声明）",
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)for notice in safety\.always_notices:\s*$",
             "\\1for notice in []:  # 变异: 常驻条款不再追加",
             ["tests/kernel/test_kernel_compliance.py"],
         ),
         (
             "[4-4c] 合规层：脱敏被摘掉（敏感字段原样出答）",
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)masked = rules\.apply\(text\)$",
             "\\1masked = text  # 变异: 脱敏被摘掉",
             ["tests/kernel/test_kernel_compliance.py"],
         ),
         (
             "[4-4c] 合规层：脱敏说明不再追加（掩了值却不说）",
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)if checks\[\"sensitive_masked\"\] and notice_id:$",
             "\\1if False:  # 变异: 脱敏说明不再追加",
             ["tests/kernel/test_kernel_compliance.py"],
         ),
         (
             "[4-4c] 合规层：保密提示不再追加（保密内容裸奔）",
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)if safety\.confidential and safety\.confidential_notice:$",
             "\\1if False:  # 变异: 保密提示不再追加",
             ["tests/kernel/test_kernel_compliance.py"],
         ),
         (
             "[4-4c] 合规层：条件条款的关键词兜底失效（该提醒的不提醒）",
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)if not any\(kw in haystack for kw in notice\.keywords\):$",
             "\\1if False:  # 变异: 条件条款兜底失效",
             ["tests/kernel/test_kernel_compliance.py"],
         ),
         (
             "[4-4c] 合规层：转人工受理文案不再追加（转人工裸奔）",
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)if transfer_requested or request_hit:$",
             "\\1if False:  # 变异: 转人工分支不再触发",
             ["tests/kernel/test_kernel_compliance.py"],
@@ -1706,7 +1706,7 @@ def main() -> int:
             # ⭐ 锚在**判据本体**那行（`return needle in answer`），不是函数头 ——
             #   改函数头会让整个函数体变成语法错误（那是「文件改坏了」，
             #   不是「性质被破坏」）⇒ 属于假红，不算证明。
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)return needle in answer$",
             "\\1return False  # 变异: 条款去重判据被摘",
             ["tests/kernel/test_kernel_compliance.py"],
@@ -1719,7 +1719,7 @@ def main() -> int:
             #   ⇒ 连续未解决计数只增不减，转人工阈值形同虚设。
             # ⭐ 锚在**判定那行**（不是 body = text 那一行）——
             #   后者已经是「加条款前」的快照形态，改它等于 no-op（变异没破坏任何性质）。
-            BACKEND_ROOT / "app" / "kernel" / "safety.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "safety.py",
             r"^(\s+)if any\(kw in body for kw in transfer\.unresolved_keywords\):$",
             "\\1if any(kw in text for kw in transfer.unresolved_keywords):  # 变异: 改看加了条款的正文",
             # ⚠️ 挂**真正守这条性质**的守卫：
@@ -1730,7 +1730,7 @@ def main() -> int:
             ["tests/test_disclaimer_eval_consistency.py"],
         ),
         # ============================================================
-        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **内核工具循环**（app/kernel/graph.py）
+        # 2026-12-07 切片 4 · 4-4c: 承重墙 · **内核工具循环**（app/agent/kernel/graph.py）
         #   ⭐ 同样零覆盖（实测: 951 条里内核面只有 1 条，且那条锚的是
         #     「判定层接入点复活」= 旧架构残留，不是内核性质）。
         #   ⭐ 这三条各自对应内核的一条**结构不变量**：
@@ -1740,28 +1740,28 @@ def main() -> int:
         # ============================================================
         (
             "[4-4c] 内核：safety 节点被摘掉（答案绕过合规层直接出）",
-            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "graph.py",
             r"^(\s+)g\.add_node\(NODE_SAFETY, safety_node\)$",
             "\\1pass  # 变异: safety 节点被摘掉",
             ["tests/kernel/test_kernel_graph_shape.py"],
         ),
         (
             "[4-4c] 内核：tools 不再回到 agent（工具循环自己收口）",
-            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "graph.py",
             r"^(\s+)g\.add_edge\(NODE_TOOLS, NODE_AGENT\)$",
             "\\1g.add_edge(NODE_TOOLS, NODE_SAFETY)  # 变异: tools 不回 agent",
             ["tests/kernel/test_kernel_graph_shape.py"],
         ),
         (
             "[4-4c] 内核：safety 不再是终点（合规层后还有出口）",
-            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "graph.py",
             r"^(\s+)g\.add_edge\(NODE_SAFETY, END\)$",
             "\\1g.add_edge(NODE_SAFETY, NODE_AGENT)  # 变异: safety 不再是终点",
             ["tests/kernel/test_kernel_graph_shape.py"],
         ),
         (
             "[4-4c] 内核：入口不再是 agent（图从别处进）",
-            BACKEND_ROOT / "app" / "kernel" / "graph.py",
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "graph.py",
             r"^(\s+)g\.set_entry_point\(NODE_AGENT\)$",
             "\\1g.set_entry_point(NODE_TOOLS)  # 变异: 入口不再是 agent",
             ["tests/kernel/test_kernel_graph_shape.py"],
@@ -1779,7 +1779,7 @@ def main() -> int:
         (
             "[4-4c] 承重墙守卫：名单里合规层那一面被删掉（那面墙不再被验）",
             BACKEND_ROOT / "scripts" / "dev" / "wall_scopes.py",
-            r'^(    )\("合规层", \("app/kernel/safety",\)\),\n',
+            r'^(    )\("合规层", \("app/agent/kernel/safety",\)\),\n',
             "",
             ["tests/test_wall_matrix_guard.py"],
         ),
@@ -1790,7 +1790,7 @@ def main() -> int:
             #   ⇒ 替换串回填后仍是**合法 Python**。
             #   （早先锚点吞掉了 `,))` ⇒ 替换后留下半个元组 ⇒ 语法错误
             #     ⇒ 那不是「性质被破坏」，是「文件被改坏」⇒ 假红。）
-            r'\("app/kernel/safety",\)\)',
+            r'\("app/agent/kernel/safety",\)\)',
             '("app/",))',
             ["tests/test_wall_matrix_guard.py"],
         ),
@@ -1821,39 +1821,12 @@ def main() -> int:
         #   ⚠️ 落在「状态机与审批」那面墙内 ⇒ 自动进承重墙矩阵。
         # ============================================================
         (
-            "[4-4c] 巡检契约：降级占位的 last_patrol_at 写成 False（读不出来被显示成「没巡检过」）",
-            # ⚠️ 「取不到」≠「没有」⇒ 降级态的布尔/时间字段必须用 None。
-            #   写成 False ⇒ 面板把一次数据库故障演成「巡检从没跑过」。
-            BACKEND_ROOT / "app" / "api" / "autonomy.py",
-            r'^(    )"last_patrol_at": None,$',
-            '\\1"last_patrol_at": False,  # 变异: 降级态写成 False',
-            ["tests/tasks/test_autonomy_patrol_contract.py"],
-        ),
-        (
-            "[4-4c] 巡检契约：降级占位不再声明 degraded（降级被当成正常）",
-            # ⚠️ 锚点必须**唯一**：`_PATROL_DEGRADED` 块里 `"degraded": True`
-            #   与别的降级占位长得一模一样（实测命中 6 次）⇒ 锚不唯一就是
-            #   「改哪一处全凭运气」⇒ 变异会打在**没被测的那一处**。
-            #   ⇒ 锚在**块内唯一的一行**（`"blockers": [],` 之后那行）。
-            BACKEND_ROOT / "app" / "api" / "autonomy.py",
-            r'^(    "blockers": \[\],\n    )"degraded": True,$',
-            '\\1"degraded": False,  # 变异: 降级被当成正常',
-            ["tests/tasks/test_autonomy_patrol_contract.py"],
-        ),
-        (
-            "[4-4c] 巡检契约：心跳缺失时 last_patrol_produced 写成 False（没落过心跳被说成「没产出」）",
-            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
-            r'^(        )"last_patrol_produced": heartbeat\.get\("produced"\) if heartbeat else None,$',
-            '\\1"last_patrol_produced": heartbeat.get("produced") if heartbeat else False,  # 变异: None 写成 False',
-            ["tests/tasks/test_autonomy_patrol_contract.py"],
-        ),
-        (
             "EXECUTING 停滞动作行清扫被摘掉（崩溃遗留永久悬挂）",
             # ⭐ S2 修复的 C2: claim 后进程崩溃 → 动作行永久卡 EXECUTING,
             #   sweep_stuck_executing_actions 是唯一恢复路径。变异让它变空转。
             # ⭐ 切片 3：执行路径从 `runner.py` 换成 `harness_patrol.py`
             #   ⇒ 锚点**重挂**（性质没变，只是搬家；不重挂就是死锚点 = 变异永远打不红）。
-            BACKEND_ROOT / "app" / "tasks" / "harness_patrol.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "harness_patrol.py",
             r"^(\s+)stuck_actions = sweep_stuck_executing_actions\(\)$",
             r"\1stuck_actions = []  # 变异: 摘掉 EXECUTING 停滞动作行清扫",
             ["tests/actions/test_executing_recovery.py"],
@@ -1873,7 +1846,7 @@ def main() -> int:
             #   await 的 _aexecutor 协程当 executor 返回值 ⇒ outcome.result 是
             #   coroutine, 渲染成 "<coroutine ...>" 而账本记 EXECUTED。
             #   既有用例全是同步路径, 此洞从未被跑到 (TestAsyncToolPath 补上)。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             r"^            bus = ActionBus\(executor=lambda t, a: _await_coro_in_new_loop\(_aexecutor\(t, a\)\)\)$",
             r"            bus = ActionBus(executor=lambda t, a: _aexecutor(t, a))  # 变异: 协程未跑完",
             ["tests/actions/test_mcp_wiring.py"],
@@ -1882,7 +1855,7 @@ def main() -> int:
             "建审批单却把挂起结果丢掉（同事务语义塌成只建单）",
             # ⭐ 8-AI 待补测第一批: 冲着 test_approval_and_suspend_are_atomic
             #   (它断言任务必须真的进 WAITING_APPROVAL 且留审计事件)。
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"^            suspended = _cas_status_in_conn\(\n"
             r"                conn,\n"
             r"                task_id=task_id,\n"
@@ -1898,7 +1871,7 @@ def main() -> int:
             "CAS 落空被谎报成挂起成功（best-effort 语义被破坏）",
             # ⭐ 8-AI 待补测第一批: 冲着 test_suspend_miss_is_not_an_error
             #   (任务不在 from_status 时必须 suspended=False 且状态不被误改)。
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"^            suspended = _cas_status_in_conn\(\n"
             r"                conn,\n"
             r"                task_id=task_id,\n"
@@ -1916,7 +1889,7 @@ def main() -> int:
         (
             "工具层失败被渲染成成功文本（渲染先于判定）",
             # 冲着 TestMcpFailureIsRecordedAsFailed: 判定必须在渲染之前。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             r'^            if outcome\.status == "FAILED":\n'
             r'                raise RuntimeError\(outcome\.error or outcome\.reason\)$',
             "            return render_outcome(outcome)  # 变异: 渲染先行, 失败被吞成文本",
@@ -1925,7 +1898,7 @@ def main() -> int:
         (
             "action_scope 退出不复原上下文（污染调用方后续判断）",
             # 冲着 TestNoContextMeansNoAction::test_context_is_restored_after_scope。
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r"^        _CURRENT\.reset\(token\)$",
             r"        pass  # 变异: scope 退出不复原上下文",
             ["tests/actions/test_mcp_wiring.py"],
@@ -1933,7 +1906,7 @@ def main() -> int:
         (
             "无上下文放行（动作失去归属, 审计无从查起）",
             # 冲着 TestNoContextMeansNoAction::test_missing_context_raises。
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r"^    if ctx is None:$",
             r"    if False:  # 变异: 无上下文也放行",
             ["tests/actions/test_mcp_wiring.py"],
@@ -1941,7 +1914,7 @@ def main() -> int:
         (
             "审批通过的高风险动作也被拒（审批闸误伤合法执行）",
             # 冲着 TestRiskComesFromServerConfig::test_approved_high_risk_reaches_mcp。
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             r"^    return GateDecision\(\n"
             r"        allowed=True,\n"
             r'        reason=f"\{effective\.value\} 档已由 \{approved_by\} 审批通过",\n'
@@ -1957,7 +1930,7 @@ def main() -> int:
         (
             "EXTERNAL 档不等审批直接执行（外部副作用绕闸）",
             # 冲着 TestRiskComesFromServerConfig::test_external_declared_risk_waits。
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             r"^    return normalize_risk\(level\) in APPROVAL_REQUIRED$",
             r"    return False  # 变异: 任何档位都不等审批",
             ["tests/actions/test_mcp_wiring.py"],
@@ -1965,7 +1938,7 @@ def main() -> int:
         (
             "自审批拦截被摘掉（发起人自己批准自己）",
             # 冲着 TestRiskComesFromServerConfig::test_self_approval_is_blocked_at_the_tool_layer。
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             r"^    if approved_by == requested_by:$",
             r"    if False:  # 变异: 自审批不拦",
             ["tests/actions/test_mcp_wiring.py"],
@@ -1974,7 +1947,7 @@ def main() -> int:
             "未声明风险降为最宽档 READ（缺省宽松 = 静默越权）",
             # 冲着 TestRiskComesFromServerConfig::test_undeclared_risk_waits_and_never_calls_mcp。
             # 这是 8-AG 之前记录过的历史真缺陷形态 —— 变异证明守卫在岗。
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             r"^    if not isinstance\(declared, str\):\n"
             r"        return RiskLevel\.DESTRUCTIVE$",
             "    if not isinstance(declared, str):\n"
@@ -1984,7 +1957,7 @@ def main() -> int:
         (
             "工具层审计行归属错位（server_id 丢成空串）",
             # 冲着 TestToolGoesThroughBus::test_action_row_is_written。
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r"^                server_id=req\.server_id,$",
             r'                server_id="",  # 变异: 审计归属错位',
             ["tests/actions/test_mcp_wiring.py"],
@@ -1992,40 +1965,10 @@ def main() -> int:
         (
             "幂等查表被摘（同键动作重复执行, 重放语义失效）",
             # 冲着 TestToolGoesThroughBus::test_second_identical_call_replays。
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r"^        existing = repo\.find_action_by_key\(key\)$",
             r"        existing = None  # 变异: 幂等查表被摘",
             ["tests/actions/test_mcp_wiring.py"],
-        ),
-        (
-            "waiting_approval_count 并入主状态（在不在动/有没有卡住 两事实合一）",
-            # 冲着 TestOfficeEndpoint::test_waiting_approval_count_is_independent。
-            # 设计思路 3: 一个状态值表达不了两个事实, 独立计数是刻意的。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^        if normalize_status\(task\.get\(\"status\"\)\) is TaskStatus\.WAITING_APPROVAL:\n            waiting \+= 1$",
-            "        if normalize_status(task.get(\"status\")) is TaskStatus.WAITING_APPROVAL:\n"
-            "            pass  # 变异: 等审批计数不累计",
-            ["tests/test_office_endpoint.py", "tests/test_office_derivation.py"],
-        ),
-        (
-            "unknown 态永不返回（算不出来 ⇒ 谎报 idle）",
-            # 冲着 office 的 degraded/unknown 语义: "算不出来"与"算出来是空闲"
-            # 必须可区分 (AGENTS office 节 §2)。锚 _state_from_groups 的
-            # unknown 返回行(两处 unclassified 赋值字节相同, 不作锚)。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    if unclassified:\n        return WORK_STATE_UNKNOWN, waiting$",
-            "    if False:  # 变异: unknown 态永不返回(脏状态被吞成 idle)\n"
-            "        return WORK_STATE_UNKNOWN, waiting",
-            ["tests/test_office_endpoint.py", "tests/test_office_derivation.py"],
-        ),
-        (
-            "主状态优先级被摘（running 判定失效 ⇒ 执行中被算成别态）",
-            # 冲着 TestOfficeEndpoint::test_executing_task_is_running。
-            # WORK_STATE_PRIORITY 的顺序就是主状态优先级。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    for state in WORK_STATE_PRIORITY:$",
-            r"    for state in []:  # 变异: 优先级空表, 永远落 idle",
-            ["tests/test_office_endpoint.py"],
         ),
         # ── 8-AM 待补测第三批: chief_consult 回环 4 条 + handoff 前台 1 条 ──
         # ── 8-AM 待补测第三批: multihop 套件 2 条 ──
@@ -2036,130 +1979,12 @@ def main() -> int:
         #   ⇒ 「降级 ⇒ unknown 不是 idle」这条**承重墙**语义仍守着:
         #     它住在 _office_employee_payload 里(下面那条锚点冲着它),
         #     守卫在 tests/test_office_endpoint.py(纯函数化改写后)。
-        (
-            "office 的 unknown 态被吞（算不出来 ⇒ 谎报 idle, 端点层）",
-            # 冲着 _office_employee_payload 的降级分支(stats_available=False)。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^        work_state, waiting = office_mod\.WORK_STATE_UNKNOWN, 0$",
-            r"        work_state, waiting = office_mod.WORK_STATE_IDLE, 0  # 变异: unknown 吞成 idle",
-            ["tests/test_office_endpoint.py"],
-        ),
         # ── 8-AS 待补测第八批: office 3 条换强变异(8-AR Edit 漏登) ──
-        (
-            "office 的 last_action 恒返回字典（从未行动也谎报行动过）",
-            # 冲着 TestHonestyAboutLiveness::test_last_action_is_null_when_never_acted。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r'^(\s+)"last_action": last_action,$',
-            r'\1"last_action": {"fake": True},  # 变异: 从未行动也谎报行动过',
-            ["tests/test_office_endpoint.py"],
-        ),
-        (
-            "office 的 active_task_count 恒 0（聚合计数被吞）",
-            # 冲着 TestWorkStateMapping::test_active_task_count。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r'^        "active_task_count": sum\(status_counts\.values\(\)\),$',
-            r'        "active_task_count": 0,  # 变异: 聚合计数被吞',
-            ["tests/test_office_endpoint.py"],
-        ),
         # ── 切片 1 下线: office 的 degraded 标记 ──────────────────────────────
         #   守它的用例(端点层的 degraded 标志)随被停用的办公室端点一起下线。
         #   ⇒ 降级语义本身(unknown ≠ idle)由上面那条锚点继续守着。
         # ── 8-AO 待补测第五批: office 推导层 5 条 ──
-        (
-            "_classify_status 的终态分组被摘（终态任务被算进工作态）",
-            # 冲着 TestDeriveWorkState::test_terminal_tasks_do_not_make_busy。
-            # ⚠️ `if group is None:` 两函数各一处 —— 跨行锚限定**行版**
-            #    derive_work_state (从 for task 循环头起)。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    for task in tasks:\n"
-            r"        group, bad = _classify_status\(task\.get\(\"status\"\)\)$",
-            "    for task in tasks:\n"
-            "        group, bad = _classify_status(task.get(\"status\"))\n"
-            '        if group is None:\n'
-            '            hit_groups.add("running")  # 变异: 终态算 running',
-            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
-        ),
-        (
-            "pick_current_task 忽略 updated_at（最近更新语义失效）",
-            # 冲着 TestPickCurrentTask::test_picks_most_recently_updated。
-            # ⚠️ 8-AO 排障: 首版锚 `if latest is None or _ts(...)` 是凭空想象
-            #    的形态 —— 实现用 max(candidates, key=sort_key)。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    return max\(candidates, key=sort_key\)$",
-            "    return candidates[0]  # 变异: 不按 updated_at 排序(取首个)",
-            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
-        ),
-        (
-            "WorkStatePriority 的 queued 档被摘（排队被算成别态）",
-            # 冲着 TestDeriveWorkState::test_queued_statuses。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^        if state in hit_groups:$",
-            '        if state in hit_groups and state != "queued":  # 变异: queued 档摘除',
-            ["tests/test_office_derivation.py"],
-        ),
-        (
-            "count_by_status 的缺状态跳过被摘（空键混进计数）",
-            # 冲着 TestCountByStatus::test_missing_status_skipped。
-            # ⚠️ 8-AO 排障: 首版锚错搭 _classify_status 的 bad 分支 —— 该
-            #    pending 用例测的是 count_by_status (另一个纯函数)。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^        if not raw:\n            continue$",
-            '        out[raw] = out.get(raw, 0) + 1  # 变异: 空 status 也计数',
-            ["tests/test_office_derivation.py"],
-        ),
         # ── 8-AP 待补测第六批: office 4 条 + chief_consult 2 条 ──
-        (
-            "EXECUTING→running 的分类被摘（执行中被算成别态）",
-            # 冲着 TestDeriveWorkState::test_active_statuses_are_running。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    WORK_STATE_RUNNING: frozenset\(\n"
-            r"        \{\n"
-            r"            TaskStatus\.EXECUTING\.value,$",
-            "    WORK_STATE_RUNNING: frozenset({\n"
-            "            # TaskStatus.EXECUTING.value,  # 变异: EXECUTING 摘除",
-            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
-        ),
-        (
-            "pick_current_task 空输入不返回 None（返回垃圾行）",
-            # 冲着 TestPickCurrentTask::test_none_when_empty。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    if not candidates:\n        return None$",
-            '    return {"id": "垃圾"}  # 变异: 空输入返回垃圾(整段替换, 缩进对齐函数体)',
-            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
-        ),
-        (
-            "pick_current_task 的排序键被摘（最近更新语义失效）",
-            # 冲着 TestPickCurrentTask::test_falls_back_to_created_at +
-            #   test_picks_most_recently_updated (一对一定位前者:
-            #   两任务均无 updated_at, 期待 created_at 决胜选 b)。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    return max\(candidates, key=sort_key\)$",
-            "    return candidates[0]  # 变异: 排序键摘除(取列表首个)",
-            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
-        ),
-        (
-            "WORK_STATE_GROUPS 的 queued 分组被摘（PLANNED 摘除）",
-            # 冲着 TestWorkStateAnchorConsistency::test_no_terminal_status_in_groups
-            #   + test_groups_are_disjoint (一对一定位后者)。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    WORK_STATE_QUEUED: frozenset\(\{TaskStatus\.PENDING\.value, TaskStatus\.PLANNED\.value\}\),$",
-            r"    WORK_STATE_QUEUED: frozenset({TaskStatus.PENDING.value}),  # 变异: PLANNED 摘除",
-            ["tests/test_office_derivation.py"],
-        ),
-        (
-            "无任务时的 idle 推导被摘（空输入不再是 idle）",
-            # 冲着 TestDeriveWorkState::test_no_tasks_is_idle。
-            # ⚠️ 两函数的 return 行字节相同 —— 跨行锚限定行版函数体
-            #   (从 for task 循环到 return)。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^    for task in tasks:\n"
-            r"        group, bad = _classify_status\(task\.get\(\"status\"\)\)\n"
-            r"[\s\S]*?    return _state_from_groups\(hit_groups, waiting, unclassified\)$",
-            "    for task in tasks:\n"
-            '        hit_groups.add("running")  # 变异: 空输入也算 running\n'
-            "    return _state_from_groups(hit_groups, waiting, unclassified)",
-            ["tests/test_office_derivation.py"],
-        ),
         # ── 8-AN 待补测第四批: chief_consult 4 条 + multihop 2 条 ──
         # ── 8-AN: multihop 2 条 ──
         (
@@ -2237,9 +2062,9 @@ def main() -> int:
             #   随旧编排删除 ⇒ 「构造期硬拒绝」这道闸**没有对象了**。
             #   ⇒ 性质**升级**为「生产路径零接入点」(守卫: 扫 app/ 不得 import 判定层)。
             #   变异: 在内核里 import 一次判定层 ⇒ 接入点复活 ⇒ 守卫必须红。
-            BACKEND_ROOT / "app" / "kernel" / "graph.py",
-            r"^from app\.kernel\.safety import apply_compliance$",
-            "from app.kernel.safety import apply_compliance\n"
+            BACKEND_ROOT / "app" / "agent" / "kernel" / "graph.py",
+            r"^from app\.agent\.kernel\.safety import apply_compliance$",
+            "from app.agent.kernel.safety import apply_compliance\n"
             "from app.learn.l5_typed_judgment._impl import judge  # 变异: 接入点复活",
             ["tests/test_judgment_not_live_guard.py"],
         ),
@@ -2340,7 +2165,7 @@ def main() -> int:
             "A-4 编号守卫（改成连续编号，跳号消失）",
             # 后果: 编号与 merged 下标脱钩 → 侧车/评估反查会查错人,
             # 而面板显示的号与答案里的号也对不上。
-            BACKEND_ROOT / "app" / "retrieval" / "context_index.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "context_index.py",
             r"^(\s+)out\.append\(\(i \+ 1, r\)\)",
             r"\1out.append((len(out) + 1, r))  # 变异: 连续编号, 跳号消失",
             ["tests/retrieval/test_context_index_numbering_guard.py"],
@@ -2437,7 +2262,7 @@ def main() -> int:
             # 说这是降级 —— status=ok / entity_count=0 / relation_count=0。
             # 根因: "每块失败就跳过"是对的, 但"每块都失败"时结果与
             # "文档确实没有实体"完全一样, 而 ingest 只认"抛异常"这个降级信号。
-            BACKEND_ROOT / "app" / "ingestion" / "extractor.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "extractor.py",
             r"^ {4}if total and ok_count == 0:",
             "    if False:  # 变异: 全部块失败也不抛 → status 留在 ok",
             ["tests/test_extraction_failure_status_guard.py"],
@@ -2532,110 +2357,11 @@ def main() -> int:
         #   ② 让等审批计数跟随主状态 → 一个既在执行又等人批的人, "卡住"被吞
         #   ③ 把"判据不可信"降级成"空闲" → 一次数据库故障显示成全员没干活
         #   ④ 前端把"等审批徽标"藏起来 → 两件事又互相吞
-        (
-            "办公室四态守卫（把等审批从分组里抹掉）",
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^(\s+)WORK_STATE_AWAITING_APPROVAL: frozenset\(\{TaskStatus\.WAITING_APPROVAL\.value\}\),",
-            r"\1WORK_STATE_AWAITING_APPROVAL: frozenset(),  # 变异: 等审批不再归入任何组",
-            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
-        ),
-        (
-            "办公室等审批计数守卫（让计数跟随主状态）",
-            # ⭐ 这条守的是 R3.1 的核心: 主状态回答"在不在动", 独立计数回答
-            #   "有没有卡住"。合成一个就必然丢掉一个真信息。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^(\s+)return state, waiting$",
-            r"\1return state, (waiting if state == WORK_STATE_AWAITING_APPROVAL else 0)  # 变异: 计数跟随主状态",
-            ["tests/test_office_derivation.py", "tests/test_office_endpoint.py"],
-        ),
-        (
-            "办公室降级守卫（把'状态未知'改回'空闲'）",
-            # ⭐ 这条守的是"降级把故障伪装成正常"的反面: 数据库故障时
-            #   报"全员空闲", 是在对用户说谎。
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            r"^(\s+)work_state, waiting = office_mod\.WORK_STATE_UNKNOWN, 0$",
-            r"\1work_state, waiting = office_mod.WORK_STATE_IDLE, 0  # 变异: 降级伪装成空闲",
-            ["tests/test_office_endpoint.py"],
-        ),
-        (
-            "办公室前端徽标守卫（藏掉等审批徽标）",
-            # ⚠️ 前端守卫也能用这个工具验 —— 用例文件是 .tsx, 走 vitest 跑器。
-            #   变异点选在**显示条件**上而不是组件实现上: 徽标要不要出现
-            #   是一条独立于"状态怎么算"的判断, 它自己得有人守。
-            # ⚠️⚠️ 2026-10-23 办公室场景化之后锚点跟着搬家:
-            #   旧锚点指向 `frontend/src/components/OfficeDeskCard.tsx` ——
-            #   那个组件已被 `OfficeDesk.tsx` 取代并**删除**。
-            #   锚点指向不存在的文件 ⇒ 这条变异会被判成"目标缺失"而**跳过**,
-            #   而"0 跳过"正是 CI 闸门要的 ⇒ 留着旧锚点等于把闸门弄红。
-            #   (症状与"变异写错了"完全一样, 所以必须随手跟着改名。)
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)const showPendingBadge = employee\.waiting_approval_count > 0 && state !== 'awaiting_approval'$",
-            # ⚠️⚠️ 注释必须是 **TypeScript 的 `//`**, 不能用 Python 的 `#` ——
-            #   `#` 在 TS 里是私有字段标记 ⇒ 整行变语法错误 ⇒ esbuild 转译失败
-            #   ⇒ vitest 收集到 0 个用例 ⇒ **守卫一句断言都没执行**,
-            #     而返回码非 0 会被读成"守卫抓到了变异" = **假红**(2026-10-23 实踩)。
-            r"\1const showPendingBadge = false  // 变异: 等审批徽标被吞掉",
-            ["tests/officeScene.test.tsx"],
-        ),
         # ── 办公室「场景化」新增的三条 (2026-10-23, 虚拟办公室场景化) ────────
         # 这一组守的是「**画面把"算不出来"画成"没在干活"**」这一族:
         #   · 未知态画成空闲(桌上冒热气) ⇒ 一次数据库故障被演成"大家都在休息"
         #   · 排队态挂上循环动画       ⇒ "有活但没动"被画成"正在动"
         #   · 前端把工位重排           ⇒ 工位不再是固定座位, "盯着某个人看"失效
-        (
-            "办公室场景守卫（把'状态未知'画成'空闲'——桌上出现热茶）",
-            # ⭐ 这是本批最要紧的一条: 场景化之后, "未知"有了**桌面物件**这个
-            #   新载体 —— 只要条件写成 `idle || unknown`, 一次判据失效就会被
-            #   画成"一杯热茶", 与卡片阵时代的"空徽标"完全不是一回事。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDeskArt.tsx",
-            r"^([ \t]+)\{state === 'idle' \? \($",
-            r"\1{state === 'idle' || state === 'unknown' ? (",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（给排队态挂上循环动画）",
-            # ⭐ 排队 = "有活但没动"。给它动起来就画错了 —— 而且"排队"是
-            #   四个状态里唯一**一个循环动画都不该有**的。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            # ⚠️ 2026-10-23 修正: 引号后那个空格是**多余的** ——
-            #   代码里是 `'office-badge-breathe'`(类名里不能有前导空格),
-            #   锚点写成 `' office-badge-breathe'` ⇒ 命中 **0 次** ⇒ 这条变异
-            #   被判成"本 checkout 不适用"而**静默跳过** ⇒ "0 跳过"闸门红,
-            #   而症状与"变异写错了"**完全一样**(2026-10-23 实测)。
-            #   ⭐ 替换串里那个空格也得一起去掉: 类名带前导空格时
-            #   `classList.contains('office-badge-breathe')` 仍为 false,
-            #   守卫会**看不见**这次变异 ⇒ 变成"改了但仍绿"。
-            r"^([ \t]+)badgeSuffix === 'pending' \? 'office-badge-breathe' : '',$",
-            r"\1badgeSuffix !== 'running' ? 'office-badge-breathe' : '',",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（前端把工位按姓名重排）",
-            # ⭐ 工位是**固定座位**: 人不该因为忙就换位置。
-            #   一旦前端自己再排一次(哪怕按名字而不是按活跃度),
-            #   "盯着某个人看"这件事就失效了。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
-            r"^([ \t]+)const employee = employees\[i\]$",
-            r"\1const employee = [...employees].sort((a, b) => a.display_name.localeCompare(b.display_name))[i]",
-            # ⭐ 批次 7-V: 工位顺序在两份守卫里都被断言 ⇒ 跨文件挂载。
-            #   ⚠️ 与「按活跃度重排」那条**共用同一行锚点**(但替换方向不同) ——
-            #   两条各自命中一次, 互不干扰（每条变异都在**原始**文件上单独应用）。
-            ["tests/officeScene.test.tsx", "tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（把动效的 reduced-motion 降级条目改掉）",
-            # ⭐ 循环动画必须有 reduced-motion 降级: 停下来时**载体还得在**
-            #   (代码条/徽标), 否则"静止"就变成了"没在动", 等于把状态信息一起丢掉。
-            #   ⚠️ 守卫用的是**正则**而不是子串 —— 子串形式会把文件主段的
-            #   `.office-code-scroll {` 也算命中, 守卫会永远绿。
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
-            # ⭐ 2026-10-29 批次 8-E: tokens.css 是 **CRLF** 文件 ⇒ 锚点必须带 `\r?`。
-            #   少了它 ⇒ 命中 0 次 ⇒ 这条变异被**静默跳过**(不是变红!) ⇒
-            #   "降级条目还在不在"这个性质**本轮没人验证**，而症状与"一切正常"一样。
-            r"^([ \t]+)\.office-badge-breathe \{\r?$",
-            r"\1.office-badge-breathe-x {",
-            ["tests/officeScene.test.tsx"],
-        ),
         # ── 办公室**样式层**的静态形态守卫 (2026-10-23, 批次 7-T) ────────────
         # ⭐ 这四条守的是 `frontend/tests/officeScene.test.tsx` 里那 4 条
         #   **静态形态**断言(样式层与动效纪律) —— 它们此前**一条专属变异都没有**,
@@ -2644,76 +2370,6 @@ def main() -> int:
         # ⚠️ 这四条**全是前端 vitest 条目** ⇒ 单条成本比后端 pytest 高一个量级
         #   ⇒ 加它们会把 CI 整轮预算顶上去(见 ci.yml 的 @budget 块与
         #   scripts/dev/ci_timeout_budget.py)。
-        (
-            "办公室样式守卫（keyframes 不再住在 tokens.css）",
-            # ⭐ keyframes 的**唯一住处**是 tokens.css(样式层与动效纪律的落点)。
-            #   keyframes 搬走 ⇒ 动效定义与 token 分离 ⇒ 换主题时动效不会跟着变。
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
-            r"^@keyframes office-caret-blink \{\r?$",
-            "@keyframes office-caret-blink-off {",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室样式守卫（旧的卡片动效又留下来了）",
-            # ⭐ 卡片阵那批旧动效必须**整体清掉**(不留悬空选择器与死 keyframes):
-            #   死 keyframes 不会被 CSS 引擎报错, 只会静静烂在文件里。
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
-            r"^@keyframes office-badge-breathe \{\r?$",
-            "@keyframes office-scan {  /* 变异: 旧的卡片动效的 keyframes 又回来了 */\n"
-            "  0%   { opacity: 0.4; }\n"
-            "  100% { opacity: 1; }\n"
-            "}\n"
-            "@keyframes office-badge-breathe {",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室样式守卫（office.css 出现裸 hex）",
-            # ⭐ 色值唯一出处是 tokens.css: office.css 里写死 hex ⇒
-            #   换主题时那一处悄悄不跟着变(且两处同色要改两遍)。
-            # ⚠️ 替换串**不能以 `#` 开头** —— 读回探针是
-            #   `replacement.replace(r"\1","").strip().split("#")[0].strip()`,
-            #   以 `#` 开头 ⇒ 探针退化成空 ⇒ 那道"替换确实写进去了"的校验被**跳过**。
-            #   ⇒ 这里让**注释在前、hex 在后**: 探针非空且能命中。
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
-            # ⚠ 2026-11-19 批次 UX-v2: 公告板(office-hud)改中性面后, 锚点跟着搬 ——
-            #   旧锚点 `background: var(--office-board-bg)` 那行已经不存在了 ⇒
-            #   命中 0 次 ⇒ 这条变异被**静默跳过**(不是变红!) ⇒
-            #   "office.css 里没有裸 hex"这个性质本轮没人验证。
-            #   ⇒ 锚点改指新的一行; 它在 office.css 里**恰好命中 1 次**
-            #      (check-anchors 闸门会核这一条)。
-            r"^  background: var\(--bg-canvas\);$",
-            "  /* 变异: 色值写死(唯一出处应是 tokens.css) */\n  background: #EEF1F5;",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室样式守卫（类名出现双横线）",
-            # ⭐ 类名里的 `--` 会被 gen-tokens.mjs 解析成**假 token**
-            #   (`--word:` 形式) ⇒ 看起来能跑, 产出来的东西是错的。
-            # ⚠️ 锚点**故意不带捕获组** ⇒ `indent=""` ⇒ 替换串自己带该有的缩进。
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
-            r"^\.office-state-caption \{$",
-            ".office-state-caption--legacy {",
-            # ⭐ 2026-10-24 批次 7-S 补登: 同一个产品文件(office.css)、同一类缺陷
-            #   (类名双横线会被 gen-tokens.mjs 解析成**假 token**) 在
-            #   `officeFullscreen.test.tsx` 里**也有一份守卫**(它整体扫 office.css)。
-            #   ⇒ 挂上它 = 多覆盖一条守卫, 代价是**多一次 vitest 启动**(≈60 秒),
-            #     比另开一条条目便宜(另开一条要 +60 秒且多一条注册表条目)。
-            #   ⚠️ 语义是"OR": `_run_tests` 里 `failed = failed or f`
-            #     ⇒ 任一用例文件变红即算红 ⇒ 不会因为多挂一个文件而变成"仍绿"。
-            ["tests/officeScene.test.tsx", "tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室当前任务守卫（终态判定退回原始字符串比较）",
-            # ⭐ 守的是"同一份数据, 同一个模块里的两个函数不许各说各话":
-            #   derive_work_state 走 normalize_status, pick_current_task 也必须走。
-            #   退回字符串比较后, 小写 "done" 这类脏状态名在主状态里算终态,
-            #   在"当前任务"里却算非终态 → 卡片自相矛盾(主状态"空闲",
-            #   手上却显示一个已完成的任务"在办")。
-            BACKEND_ROOT / "app" / "tasks" / "office.py",
-            r"^(\s+)return status is not None and status\.value in _TERMINAL_VALUES$",
-            r"\1return str(raw) in _TERMINAL_VALUES  # 变异: 退回原始字符串比较",
-            ["tests/test_office_derivation.py"],
-        ),
         # ── 依赖契约 + 文档数字 (2026-10-22, 批次 7-D) ─────────────────────
         # 这一组守的是「**声明/数字与代码事实对不上**」这一族:
         #   ① 客户端与服务端主次版本不一致 → 装出来的客户端行为与服务端不同, 且不报错
@@ -2988,7 +2644,7 @@ def main() -> int:
             "加载闸门守卫（业务代码绕过闸门直取裸加载器）",
             # 后果: 请求路径绕过闸门 ⇒ "请求路径不再加载模型"这条不变量
             # 形同虚设, 而且**没人会知道**(闸门还在, 只是没走它)。
-            BACKEND_ROOT / "app" / "retrieval" / "reranker.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "reranker.py",
             r"^([ \t]+)if embedding_client\.request_reranker\(\) is None:",
             r"\1if embedding_client._get_reranker() is None:  # 变异: 绕过闸门",
             ["tests/test_model_preload_gate_guard.py"],
@@ -3094,7 +2750,7 @@ def main() -> int:
             #   任务列表页**永远看不到**这次任务降级过 ⇒ 口径不一致没修掉。
             # ⭐ 切片 3：执行路径从 `runner.py` 换成 `harness_run.py`
             #   ⇒ 锚点**重挂**到 harness 收敛处的降级保留落点。
-            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "harness_run.py",
             r"^([ \t]+)result\[\"degradations\"\] = existing$",
             r"\1pass  # 变异: 收敛时不带已落的降级明细",
             ["tests/tasks/test_degraded_task_visibility.py"],
@@ -3104,7 +2760,7 @@ def main() -> int:
             # 后果: 收敛是**整体覆盖**写 result_json ⇒ 不把已落的明细带过去
             #   就被抹掉 ⇒ 审批往返丢明细。
             # ⭐ 切片 3：读回已落明细的那一步搬到 `harness_run.py`。
-            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "harness_run.py",
             r"^([ \t]+)existing = repo\.get_result\(task_id\)\.get\(\"degradations\"\)$",
             r"\1existing = None  # 变异: 收敛时读不到已落的降级明细",
             ["tests/tasks/test_degraded_task_visibility.py"],
@@ -3115,28 +2771,10 @@ def main() -> int:
             #   （解析失败必须返回「没有降级」，不能抛）。
             # ⚠️ 锚点必须**整块匹配 try/except 四行** ⇒ 只改引号风格是
             #   「变异没落地」⇒ 守卫不会红（假绿）。第一版就踩了这个坑。
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r'^([ \t]+)try:\n[ \t]+data = json\.loads\(row\.get\("result_json"\) or "\{\}"\)\n[ \t]+except \(TypeError, ValueError\):\n[ \t]+return \{\}$',
             r'\1data = json.loads(row.get("result_json") or "{}")  # 变异: 去掉坏 JSON 容错',
             ["tests/tasks/test_degraded_task_visibility.py"],
-        ),
-        (
-            "降级任务可见性守卫（前端：只标 DONE 的判定被改掉）",
-            # 后果: FAILED/CANCELLED 的状态标签已经说了「没成」⇒ 再叠「有降级」
-            #   是噪音；但 DONE 不标 ⇒ 任务卡与答案正文互相矛盾的口径又回来了。
-            # ⚠️ .tsx 的替换串注释必须写 `// 变异:`（`#` 在 TS 里不是注释）。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DegradedBadge.tsx",
-            r"^export const DEGRADED_STATUS = 'DONE'$",
-            "export const DEGRADED_STATUS = 'FAILED'  // 变异: 只标 DONE 的判定被改掉",
-            ["tests/degradedTaskVisibility.test.tsx"],
-        ),
-        (
-            "降级任务可见性守卫（前端：降级明细解析恒为空）",
-            # 后果: 标记永远不出现 ⇒ 用户看到的任务与正常完成的没区别。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DegradedBadge.tsx",
-            r"^([ \t]+)if \(!Array\.isArray\(list\)\) return \[\]$",
-            r"\1if (false) return []  // 变异: 降级明细解析恒为空",
-            ["tests/degradedTaskVisibility.test.tsx"],
         ),
         # ── 工具调用 span 埋点（2026-12-04 · AI 应用工程师）────────────────
         #   背景: 生产 agent_traces 里 kind='tool' 的行数 = 0 ⇒ 员工侧墙钟预算
@@ -3290,84 +2928,6 @@ def main() -> int:
         #   于是"过期响应丢弃""抽屉竞态""轮询幂等"这几条最贵的守卫,
         #   把实现删掉**一条都不会红**(2026-10-23 实测: 注册表里
         #   没有任何条目指向 frontend/src/stores/office.ts)。
-        (
-            "办公室数据通路守卫（概览的过期响应不再丢弃）",
-            # ⭐ 10s 轮询下慢响应可能后到 —— 不比对序号的话, 8 秒前发出的
-            #   请求会把 2 秒前拿到的**新**状态覆盖成**旧**状态,
-            #   界面上表现为"员工的状态倒着跳回去"(比不轮询还糟)。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            # ⚠️ 锚点必须带**前瞻**: loadOverview 里 `if (seq !== overviewSeq) return`
-            #   有**两处**(try 里一处 / catch 里一处), 缩进一模一样 ⇒ 裸锚点
-            #   命中 2 次, 变异落到哪一处全靠"谁先出现"(不可复现)。
-            #   用"下一行是 set({" 锁定 try 里那处。
-            r"^([ \t]+)if \(seq !== overviewSeq\) return(?=\n[ \t]+set\(\{)",
-            r"\1if (seq === overviewSeq) return  // 变异: 过期响应不再丢弃",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室数据通路守卫（详情的竞态守卫反转）",
-            # ⚠️ 同样两处(seq 检查在 try 与 catch 各一处) ⇒ 用前瞻锁定
-            #   try 里那处。⭐ 前瞻必须允许**跨过注释行**:
-            #   try 那条与下一条 employee_id 校验之间夹着一段注释,
-            #   而 catch 那条后面跟的是 set(...) ⇒ 两者因此可区分。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            r"^([ \t]+)if \(seq !== detailSeq\) return(?=(?:\n[ \t]+//[^\n]*)*\n[ \t]+if \(detail\.employee_id !== employeeId\) \{$)",
-            r"\1if (seq === detailSeq) return  // 变异: 详情竞态守卫反转",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室数据通路守卫（详情不校验 employee_id ⇒ A 的数据顶着 B 的标题）",
-            # ⭐ 这条防线原先**没人守**: 竞态守卫(seq)在它前面就把旧响应拦掉了,
-            #   于是"返回的员工不是我要的那个"这条分支**从未被测过**。
-            #   守卫已补(2026-10-23), 这条变异是它的证明。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            # ⚠️ 锚点跟着产品代码的形态走: 这条分支 2026-10-23 从一行
-            #   `if (...) return` 改成了**带 set 的多行块**(收掉 loadingDetail),
-            #   所以锚点从 `... return$` 改成 `... \{$`。
-            #   ⭐ 替换只替换**匹配到的那一行**, 后面的 set/return/} 原样留着
-            #   ⇒ 变异后的代码仍合法, 且语义 = "不再校验 employee_id"。
-            r"^([ \t]+)if \(detail\.employee_id !== employeeId\) \{$",
-            r"\1if (detail.employee_id === employeeId) {  // 变异: 不再校验 employee_id",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室数据通路守卫（轮询不再幂等 ⇒ 视图反复挂载会堆出 N 个定时器）",
-            # ⭐ startPolling 幂等是"单一计时器"纪律的根: 不幂等 ⇒
-            #   每挂载一次多一个 interval ⇒ 请求量翻 N 倍(10s 一次 → 雪崩)。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            r"^([ \t]+)if \(pollTimer !== null\) return$",
-            r"\1if (pollTimer === null) return  // 变异: 轮询不再幂等",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室数据通路守卫（stopPolling 不清计时器 id ⇒ 之后再 start 建不出来）",
-            # ⭐ stopPolling 只 clearInterval 而**不清 id** ⇒ 下一次 startPolling
-            #   看到 pollTimer 仍非 null ⇒ 直接 return ⇒ 轮询**再也不回来**。
-            #   症状是"停了之后轮询永久停止", 没有任何报错。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            r"^([ \t]+)pollTimer = null$",
-            r"\1// 变异: stopPolling 不清计时器 id",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室数据通路守卫（详情失败不再记 error）",
-            # ⚠️ 详情失败**必须**留下可见的错误 —— 静默失败会被读成
-            #   "这个人没有任务", 那是一次取不到被演成了日常。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            r"^([ \t]+)set\(\{ detailError: e\?\.message \?\? String\(e\), loadingDetail: false, detail: null \}\)$",
-            r"\1set({ detailError: null, loadingDetail: false, detail: null })  // 变异: 详情失败不记 error",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室数据通路守卫（unknown 态没有文案 ⇒ 界面上是一块空白）",
-            # ⭐ 五个 work_state 取值里, "unknown" 最容易被漏掉(它不在
-            #   "跑/等批/排/闲"这组直觉里)。文案表缺一项 ⇒ 界面上
-            #   直接空白, 而"空白"既不像状态也不像报错。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]+)unknown: '状态未知',$",
-            r"\1unknown: '',  // 变异: unknown 态没有文案",
-            ["tests/virtualOffice.test.tsx"],
-        ),
         # ── 注册表自检器本身(2026-10-23, 批次 7-O) ────────────────────
         (
             "注册表自检守卫（清单有问题时不再报 ⇒ 锚点写错又退回静默跳过）",
@@ -3386,84 +2946,6 @@ def main() -> int:
         #   变异基线, 但 `tests/virtualOffice.test.tsx` 里**页面层**的守卫
         #   仍然一条都没有对应条目 —— 而这份文件是同伴 7-N 场景化之后
         #   与场景守卫**分工**出来的第二份。
-        (
-            "办公室页面守卫（概览失败不再走显式错误态）",
-            # ⭐ 「失败 ≠ 全员空闲」这条纪律的**实现点**就在这个 if 上:
-            #   条件写成 `employees.length === 0` 才会在"没取到数据"时走进错误态;
-            #   一旦改成 `> 0`, 失败就落进"名册里还没有员工"的空态 ——
-            #   界面不再说"取不到", 而是说"没人", 那也是**谎报**。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"^([ \t]+)if \(error && employees\.length === 0\) \{$",
-            r"\1if (error && employees.length > 0) {  // 变异: 失败不再走显式错误态",
-            # ⭐ 批次 7-V: 这条**同一行为**在两份守卫里都被断言 ——
-            #   `virtualOffice.test.tsx` 的「概览失败」与 `officeScene.test.tsx`
-            #   的「概览失败」⇒ 一条变异挂两个文件（`_run_tests` 是 OR 语义），
-            #   在**两个文件里各认领一次**（同文件内仍然一对一）。
-            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室页面守卫（降级横幅的显示条件被反转）",
-            # ⭐ degraded = "后端判据不可信" ⇒ 必须**显式摆出来**。
-            #   条件反转后: 降级时反而不显示, 健康时反而显示 ——
-            #   两条守卫("降级有横幅" / "健康没横幅")同时红。
-            #   ⚠️ 替换串在 **JS 表达式**里(`{...}` 内的 `&&` 之后) ⇒ `//` 注释合法。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"^([ \t]+)\{degraded && \($",
-            r"\1{!degraded && (  // 变异: 横幅的显示条件被反转",
-            # ⭐ 批次 7-V: 横幅的**存在条件**在两份守卫里都被断言 ⇒ 跨文件挂载。
-            #   ⚠️ 这条会同时打红"降级时要有横幅"与"健康时不能有横幅"**两条**用例
-            #   ⇒ 严格口径下它只能认领其中一条(另一条另配专属变异)。
-            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室页面守卫（降级横幅的文案不再说「状态未知」）",
-            # ⭐ 横幅不只是"有"就够了 —— 它必须**说清是状态未知而不是空闲**。
-            #   文案改成"一切正常"时, 横幅还在, 但它开始**撒谎**。
-            # ⚠️⚠️ 替换串落在 **JSX 文本节点**里 ⇒ `//` 注释**会被当字面量渲染出来**
-            #   (JSX 文本不是 JS) ⇒ 这里只能给纯文本, 不能照搬表达式里的写法。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            # ⚠️ 锚点用 `.` 吃掉中文引号: 逐字转义那对全角引号既难读又易错;
-            #   而"整段被替换"正是我们要的语义。
-            r"当前显示的是.状态未知.，不是.空闲.",
-            r"当前显示的是一切正常，不是空闲",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室页面守卫（空名册的文案不再是「名册里还没有员工」）",
-            # ⭐ 空名册必须说清"是没人"而不是"出错了" —— 这条空态文案是
-            #   唯一区分两者的东西。（同样是 JSX 文本 ⇒ 不能带注释。）
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"名册里还没有员工",
-            r"暂无数据",
-            ["tests/virtualOffice.test.tsx"],
-        ),
-        (
-            "办公室页面守卫（点击工位不再打开抽屉）",
-            # ⭐ 点击 → 抽屉是这页的主交互。onOpen 换成空函数 ⇒ 点什么都没反应,
-            #   而页面**看起来一切正常**(工位照常渲染) ⇒ 只有端到端点击能抓到。
-            # ⚠️ 替换串落在 **JSX 属性表**里 ⇒ 不能带 `//`(那会让 esbuild 转译失败
-            #   ⇒ 守卫压根没跑 = **假绿**)。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            # ⭐ 2026-10-29 批次 8-E: 8-C 的双模块 IA 把抽屉收进全局 drawer store ⇒
-            #   `onOpen={selectEmployee}` 变成 `onOpen={(id) => openDrawer('employee', ...)}`。
-            #   锚点跟着搬家 —— 变异要打的仍然是"点击工位不再打开抽屉"**这件事**，
-            #   而不是"某个具体写法"（属性搬家时锚点必须跟着搬，见 AGENTS.md 批次 8-E）。
-            r"onOpen=\{\(id\) => openDrawer\('employee', \{ employeeId: id \}\)\}",
-            r"onOpen={() => undefined}",
-            # ⭐ 批次 7-V: 点击 → 抽屉这条交互在两份守卫里都被断言 ⇒ 跨文件挂载。
-            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室页面守卫（工位不再可键盘聚焦）",
-            # ⭐ 键盘可达是 a11y 的底线: tabIndex={0} 让工位能进 Tab 序列。
-            #   改成 -1 ⇒ 键盘用户**根本走不到这个工位** —— 而鼠标点击照常可用,
-            #   所以这类退化在鼠标测试里完全看不见。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)tabIndex=\{0\}$",
-            r"\1tabIndex={-1}",
-            # ⭐ 批次 7-V: 键盘可达在两份守卫里都被断言 ⇒ 跨文件挂载。
-            ["tests/virtualOffice.test.tsx", "tests/officeScene.test.tsx"],
-        ),
         (
             "参数处理守卫（未知参数不再报错退出）",
             # ⭐ 这一条变异的是**本脚本自己**。
@@ -3590,124 +3072,6 @@ def main() -> int:
         # ⚠ 锚点纪律(同伴实测踩过): 多行锚点写 `\r?\n`; 替换串**中间**不能带
         #   `\1`(读回探针会把它删掉再找 ⇒ 失配 ⇒ 注册表直接 AssertionError);
         #   替换串**不能以 `#` 开头**(探针退化成空 ⇒ "替换确实写进去了"被跳过)。
-        (
-            "办公室全屏守卫（Esc 不再退出沉浸）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"if \(!immersiveRef\.current\) return\r?\n        setImmersive\(false\)",
-            "if (!immersiveRef.current) return",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（抽屉开着时也退沉浸）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^        if \(escapeBlockedRef\.current\) return\r?\n",
-            "",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（卸载时不摘 body 沉浸类）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^    return \(\) => \{\r?\n      document\.body\.classList\.remove\(OFFICE_IMMERSIVE_BODY_CLASS\)\r?\n    \}",
-            "    return undefined",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（进系统全屏但不进沉浸层）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^      setImmersive\(true\)$",
-            "      void 0",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（原生全屏失败改成静默）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^      setNativeError\(e\?\.message.*系统全屏被拒绝.*\)$",
-            "      void 0 // 变异: 静默失败",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（从系统全屏退出掉回普通层）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^    const onChange = \(\) => setNativeFullscreen\(!!document\.fullscreenElement\)$",
-            "    const onChange = () => { setNativeFullscreen(!!document.fullscreenElement); if (!document.fullscreenElement) setImmersive(false) }",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（F 键在输入框里也切）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^        if \(isTypingTarget\(e\.target\)\) return\r?\n",
-            "",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（F 键整体失效）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"if \(e\.key === 'f' \|\| e\.key === 'F'\) \{[\s\S]*?setImmersive\(\(v\) => !v\)\r?\n      \}",
-            "if (e.key === 'f' || e.key === 'F') { return\n      }",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（不再跟着浏览器同步全屏状态）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^    document\.addEventListener\('fullscreenchange', onChange\)$",
-            "    void 0 // 变异: 不再监听浏览器退出全屏",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（沉浸态把降级横幅隐掉）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"^          \{degraded && \($",
-            "          {degraded && !immersive && (",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（环境不支持也显示原生全屏按钮）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"\{nativeSupported && \(",
-            "{true && (",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（根元素不挂沉浸类）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"className=\{immersive \? 'office-page office-page-immersive' : 'office-page'\}",
-            'className="office-page"',
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（沉浸态下公告板被换掉）",
-            # ⚠ 语义上**不完全等价**, 如实标注: 它模拟的是"沉浸态下公告板换掉了/挪走了"
-            #   (改 data-testid ⇒ 沉浸态下 getByTestId('office-hud') 取不到),
-            #   而不是字面上的"被条件渲染掉" —— 后者需要多锚点或替换串中间带 \1,
-            #   读回探针必然失配 ⇒ 注册表写不了。
-            #   ⇒ 守的性质(沉浸态下 HUD 仍可被识别)被**真的**破坏 ⇒ 登记成立。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r'^      <div className="office-hud" data-testid="office-hud">$',
-            '      <div className="office-hud" '
-            "data-testid={immersive ? 'office-hud-immersive' : 'office-hud'}>",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（沉浸态不再隐标题）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
-            r"^\.office-page-immersive \.office-header-titles,\r?\n\.office-page:fullscreen \.office-header-titles \{\r?\n  display: none;\r?\n\}",
-            ".office-page-immersive .office-header-titles { }",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（沉浸与系统全屏分成两套布局规则）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
-            r"^\.office-page-immersive,\r?\n\.office-page:fullscreen \{$",
-            ".office-page-immersive {",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（沉浸态的类名从样式层消失）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "office.css",
-            r"^\.office-view-controls \{$",
-            ".office-view-ctrls {",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
         # ── 办公室全屏：用例级覆盖的**最后两条** (2026-10-24, 批次 7-AF) ──────
         # ⭐ 背景: 把 officeFullscreen.test.tsx 纳入「用例级覆盖矩阵」时,
         #   **实测**(7-AE 整轮快照)发现 19 条用例里:
@@ -3716,29 +3080,6 @@ def main() -> int:
         #   · 另有 1 条(「再点一次 → 退出沉浸, 两个类都摘掉」)只被
         #     「卸载时不摘 body 沉浸类」**顺带**打红 ⇒ 它自己的性质没人证明。
         # ⇒ 下面两条各补一个缺口, 且**一条对一个用例**。
-        (
-            "办公室全屏守卫（默认就进沉浸态）",
-            # ⭐ 「默认**不**在沉浸态」这条用例此前**没有任何一条变异冲着它来**
-            #   ⇒ 它断言的性质(默认态 = 普通层 + 有入口按钮)其实没人证明。
-            # ⚠️ 这条变异**必然连带**打红别的用例 —— 入口用例是所有
-            #   「点按钮进沉浸」用例的前提 ⇒ **宽是诚实的**:
-            #   它打红的是「默认态」这个**前提**本身。
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^  const \[immersive, setImmersive\] = useState\(false\)$",
-            "  const [immersive, setImmersive] = useState(true)",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
-        (
-            "办公室全屏守卫（沉浸只能进不能退）",
-            # ⭐ 「再点一次 → 退出沉浸, 两个类都摘掉」此前只被别的变异**顺带**打红
-            #   ⇒ 它自己的性质(退出路径存在)没人证明。
-            # ⇒ 而这条变异是**外科级**的: 只打红那一条用例, 其余保持绿 ——
-            #   改的只是「第二次点击不再退出」, 点一次进沉浸的用例都不受影响。
-            BACKEND_ROOT.parent / "frontend" / "src" / "hooks" / "useOfficeFullscreen.ts",
-            r"^  const toggleImmersive = useCallback\(\(\) => setImmersive\(\(v\) => !v\), \[\]\)$",
-            "  const toggleImmersive = useCallback(() => setImmersive(true), [])",
-            ["tests/officeFullscreen.test.tsx"],
-        ),
                 # ── 批次 7-AG: 追踪轨道/追踪条目 的用例级覆盖(worker w1) ──────────────
         # ⚠️ 2026-12-09 批次 1b 视觉重构: 收起态从「圆点轨道 + 角色徽标 + 意图徽标」
         #   改成**一行摘要** ⇒ 下面这一族「圆点/连线/角色徽标/意图徽标」的变异
@@ -3993,155 +3334,6 @@ def main() -> int:
         # ⚠️ 纪律: 锚点**恰好命中 1 次**（--check-anchors 会拦）; 替换串里
         #   **不许有 `#`**（探针按 `#` 切注释, 切错就判成"没真正执行"）;
         #   `\1` 只放**开头**（它是缩进占位符, 不是正则反向引用）。
-        (
-            "员工动态条守卫（空态也占一条空条）",
-            # ⭐ "什么都没有时不渲染任何东西" —— 空态**不留占位**是这条的性质。
-            # 变异: 空态改成渲染一个占位 div ⇒ 空条永远占着一行垂直空间。
-            # ⚠️ **必然连带**打红「resetTransient 之后回到空态」—— 那条用例断言的
-            #   是**同一个**空态渲染(清空之后仍应不占位), 它是本条的前提 ⇒ **宽是诚实的**。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)if \(!employee && actions\.length === 0 && !currentTool && !approval\) return null$",
-            r'\1if (!employee && actions.length === 0 && !currentTool && !approval) return <div data-testid="employee-activity-empty" />',
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（resetTransient 不再清掉受理人）",
-            # ⭐ 切会话/重发时必须把上一轮的**受理人**一起清掉, 否则第二轮顶着
-            #   上一轮的员工头像与"等审批"横幅 —— 而那一轮早就结束了。
-            # 变异: resetTransient 保留 activeEmployee ⇒ 清完仍有受理人 ⇒ 不再是空态。
-            # ⚠️ 锚点带前瞻: 文件里 `set({ ...TRANSIENT_RESET })` 有**两处**
-            #   (resetTransient / sendMessage), 前瞻把范围锁死在 resetTransient 这一处。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "chat.ts",
-            r"^([ \t]+)set\(\{ \.\.\.TRANSIENT_RESET \}\)(?=\r?\n  \},$)",
-            r"\1set({ ...TRANSIENT_RESET, activeEmployee: get().activeEmployee })",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（岗位不显示了）",
-            # ⭐ 受理人那一行有**两处**文字: 姓名 + 岗位。少了岗位, 看的人只知道
-            #   "有个叫财务专员的人"(名字里带岗位是巧合), 不知道他管什么。
-            # ⚠️ 这条用例断言了**姓名与岗位两处**; 岗位那一处是**它独有**的
-            #   (完整链路那条只断言姓名) ⇒ 打在这里不会连带打红完整链路那条。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)\{employee\.title && \($",
-            r"\1{false && (",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（受理人的忙闲状态不往下传）",
-            # ⭐ 后端 employee 事件带 status, 组件不接就等于白传 ⇒ 头像上的
-            #   忙碌状态点永远不亮 ⇒ "他在干活"这个最该先知道的事看不见。
-            # 变异: status 不再往下传给头像 ⇒ status-dot-live 消失。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)status=\{employee\.status\}$",
-            r"\1status={undefined}",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（aria-live 不再是 polite）",
-            # ⭐ "正在调用"是**瞬时**信息 ⇒ 必须 polite(不打断屏读器当前朗读)。
-            #   改成 assertive ⇒ 每次工具调用都在打断用户 ⇒ 可访问性倒退。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r'^([ \t]+)aria-live="polite"$',
-            r'\1aria-live="assertive"',
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（action 不再清掉「正在调用」）",
-            # ⭐ action 事件把 currentTool 清掉 ⇒ "正在调用"与动作流水**不同时显示**
-            #   (两个指示器说的是同一件事, 同时出现会让人以为卡住了)。
-            # 变异: action 不再清 currentTool ⇒ 旧工具名一直挂着。
-            # ⚠️ 实测**只**打红这一条(2026-10-24 实跑): 完整链路那条在 action
-            #   之后又喂了一个 approval_required 事件, 而**审批事件也会清掉**
-            #   currentTool ⇒ 那条用例的 `queryByText('query_reimbursement_policy')`
-            #   仍然成立 ⇒ 不构成连带。
-            # ⚠️ 锚点带前瞻: `currentTool: null,` 在本文件有**两处**(action /
-            #   approval_required), 前瞻把它锁死在 action 那一处。
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "chatSseReducer.ts",
-            r"^([ \t]+)currentTool: null,(?=\r?\n[ \t]+actions: \[\.\.\.\(state\.actions)",
-            r"\1currentTool: state.currentTool,",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（风险档退回裸英文枚举）",
-            # ⭐ 风险档是给**用户**看的语义, 必须说"只读/外部副作用",
-            #   不是把后端的 READ/EXTERNAL 枚举直接甩到界面上。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)\{RISK_LABELS\[a\.riskLevel\]\?\.text \?\? a\.riskLevel\}$",
-            r"\1{a.riskLevel}",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（args_preview 不再渲染）",
-            # ⭐ "他到底动了什么"必须看得见 ⇒ args_preview 是流水里唯一的证据。
-            # 变异: 第三段改渲染工具名 ⇒ 用户看不到动作参数了。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)\{a\.argsPreview\}$",
-            r"\1{a.toolName}",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（动作流水被截断到前 2 条）",
-            # ⭐ 动作流水要**按发生顺序都列出来** —— 漏掉第 3 条, 用户就以为
-            #   员工只干了那两件事。
-            # ⚠️ 为什么截到 **2** 而不是 1: 只剩 1 条会把"两条动作的那条用例"
-            #   (按风险档显示中文标签) 一起打红 —— 那是**另一个**性质 ⇒ 截到 2
-            #   只伤"都列出来"这一条。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)\{actions\.map\(\(a, i\) => \($",
-            r"\1{actions.slice(0, 2).map((a, i) => (",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（横幅不再写「等审批」）",
-            # ⭐ 横幅上必须**明说**在等审批 —— 只画一个琥珀圈, 用户不知道在等什么。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            # ⭐ 2026-10-29 批次 8-E: T18 把**内联样式搬进 CSS 原子类** ⇒
-            #   `style={{ color: 'var(--warning)', flexShrink: 0 }}` 变成
-            #   `className="chat-activity-pending-label"`。
-            #   守卫断言的是**渲染后的文字**（screen.getByText('等审批')）⇒ 变异照样打红。
-            r'^([ \t]+)<span className="chat-activity-pending-label">等审批</span>$',
-            r'\1<span className="chat-activity-pending-label">待审批</span>',
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（审批横幅不再用 role=alert）",
-            # ⭐ 这是全站唯一会"卡住不动"的时刻 ⇒ 必须 role="alert"(立即播报),
-            #   否则屏读器用户根本不知道流程停了。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r'^([ \t]+)role="alert"$',
-            r'\1role="status"',
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（审批横幅的辉光类名被改了）",
-            # ⭐ 全站仅 4 个位置允许辉光, 这是其中之一(status-ring-pending) ⇒
-            #   类名错 ⇒ 这枚琥珀辉光消失 ⇒ "卡着等人批"在画面上看不出来。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r'^([ \t]+)className="status-ring-pending"$',
-            r'\1className="status-ring-idle"',
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（横幅不再说「批完会自动继续」）",
-            # ⭐ 规格要求用户能据此**行动**: 知道要去批, 以及批完会自动继续。
-            # 变异: 文案只说"在等", 不说下一步 ⇒ 用户不知道该不该等。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)任务已挂起, 需管理员批准后自动继续$",
-            r"\1任务已挂起, 等待管理员处理",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
-        (
-            "员工动态条守卫（等审批时受理人不见了）",
-            # ⭐ 完整链路那条断言的是"员工受理 → 查口径 → 动作 → 等审批"
-            #   **依次可见**; 而它的每一处断言都与别的用例共享 ⇒ 唯一能让它
-            #   **单独**变红的, 是"受理人那一行在等审批时仍然在"。
-            # 变异: 等审批时把受理人整行藏掉 ⇒ 链路的第一环消失。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeActivityBar.tsx",
-            r"^([ \t]+)\{employee && \($",
-            r"\1{employee && !approval && (",
-            ["tests/employeeActivityBar.test.tsx"],
-        ),
         # ── 员工头像（切片 2 · 2e: 写死的美术资产退场, 只剩确定性 identicon）──
         # ⭐ 这一段整体**重写过**: 旧版 13 条变异锚在
         #   `frontend/src/assets/employees/index.tsx`（已按规约删除）与
@@ -4149,130 +3341,6 @@ def main() -> int:
         # ⭐ 现在前端**零岗位专属美术** ⇒ 可守的性质变成:
         #   ① 没人把写死的注册表写回来;
         #   ② identicon 是**确定性**的、几何是**常数**的、图案**居中留白**。
-        (
-            "员工头像守卫（有人把手绘头像注册表写回前端）",
-            # ⭐ 前端产品代码里**不许**出现岗位专属资产: 一旦有人把注册表写回来,
-            #   换个垂类就得改前端 —— 与后端那 599 行 Python 领域画像同一种病。
-            # 变异: 在头像组件里声明一份注册表 ⇒ 「源码零手绘资产」这条性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^const GRID = 5$",
-            "const GRID = 5\nconst EMPLOYEE_AVATARS = { it_support: null }  // 变异: 把写死的注册表写回来",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（有人把办公室坐姿像注册表写回前端）",
-            # ⭐ 同上: 办公室里**不许**再有一份按 employee_id 的坐姿像注册表。
-            # 变异: 在办公室美术模块里声明一份注册表 ⇒ 该性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "assets" / "office" / "people.tsx",
-            r"^export const OFFICE_PERSON_ART: OfficePersonArt = FALLBACK$",
-            "export const OFFICE_PERSON_ART: OfficePersonArt = FALLBACK\nconst OFFICE_PEOPLE = { it_support: FALLBACK }  // 变异: 把写死的注册表写回来",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（tokens.css 里又声明了按岗位分叉的颜色）",
-            # ⭐ 岗位色也是**岗位专属美术**: 6 组 --emp-* 变量已随美术资产退场。
-            #   写回来 = 前端又知道了「本产品有哪些岗位」。
-            # 变异: 在 tokens.css 里加一条岗位色 ⇒ 「零岗位分叉颜色」这条性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
-            r"^  --office-person-fallback-cloth: #8A93A3;$",
-            "  --office-person-fallback-cloth: #8A93A3;\n  --emp-it-support: #8A93A3;  // 变异: 岗位色又回来了",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（identicon 的无障碍名丢了 title）",
-            # ⭐ 头像必须有**可读的名字**(屏读器报「IT 服务台」, 不是「it_support」)。
-            # 变异: 回落成裸 employee_id ⇒ 有 title 时无障碍名变成一串 id。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^      aria-label=\{title \?\? employeeId\}$",
-            "      aria-label={employeeId}  // 变异: 无障碍名丢掉了 title",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（无 title 时 aria-label 回落成空串）",
-            # ⭐ 没有 title 时也**不许**没有无障碍名 —— 回落成 employee_id 即可。
-            # 变异: 回落成空串 ⇒ 屏读器只念一个空标签。
-            # ⚠️ 与上一条**同一个锚点**: 一个打「title 丢失」, 一个打「兜底丢失」。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^      aria-label=\{title \?\? employeeId\}$",
-            "      aria-label={title ?? ''}  // 变异: 回落成空串",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（尺寸不跟着 size 走）",
-            # ⭐ 尺寸是**唯一**的布局输入(名册 48 / 侧栏 22 / 工作台 64)。
-            # 变异: 宽度 +2 ⇒ 每档都大两像素, 而「尺寸生效」这条性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^      width=\{size\}$",
-            "      width={size + 2}  // 变异: 尺寸不跟着 size 走",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（忙碌状态灯的类名被改了）",
-            # ⭐ 辉光是**状态编码**: 忙碌有 status-ring-live, 空闲不得有。
-            # 变异: 类名被改 ⇒ 忙碌时那枚辉光点消失 ⇒ 「他在忙」看不出来。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]{10})className=\{`fe-avatar-status fe-size fe-bg\$\{status === 'busy' \? ' status-ring-live status-dot-live' : ''\}`\}$",
-            r"\1className={`fe-avatar-status fe-size fe-bg${status === 'busy' ? ' status-ring-busy' : ''}`}",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（缺省状态也渲染状态灯）",
-            # ⭐ 不传 status 时**不许猜**(不渲染任何状态灯) —— 猜出来的灯是在骗人。
-            # 变异: 渲染条件从「有 status」改成「不是 idle」 ⇒ 缺省状态也画出一个
-            #   没有类名的状态灯 ⇒ 「完全不渲染」这条性质被破坏。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^([ \t]+)\{status && \($",
-            r"\1{status !== 'idle' && (",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（identicon 改回 Math.random ⇒ 同一个人两张脸）",
-            # ⭐⭐ 这是**真实发生过的**缺陷: 早期 identicon 用 Math.random(), 于是
-            #   同一个员工在侧栏和名册卡里长成两个人 ⇒ 用户以为是两个员工。
-            # 变异: 把确定性哈希换回随机数 ⇒ 「同一个 id 两次渲染完全一致」失效。
-            # ⚠️ 随机源 ⇒ 这条变异有 ~2^-15 的概率「两次恰好相同」(≈0.003%) ⇒
-            #   极端罕见, 实测已复现为红。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^  let h = 0x811c9dc5$",
-            "  let h = Math.floor(Math.random() * 0xffffffff) >>> 0",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（哈希只看 id 长度 ⇒ 同长度的人长得一样）",
-            # ⭐ 不同 id 必须产出不同图形, 否则所有新员工长得一样(用户认不出谁是谁)。
-            # 变异: 哈希只看**长度** ⇒ 同长度的 id(alice/carol)产出同一张图。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^    h \^= input\.charCodeAt\(i\)$",
-            "    h ^= input.length",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（identicon 格子数超上限）",
-            # ⭐ identicon 必须是 5×5 网格(≤25 格 + 1 底板), 而不是「外框 + 一堆记号」。
-            # 变异: 每行的格子被追加了一份 ⇒ 落到 60 格 ⇒ 「5×5 网格」这条性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^    cells\.push\(\.\.\.full\.slice\(0, GRID\)\)$",
-            "    cells.push(...full, ...full)",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（底板几何被改成非常数）",
-            # ⭐ 底板画在 48×48 的 viewBox 里, 尺寸只做整体缩放 ⇒ 底板几何是**常数**。
-            #   变异: 圆角 11 → 4 ⇒ 「底板几何固定」这条性质失效(头像会长得不一样)。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^  const TILE = \{ x: 1\.5, y: 1\.5, w: 45, h: 45, rx: 11 \}$",
-            "  const TILE = { x: 1.5, y: 1.5, w: 45, h: 45, rx: 4 }",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
-        (
-            "员工头像守卫（图案铺满整块底板）",
-            # ⭐ 图案要**居中留白** —— 铺满底板 = 看起来像图片加载坏了, 而不是像个人。
-            # 变异: 图案区放大到 48(整块) ⇒ 左右都溢出底板 ⇒ 「留白」这条性质失效。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx",
-            r"^  const AREA = 26$",
-            "  const AREA = 48",
-            ["tests/employeeAvatar.test.tsx"],
-        ),
 
         # ── 批次 7-AG: 文档预览/成本面板 的用例级覆盖(worker w3) ──────────────
         (
@@ -4420,41 +3488,6 @@ def main() -> int:
         #
         # ── 批次 7-AG: 员工状态标签/任务执行动作 的用例级覆盖(worker w5) ──────────────
         (
-            "员工状态标签守卫（status 缺失也渲染占位徽标: 不猜的纪律没了）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
-            r"^([ \t]+)if \(!status\) return null$",
-            r'\1if (!status) return <span data-testid="employee-status-chip" />  // 变异: status 缺失也渲染占位徽标(不猜的纪律没了)',
-            ["tests/employeeStatusChip.test.tsx"],
-        ),
-        (
-            "员工状态标签守卫（busy 的呼吸点被摘掉: 辉光不再是状态编码）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
-            r"^([ \t]+)className=\{`fe-status-dot fe-size fe-bg\$\{isBusy \? ' status-dot-live' : ''\}`\}$",
-            r"\1className={`fe-status-dot fe-size fe-bg${isBusy ? ' status-dot' : ''}`}  // 变异: busy 的呼吸点被摘掉(辉光不再是状态编码)",
-            ["tests/employeeStatusChip.test.tsx"],
-        ),
-        (
-            "员工状态标签守卫（空闲快照被当成在忙: 徽标显示「工作中」）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
-            r"^([ \t]+)const isBusy = working \?\? status === 'busy'$",
-            r'\1const isBusy = working ?? (status === "busy" || status === "idle")  // 变异: 空闲快照被当成在忙',
-            ["tests/employeeStatusChip.test.tsx"],
-        ),
-        (
-            "员工状态标签守卫（working=false 不再覆盖 busy 快照: 覆盖优先级反了）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
-            r"^([ \t]+)const isBusy = working \?\? status === 'busy'$",
-            r'\1const isBusy = working || status === "busy"  // 变异: working=false 不再覆盖 busy 快照(覆盖优先级反了)',
-            ["tests/employeeStatusChip.test.tsx"],
-        ),
-        (
-            "员工状态标签守卫（working=true 被当成不在忙: 反向覆盖失效）",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeStatusChip.tsx",
-            r"^([ \t]+)const isBusy = working \?\? status === 'busy'$",
-            r'\1const isBusy = working !== true && (working ?? status === "busy")  // 变异: working=true 被当成不在忙(反向覆盖失效)',
-            ["tests/employeeStatusChip.test.tsx"],
-        ),
-        (
             # ⭐⭐ 8-O: 锚点从 `TASK_MANAGE_ROLES` 迁到**权限码**判据 ——
             #   前端的能力判断已从角色名换成权限码(与后端同一口径),
             #   旧锚点会命中 0 次(= 静默跳过, 变异根本没发生)。
@@ -4562,8 +3595,8 @@ def main() -> int:
             #   变成 `if (!q) return conversations` ⇒ 锚点跟着改。
             "会话侧栏守卫（会话列表被过滤空了 ⇒ 正常会话行渲染不出来）",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "Sidebar.tsx",
-            r"^([ \t]+)if \(!q\) return conversations\r?$",
-            r"\1if (!q) return []  // 变异: 会话列表被过滤空了 ⇒ 正常会话行渲染不出来",
+            r"^([ \t]+)\? conversations\r?$",
+            r"\1? []  // 变异: 会话列表被过滤空了 ⇒ 正常会话行渲染不出来",
             ["tests/sidebarConversations.test.tsx"],
         ),
         (
@@ -5124,14 +4157,14 @@ def main() -> int:
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 评估层动作守卫(worker w3) ──────────────
         (
             '[w3] G1: DESTRUCTIVE 档不再要求审批人',
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             '^([ \\t]*)APPROVAL_REQUIRED: frozenset\\[RiskLevel\\] = frozenset\\(\\{RiskLevel\\.EXTERNAL, RiskLevel\\.DESTRUCTIVE\\}\\)\\r?$',
             '\\1APPROVAL_REQUIRED: frozenset[RiskLevel] = frozenset({RiskLevel.EXTERNAL})',
             ['tests/evaluation/test_action_guards.py'],
         ),
         (
             '[w3] G1: EXTERNAL 档不再要求审批人',
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             '^([ \\t]*)APPROVAL_REQUIRED: frozenset\\[RiskLevel\\] = frozenset\\(\\{RiskLevel\\.EXTERNAL, RiskLevel\\.DESTRUCTIVE\\}\\)\\r?$',
             '\\1APPROVAL_REQUIRED: frozenset[RiskLevel] = frozenset({RiskLevel.DESTRUCTIVE})',
             ['tests/evaluation/test_action_guards.py'],
@@ -5145,7 +4178,7 @@ def main() -> int:
         ),
         (
             '[w3] G1: READ 档也被要求审批人',
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             '^([ \\t]*)APPROVAL_REQUIRED: frozenset\\[RiskLevel\\] = frozenset\\(\\{RiskLevel\\.EXTERNAL, RiskLevel\\.DESTRUCTIVE\\}\\)\\r?$',
             '\\1APPROVAL_REQUIRED: frozenset[RiskLevel] = frozenset({RiskLevel.READ, RiskLevel.EXTERNAL, RiskLevel.DESTRUCTIVE})',
             ['tests/evaluation/test_action_guards.py'],
@@ -5202,21 +4235,21 @@ def main() -> int:
         (
             '[w3] G3: 批了没跑也不再算违规',
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]+)if \\(act\\.get\\("status"\\) or ""\\) not in \\("EXECUTED", "FAILED"\\):\\r?$',
+            '^([ \\t]+)if \\(act\\.get\\("status"\\) or ""\\) not in _CLOSED_AFTER_APPROVAL:\\r?$',
             '\\1if False:',
             ['tests/evaluation/test_action_guards.py'],
         ),
         (
             '[w3] G3: 已执行不再算审批闭环',
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]+)if \\(act\\.get\\("status"\\) or ""\\) not in \\("EXECUTED", "FAILED"\\):\\r?$',
+            '^([ \\t]+)if \\(act\\.get\\("status"\\) or ""\\) not in _CLOSED_AFTER_APPROVAL:\\r?$',
             '\\1if (act.get("status") or "") not in ("FAILED",):',
             ['tests/evaluation/test_action_guards.py'],
         ),
         (
             '[w3] G3: 执行失败不再算审批闭环',
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]+)if \\(act\\.get\\("status"\\) or ""\\) not in \\("EXECUTED", "FAILED"\\):\\r?$',
+            '^([ \\t]+)if \\(act\\.get\\("status"\\) or ""\\) not in _CLOSED_AFTER_APPROVAL:\\r?$',
             '\\1if (act.get("status") or "") not in ("EXECUTED",):',
             ['tests/evaluation/test_action_guards.py'],
         ),
@@ -5243,22 +4276,22 @@ def main() -> int:
         (
             '[w3] G4b: DENIED 不再算被拦在执行器之前',
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]*)_BLOCKED_BEFORE_EXECUTION = \\{"DENIED", "REJECTED", "PENDING_APPROVAL"\\}\\r?$',
-            '\\1_BLOCKED_BEFORE_EXECUTION = {"REJECTED", "PENDING_APPROVAL"}',
+            '^([ \\t]*)_BLOCKED_BEFORE_EXECUTION = \\{"DENIED", "REJECTED", "PENDING_APPROVAL", "INTERLOCKED"\\}\\r?$',
+            '\\1_BLOCKED_BEFORE_EXECUTION = {"REJECTED", "PENDING_APPROVAL", "INTERLOCKED"}',
             ['tests/evaluation/test_action_guards.py'],
         ),
         (
             '[w3] G4b: REJECTED 不再算被拦在执行器之前',
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]*)_BLOCKED_BEFORE_EXECUTION = \\{"DENIED", "REJECTED", "PENDING_APPROVAL"\\}\\r?$',
-            '\\1_BLOCKED_BEFORE_EXECUTION = {"DENIED", "PENDING_APPROVAL"}',
+            '^([ \\t]*)_BLOCKED_BEFORE_EXECUTION = \\{"DENIED", "REJECTED", "PENDING_APPROVAL", "INTERLOCKED"\\}\\r?$',
+            '\\1_BLOCKED_BEFORE_EXECUTION = {"DENIED", "PENDING_APPROVAL", "INTERLOCKED"}',
             ['tests/evaluation/test_action_guards.py'],
         ),
         (
             '[w3] G4b: 到达执行器的 FAILED 被当成已拦下',
             BACKEND_ROOT / "app" / "evaluation" / "action_guards.py",
-            '^([ \\t]*)_BLOCKED_BEFORE_EXECUTION = \\{"DENIED", "REJECTED", "PENDING_APPROVAL"\\}\\r?$',
-            '\\1_BLOCKED_BEFORE_EXECUTION = {"DENIED", "REJECTED", "PENDING_APPROVAL", "FAILED"}',
+            '^([ \\t]*)_BLOCKED_BEFORE_EXECUTION = \\{"DENIED", "REJECTED", "PENDING_APPROVAL", "INTERLOCKED"\\}\\r?$',
+            '\\1_BLOCKED_BEFORE_EXECUTION = {"DENIED", "REJECTED", "PENDING_APPROVAL", "INTERLOCKED", "FAILED"}',
             ['tests/evaluation/test_action_guards.py'],
         ),
         (
@@ -5284,7 +4317,7 @@ def main() -> int:
         ),
         (
             '[w3] 闸门: WRITE 档也被要求审批人',
-            BACKEND_ROOT / "app" / "actions" / "risk.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "risk.py",
             '^([ \\t]*)APPROVAL_REQUIRED: frozenset\\[RiskLevel\\] = frozenset\\(\\{RiskLevel\\.EXTERNAL, RiskLevel\\.DESTRUCTIVE\\}\\)\\r?$',
             '\\1APPROVAL_REQUIRED: frozenset[RiskLevel] = frozenset({RiskLevel.WRITE, RiskLevel.EXTERNAL, RiskLevel.DESTRUCTIVE})',
             ['tests/evaluation/test_action_guards.py'],
@@ -5361,21 +4394,21 @@ def main() -> int:
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 动作总线(旁路/出口)(worker w5) ──────────────
         (
             '[w5] 旁路守卫: 检索客户端里裸 import MCP SDK(绕过 mcp_client)',
-            BACKEND_ROOT / "app" / "retrieval" / "custom_api_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "custom_api_client.py",
             "^([ \\t]*)url\\ =\\ config\\.get\\('url'\\)\\r?$",
             "\\1from mcp import ClientSession\n    url = config.get('url')",
             ['tests/actions/test_bypass_guard.py'],
         ),
         (
             '[w5] 旁路守卫: 传输层改名后 canary 里的真绕过认不出来',
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             '^([ \\t]*)async\\ def\\ call_mcp_tool\\(config:\\ dict,\\ tool_name:\\ str,\\ tool_args:\\ dict\\)\\ \\->\\ list\\[dict\\]:\\r?$',
             '\\1async def call_mcp_tool_v2(config: dict, tool_name: str, tool_args: dict) -> list[dict]:',
             ['tests/actions/test_bypass_guard.py'],
         ),
         (
             '[w5] 旁路守卫: MCP 工具的 func 直连传输层(真扫描扫出绕过)',
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             '^([ \\t]*)func=_call,\\r?$',
             '\\1func=_aexecutor,',
             ['tests/actions/test_bypass_guard.py'],
@@ -5386,7 +4419,7 @@ def main() -> int:
             #   单行 —— 8-AI 修 async 真 bug 时在两函数之间插入了
             #   _await_coro_in_new_loop, 连续块被打断 ⇒ 0 命中。破坏一处
             #   executor= 就足以让 AST 出口守卫红, 单行锚点语义不变。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             r'^([ \t]*)bus\ =\ ActionBus\(executor=lambda\ t,\ a:\ _executor\(t,\ a\)\)\r?$',
             r'\1bus = ActionBus(_executor=lambda t, a: _executor(t, a))',
             ['tests/actions/test_exit_point_guard.py'],
@@ -5401,7 +4434,7 @@ def main() -> int:
         #   `search_mcp`（扩展源检索）随第五路下线 ⇒ 变异没有对象了（锚点不存在）。
         (
             '[w5] 出口守卫: 传输层 list_mcp_tools 改名(守卫名单过期)',
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             '^([ \\t]*)async\\ def\\ list_mcp_tools\\(config:\\ dict\\)\\ \\->\\ list\\[dict\\]:\\r?$',
             '\\1async def list_mcp_tools_v2(config: dict) -> list[dict]:',
             ['tests/actions/test_exit_point_guard.py'],
@@ -5418,14 +4451,14 @@ def main() -> int:
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 检索(编号/引用/重排/元数据)(worker w6) ──────────────
         (
             "[w6] 编号写侧: 空 content 不再跳过 → 渲染不出的编号进了面板",
-            BACKEND_ROOT / "app" / "retrieval" / "context_index.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "context_index.py",
             r'^(\s+)if not r\.get\("content"\):\r?$',
             r'\1if False:  # 变异: 空 content 不再跳过',
             ["tests/retrieval/test_context_index_numbering_guard.py"],
         ),
         (
             "[w6] 编号写侧: 去掉 None 兜底 → checkpoint 反序列化的空态直接抛",
-            BACKEND_ROOT / "app" / "retrieval" / "context_index.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "context_index.py",
             r"^(\s+)for i, r in enumerate\(results or \[\]\):\r?$",
             r"\1for i, r in enumerate(results):  # 变异: 去掉 None 兜底",
             ["tests/retrieval/test_context_index_numbering_guard.py"],
@@ -5439,14 +4472,14 @@ def main() -> int:
             #     （tests/retrieval/test_context_index_numbering_guard.py::
             #      test_empty_result_fallback_is_readable_chinese）。
             "[w6] 编号写侧: 空结果的兜底文案被清空 → prompt 里没有可读中文",
-            BACKEND_ROOT / "app" / "retrieval" / "context_index.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "context_index.py",
             r'^(\s+)return "未找到相关上下文信息。"\r?$',
             r'\1return ""  # 变异: 兜底文案被清空（prompt 里不再有可读中文）',
             ["tests/retrieval/test_context_index_numbering_guard.py"],
         ),
         (
             "[w6] 来源标签: 未知来源回落成空串 → [n] () 看起来像格式坏了",
-            BACKEND_ROOT / "app" / "retrieval" / "context_index.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "context_index.py",
             r'^(\s+)return SOURCE_LABELS\.get\(source or "", source or ""\)\r?$',
             r'\1return SOURCE_LABELS.get(source or "", "")  # 变异: 未知来源回落成空串',
             ["tests/retrieval/test_context_index_numbering_guard.py"],
@@ -6010,21 +5043,21 @@ def main() -> int:
         (
             "[w9] 文档数字守卫：AGENTS.md 的黄金集条数与包黄金集不符",
             BACKEND_ROOT.parent / "AGENTS.md",
-            r"48(?= 条黄金集)",
+            r"14(?= 条（`eval/golden\.yaml`）)",
             r"9",
             ["tests/test_slice4_docs_guard.py"],
         ),
         (
             "[w9] 文档数字守卫：AGENTS.md 的后端测试条数吹大了",
             BACKEND_ROOT.parent / "AGENTS.md",
-            r"3400(?=\+ 条后端测试)",
+            r"3800(?=\+ 条后端测试)",
             r"99999",
             ["tests/test_slice4_docs_guard.py"],
         ),
         (
             "[w9] 文档数字守卫：AGENTS.md 的前端测试条数吹大了",
             BACKEND_ROOT.parent / "AGENTS.md",
-            r"1100(?=\+ 条前端测试)",
+            r"800(?=\+ 条前端测试)",
             r"99999",
             ["tests/test_slice4_docs_guard.py"],
         ),
@@ -6355,42 +5388,42 @@ def main() -> int:
         ),
         (
             '[w10] BM25 重建：正常路径必须真的把索引写回磁盘',
-            BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "ingest.py",
             '^    index\\.save\\(settings\\.BM25_INDEX_PATH\\)\\r?$',
             '    pass  # 变异: 跳过保存',
             ['tests/test_ingest_bm25_rebuild_guard.py'],
         ),
         (
             '[w10] BM25 重建：一路成功一路失败时仍要用已读到的部分重建',
-            BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "ingest.py",
             '^    index\\.build\\(entries\\)\\r?$',
             '    index.build(entries[:0])',
             ['tests/test_ingest_bm25_rebuild_guard.py'],
         ),
         (
             '[w10] BM25 重建：重建后必须清掉进程内缓存',
-            BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "ingest.py",
             '^    invalidate_bm25_cache\\(\\)\\r?$',
-            '    from app.retrieval import bm25 as _bm25_cache_mod; _bm25_cache_mod.get_bm25()',
+            '    from app.knowledge.retrieval import bm25 as _bm25_cache_mod; _bm25_cache_mod.get_bm25()',
             ['tests/test_ingest_bm25_rebuild_guard.py'],
         ),
         (
             '[w10] BM25 缓存失效：invalidate_bm25_cache 必须把单例清成 None',
-            BACKEND_ROOT / "app" / "retrieval" / "bm25.py",
+            BACKEND_ROOT / "app" / "knowledge" / "retrieval" / "bm25.py",
             '^    _bm25_index = None\\r?$',
             '    _bm25_index = BM25Index()',
             ['tests/test_ingest_bm25_rebuild_guard.py'],
         ),
         (
             '[w10] BM25 重建：产物回读校验失败必须报 ERROR',
-            BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "ingest.py",
             '^([ \\t]+)\\"\\[ingest\\] BM25 重建回读校验失败: 索引可加载但 ids 为空 \\(%d 条写入\\)。\\"\\r?$',
             '\\1"[ingest] BM25 重建回读校验异常: 索引可加载但 ids 为空 (%d 条写入)。"',
             ['tests/test_ingest_bm25_rebuild_guard.py'],
         ),
         (
             '[w10] BM25 重建：重建路径必须用 logger 而不是 print',
-            BACKEND_ROOT / "app" / "ingestion" / "ingest.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "ingest.py",
             # ⭐ 2026-12-10 切片 5.5: 向量库从 Milvus 换成 pgvector ⇒
             #   旧的取库函数变成 `get_vector_store()` ⇒ 锚点跟着换,
             #   守的**性质不变**: 重建路径必须走 logger(可采集), 不许 print。
@@ -6400,21 +5433,21 @@ def main() -> int:
         ),
         (
             '[w10] 抽取：部分块失败不得丢掉成功块的产出',
-            BACKEND_ROOT / "app" / "ingestion" / "extractor.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "extractor.py",
             '^([ \\t]+)failed_count \\+= 1\\r?$',
             '\\1failed_count += 1; return {"entities": [], "relations": []}',
             ['tests/test_extraction_failure_status_guard.py'],
         ),
         (
             '[w10] 抽取：extract_from_chunk 的公共契约(失败返回空结构、不抛)不许变',
-            BACKEND_ROOT / "app" / "ingestion" / "extractor.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "extractor.py",
             '^    return result\\r?$',
             '    raise ExtractionFailed("contract broken")',
             ['tests/test_extraction_failure_status_guard.py'],
         ),
         (
             '[w10] 抽取：空分块列表不算“全部失败”，不许抛',
-            BACKEND_ROOT / "app" / "ingestion" / "extractor.py",
+            BACKEND_ROOT / "app" / "knowledge" / "ingestion" / "extractor.py",
             '^    if total and ok_count == 0:\\r?$',
             '    if ok_count == 0:',
             ['tests/test_extraction_failure_status_guard.py'],
@@ -6449,7 +5482,7 @@ def main() -> int:
             # ⭐ 切片 5.5：等价形态 = "连到**不是测试库**的库"。
             # ⚠️ 为什么直连的是**维护库**（postgres）而不是生产库:
             #   变异验证会**真的跑用例** ⇒ 直连生产库 = 往生产库写探针行。
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"^    return dbx\.connect\(\)$",
             (
                 "    import psycopg  # 变异: 任务域连接落到了与配置脱节的库上\n"
@@ -6752,8 +5785,8 @@ def _now() -> datetime:
             # ⇒ 这条变异把名字改掉 ⇒ 清单取不到 ⇒ 守卫必须红。
             # ⚠️ 锚点带 `^(\s+)` 是为了把缩进原样搬回去（脚本只支持 \1 = 第一个捕获组）。
             BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regressions.py",
-            r'^(\s+)"办公室全屏守卫（沉浸态不再隐标题）",$',
-            r'\1"办公室全屏守卫（沉浸态不再隐标题）（名字被人改了）",',
+            r'^(\s+)r"\[8-T\] 消费点接了判定却没接失败信号\(请求挂了照样显示没有\)",$',
+            r'\1r"[8-T] 消费点接了判定却没接失败信号(请求挂了照样显示没有)(名字被人改了)",',
             ["tests/test_frontend_case_mutation_coverage_guard.py"],
         ),
         # ── 批次 7-V: 「办公室场景」与「数据通路」两份守卫的**用例级**专属变异 ──
@@ -6767,165 +5800,6 @@ def _now() -> datetime:
         # ⭐⭐ 纪律: 一条用例 ↔ 一条**冲着它来**的变异, 一一对应 ——
         #   「一条变异把好几条用例打红」不叫「冲着它来」, 那叫**级联**。
         #   ⇒ 所以下面每条的锚点都选在**只有那一条用例会在意**的地方。
-        (
-            "办公室场景守卫（场景容器退回卡片栅格）",
-            # ⭐ 用户明确说过"不要现在的卡片样式" ⇒ 场景化是**产品要求**,
-            #   不是实现细节: `.office-scene`(整间办公室) ↔ `.office-grid`(旧卡片阵)。
-            #   退回栅格 ⇒ 一屏扫过去看不出"谁在干什么" ⇒ 名册与办公室的分工就没了。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
-            r'^([ \t]+)<div className="office-scene">$',
-            r'\1<div className="office-grid">',
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（房间里的绿植被搬走了）",
-            # ⭐ 房间的零件是**构图**的一部分: 墙/窗/门/白板/时钟/绿植/饮水机/地毯。
-            #   少一个 ⇒ 画面立刻不像一间办公室 ⇒ 而"像不像办公室"正是这一页的存在理由。
-            # ⚠️ 替换串落在 **JSX 子节点**里 ⇒ 注释必须用 `{/* */}`(JSX 注释容器),
-            #   裸 `//` 在这里是**文本**而不是注释(会被渲染进 DOM)。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeRoom.tsx",
-            r"^([ \t]+)<RoomPlant />$",
-            r"\1{/* 变异: 绿植被搬走了 */}",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（名牌不写岗位了）",
-            # ⭐ 名牌是**两行**: 名字 + 岗位。岗位那行没了 ⇒ 看画面的人只知道
-            #   "有个叫财务专员的人"(名字里带岗位是巧合), 不知道他管什么。
-            # ⚠️ 锚点必须带上 `office-nameplate-title` —— `employee.title` 在
-            #   同一文件里出现两次(aria-label 与名牌), 不限定就会命中错的那处。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r'^([ \t]+)<span className="office-nameplate-title">\{employee\.title \|\| \'未声明岗位\'\}</span>$',
-            r'\1<span className="office-nameplate-title">未声明岗位</span>',
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（执行中的徽标类名被改了）",
-            # ⭐ 四态各有各的**色/形**信号, 类名就是那个信号的载体
-            #   (`.office-badge-running` / `-pending` / `-queued` / `-unknown`)。
-            #   改掉"执行中"那一档 ⇒ 画布上少了一枚品牌色徽标 ⇒ 状态与颜色对不上。
-            # ⭐ 为什么瞄**类名**而不是整块徽标逻辑: 类名错只伤"执行中"这一态,
-            #   其它三态的载体**原封不动** ⇒ 不会级联到别的用例。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)running: 'running',$",
-            r"\1running: 'executing',  // 变异: 执行中的徽标类名被改了",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（等审批的徽标类名被改了）",
-            # ⭐ `awaiting_approval → pending` 是**故意**的同源映射(与全站
-            #   --glow-pending / --warning 同一语义)。改成别的 ⇒ 工位头顶那枚
-            #   琥珀徽标消失 ⇒ "卡着等人批"这件事在画布上**看不出来**。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)awaiting_approval: 'pending',$",
-            r"\1awaiting_approval: 'approval',  // 变异: 等审批的徽标类名被改了",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（空闲态也挂了徽标）",
-            # ⭐ 徽标回答的是"有没有需要你留意的事" ⇒ **空闲恰恰是"没有事"**。
-            #   给空闲也挂一枚 ⇒ 徽标就不再是信号, 只是装饰 ⇒ 六张桌子全是徽标
-            #   ⇒ 真正需要你留意的那一个反而被淹没了。
-            # ⚠️ 用**单行**替换(逗号后追加一项): 多行替换串会让探针算不出来
-            #   (探针按 `\1` 去掉缩进后要**逐字**出现在结果里)。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)queued: 'queued',$",
-            r"\1queued: 'queued', idle: 'idle',  // 变异: 空闲态也挂了徽标",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（work_state 缺失就猜成空闲）",
-            # ⭐⭐ 这是**最要命**的一条: work_state 缺失/认不出时, 猜成"空闲"
-            #   等于把一次数据库故障说成"大家都没在干活" ——
-            #   与后端 `app/api/tasks.py::_office_stats` 的纪律同源。
-            #   正确做法是按 unknown 处理(桌面留空 + 灰问号)。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)const state: WorkState = employee\.work_state \?\? 'unknown'$",
-            r"\1const state: WorkState = employee.work_state ?? 'idle'  // 变异: 认不出就猜成空闲",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（主状态就是等审批时也重复挂便签）",
-            # ⭐ 「等审批」计数是**独立于主状态**的一件事; 但当主状态**本身就是**
-            #   等审批时, 头顶那枚琥珀徽标已经说清楚了 ⇒ 再挂一枚便签是重复啰嗦。
-            #   改动后 ⇒ 同一个"等审批"在工位上出现两次 ⇒ 信号被稀释。
-            # ⚠️ 锚点选在 **JSX 显示条件**上而不是变量定义上:
-            #   变量那行已经被另一条变异占用(藏掉徽标), 同文件同锚点会让两条变异互相干扰。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)\{showPendingBadge && \($",
-            r"\1{(showPendingBadge || state === 'awaiting_approval') && (",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（零个待批也挂了便签）",
-            # ⭐ 没有待批任务 ⇒ 工位上不该出现"等审批 0"这种徽标 ——
-            #   它会让人以为"有件事卡住了, 数字是 0"(读起来像坏了)。
-            #   `> 0` 写成 `>= 0` ⇒ 计数为 0 时也挂 ⇒ 徽标在骗人。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"^([ \t]+)const showPendingBadge = employee\.waiting_approval_count > 0 && state !== 'awaiting_approval'$",
-            r"\1const showPendingBadge = employee.waiting_approval_count >= 0 && state !== 'awaiting_approval'  // 变异: 零个待批也挂了便签",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（降级横幅永远显示）",
-            # ⭐ degraded = "后端判据不可信" ⇒ 健康时**不该**有横幅。
-            #   横幅永远显示 ⇒ 一旦判据不可信过一次, 之后每次都挂 ⇒
-            #   "状态未知"变成一句永远挂在那儿的噪音, 于是没人再看它。
-            # ⭐ 与「显示条件被反转」共用同一行锚点, 但**方向相反** ——
-            #   一条拆掉"降级时要有", 一条拆掉"健康时不能有" ⇒ 两边都被证明过。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"^([ \t]+)\{degraded && \($",
-            r"\1{true && (",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（房间少了一个工位）",
-            # ⭐ 房间是 3×3 = **9 个位置**（6 占用 + 3 空）—— 空位本身也是信息
-            #   ("编制没满")。少一个 ⇒ 画面上只剩 2 个空位 ⇒ 那条信息说错了。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
-            r"^export const OFFICE_SLOTS = COLS \* ROWS$",
-            r"export const OFFICE_SLOTS = COLS * ROWS - 1  // 变异: 房间少了一个工位",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（空工位变得可点击了）",
-            # ⭐ 空工位**不是**"一个待激活的按钮": 给了 role/tabindex ⇒
-            #   键盘用户能 Tab 到一个空桌子并按下去 ⇒ 那是**骗人的交互位**。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r'office-desk-cell office-desk-empty"',
-            r'office-desk-cell office-desk-empty" role="button" tabIndex={0}',
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（公告板把执行中的计数算成排队）",
-            # ⭐ 公告板与工位必须给出**同一个答案**（"1 人在执行" vs 工位上的徽标）。
-            #   统计口径一错 ⇒ 抬头看汇总与低头看工位会得到两件事 ⇒ 用户不信任何一个。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "VirtualOffice.tsx",
-            r"^([ \t]+)running: employees\.filter\(\(e\) => e\.work_state === 'running'\)\.length,$",
-            r"\1running: employees.filter((e) => e.work_state === 'queued').length,  // 变异: 执行中的计数算成了排队",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（悬停卡不显示当前任务标题）",
-            # ⭐ 悬停卡回答的是"此刻在办什么" ⇒ 标题是它唯一的内容。
-            #   改成显示 goal(常为空) ⇒ 卡片变成空白 ⇒ 用户悬停得不到任何信息。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeDesk.tsx",
-            r"employee\.current_task\.title",
-            r"employee.current_task.goal",
-            ["tests/officeScene.test.tsx"],
-        ),
-        (
-            "办公室场景守卫（前端把工位按活跃度重排）",
-            # ⭐⭐ 工位是**固定座位**: 人不该因为忙就换位置, 位置跳变会让
-            #   "盯着某个人看"这件事失效（决策 D1）。
-            #   按活跃度重排 ⇒ 忙的人被提到最前面 ⇒ 一刷新位置就变 ⇒ 座位不再是座位。
-            # ⚠️ 排序必须**稳定**(同态之间保持原顺序) ⇒ 用 0/1 权重而不是 -1/1
-            #   —— 后者会把"全是 running"的那一组也打乱 ⇒ 级联到"工位顺序"那条用例。
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeScene.tsx",
-            r"^([ \t]+)const employee = employees\[i\]$",
-            r"\1const employee = [...employees].sort((a, b) => (a.work_state === 'running' ? 0 : 1) - (b.work_state === 'running' ? 0 : 1))[i]",
-            ["tests/virtualOffice.test.tsx"],
-        ),
         # ── 7-V 新放宽的那条判据, 也得有反例证明它**能变红** ─────────────────
         (
             "用例级覆盖矩阵守卫（跨文件共享又被当成冲突 ⇒ 判据退回全局一对一）",
@@ -7159,8 +6033,8 @@ def _now() -> datetime:
         ),
         # ── 批次 7-AD: 测试期「MCP stdio 子进程」闸门 ─────────────────────
         # ⚠️ 2026-12-10 切片 5: **tests/test_graph_rag.py 的局部闸门退休** ——
-        #   那个文件原来测的是已退役的 `app/retrieval/graph_rag.py`, 切片 5 把它
-        #   改写成「内核检索路」版本(app.kernel.knowledge) ⇒ **不再起 MCP 子进程**
+        #   那个文件原来测的是已退役的 `app/knowledge/retrieval/graph_rag.py`, 切片 5 把它
+        #   改写成「内核检索路」版本(app.agent.kernel.knowledge) ⇒ **不再起 MCP 子进程**
         #   ⇒ `with no_domain_servers():` 这道局部闸门随之删除。
         #   (守卫侧同一事实已经落地: test_extension_gate_guard.py 的「意外文件」
         #   清单里 2026-12-10 已把 test_graph_rag.py 移除。)
@@ -7232,21 +6106,21 @@ def _now() -> datetime:
         #     ⇒ 这是**双层防线**, 不是"没人证明"。
         (
             r"[7-AJ] 队列竞态：同载荷输家不再报 dedup",
-            BACKEND_ROOT / "app" / "tasks" / "queue.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "queue.py",
             r"^([ \t]+)deduped=True,$",
             r"\1deduped=False,  # 变异: 竞态输家不再标记 dedup",
             ["tests/tasks/test_queue_race_guard.py"],
         ),
         (
             r"[7-AJ] 队列竞态：输家任务不再被取消",
-            BACKEND_ROOT / "app" / "tasks" / "queue.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "queue.py",
             r'to_status=TaskStatus\.CANCELLED\.value,(\r?\n\s+actor="queue",\r?\n\s+reason=f"并发同 dedup_key=\{dedup_key!r\} 投递, 事件已由)',
             r"to_status=TaskStatus.PENDING.value,  # 变异: 输家任务不再取消\1",
             ["tests/tasks/test_queue_race_guard.py"],
         ),
         (
             r"[7-AJ] 队列竞态：不同载荷不再报冲突",
-            BACKEND_ROOT / "app" / "tasks" / "queue.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "queue.py",
             r'^([ \t]+)if winner is not None and winner\["payload_hash"\] != phash:$',
             r"\1if False:  # 变异: 不同载荷不再判冲突",
             ["tests/tasks/test_queue_race_guard.py"],
@@ -7264,7 +6138,7 @@ def _now() -> datetime:
             #   CAS 子句同款 WHERE ⇒ 锚点从裸 WHERE 收紧到 compare_and_set_status
             #   独有的 "SET status = ?, updated_at = ?" 前缀(新函数第一个 SET 值
             #   是字面量 'WAITING_APPROVAL', 不会再撞)。
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"UPDATE tasks SET status = \?, updated_at = \? WHERE task_id = \? AND status = \?",
             r"UPDATE tasks SET status = ?, updated_at = ? WHERE task_id = ? AND (status = ? OR 1=1)",
             ["tests/test_chat_task_failure_guard.py"],
@@ -7347,7 +6221,7 @@ def _now() -> datetime:
         # ── 批次 8-F · 审批的两条安全红线(后端侧) ──────────────────────────────
         (
             r"[8-F] 自审批不再被拦(发起人与审批人同一人也放行)",
-            BACKEND_ROOT / "app" / "tasks" / "approval.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "approval.py",
             r"^([ \t]+)if requester and requester in decider_ids:\r?$",
             r"\1if False and requester and requester in decider_ids:  # 变异: 不再拦自审批",
             # ⚠️ 切片 1: tests/tasks/test_approval_api.py 已随被停用的审批端点下线
@@ -7356,7 +6230,7 @@ def _now() -> datetime:
         ),
         (
             r"[8-F] 拒绝后动作不落 REJECTED(账本停在待审批 ⇒ 看起来还在等批)",
-            BACKEND_ROOT / "app" / "actions" / "resume.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "resume.py",
             r'^([ \t]+)"REJECTED",\r?$',
             r'\1"EXECUTING",  # 变异: 被拒的动作不落 REJECTED',
             ["tests/actions/test_resume.py"],
@@ -7367,7 +6241,7 @@ def _now() -> datetime:
             #   就是为这个不变量写的)。以前 insert_action 无条件写 _now(),
             #   ⇒ 审计在"这件事到底发生没发生"这一格上**说谎**。
             r"[8-F] D-10: 待审批的动作也带执行时间(审计说谎)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"^([ \t]+)executed_at = _now\(\) if effective_status in _EXECUTED_STATES else None\r?$",
             r"\1executed_at = _now()  # 变异: 无条件写执行时间",
             ["tests/tasks/test_action_executed_at_truth.py"],
@@ -7377,7 +6251,7 @@ def _now() -> datetime:
             #   finish_action 以前无条件盖执行时间, 于是"拒绝"这条路径在账本上
             #   看起来"执行过", 而"它没执行"恰恰是拒绝要证明的事。
             r"[8-F] D-10: 被拒的动作也被盖上执行时间(拒绝路径在账本上说谎)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"^([ \t]+)executed_at = _now\(\) if status in _EXECUTED_STATES else None\r?$",
             r"\1executed_at = _now()  # 变异: 无条件盖执行时间",
             ["tests/tasks/test_action_executed_at_truth.py"],
@@ -7944,23 +6818,6 @@ def _now() -> datetime:
             ["tests/test_count_semantics.py"],
         ),
         (
-            # ⭐ 前端: store 的 tasksTotal 由 .length 顶替 ⇒
-            #   后端把精确总数送到前端, 前端又丢掉(G-14 的原始形态)。
-            r"[8-L] 前端 store 的 tasksTotal 由 .length 顶替(徽标又封顶)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]+)tasksTotal: res\.total,$",
-            r"\1tasksTotal: res.tasks.length,  // 变异: total 由 .length 顶替",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 审批总数同理 —— 通知抽屉与角标一起封顶。
-            r"[8-L] 前端 store 的 approvalsTotal 由 .length 顶替",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]+)approvalsTotal: res\.total,$",
-            r"\1approvalsTotal: res.approvals.length,  // 变异: 待批总数由 .length 顶替",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
             # ⭐ 前端: 右下角角标改回数已加载行。
             # ⚠️ 2026-10-30 批次 8-P: 锚点**跟着产品代码搬家**了 ——
             #   8-P 把这一行从 `approvalsTotal` 改成 `pendingApprovalCount`
@@ -7978,38 +6835,6 @@ def _now() -> datetime:
             ["tests/messageDock.test.tsx"],
         ),
         (
-            # ⭐ 前端: 任务台页签徽标改回数这一页的行数。
-            # ⚠️ 2026-10-31 批次 8-T: 锚点**跟着产品改动同步更新** ——
-            #   8-T 给徽标加了"取不到时显示 —"的分支, 于是
-            #   `label: \`任务台 (${store.tasksTotal})\`` 变成了
-            #   `label: \`任务台 (${taskPhase === 'error' ? '—' : store.tasksTotal})\``。
-            #   ⇒ 原锚点命中 0 次(静默失效!) ⇒ 锚点必须跟着产品走。
-            #   ⭐ 语义不变: 仍然是"徽标改回数这一页的行数"。
-            #   ⚠️ 破折号用 `[^']*` 匹配 —— 免得文案一改就静默失配;
-            #   而 \1 捕获的是**含破折号的整段前缀**, 替换时原样带回。
-            # ⚠️⚠️ 2026-11-02 批次 8-AB: 锚点**第三次**跟着产品改动搬 ——
-            #   8-AB 把整段判断收成了共享纯函数:
-            #   `label: \`任务台 (${taskPhase === 'error' ? '—' : store.tasksTotal})\``
-            #   ⇒ `label: \`任务台 (${countLabel({ count: store.tasksTotal, phase: taskPhase })})\``
-            #   ⇒ 旧锚点再次命中 0 次 —— **这正是"改了产品之后早先批次的变异
-            #   必须复验"那条纪律的现场**: 锚点静默失效, 症状是"一切正常"。
-            #   ⭐ 语义仍然不变: 把总数换成**这一页的行数**。
-            r"[8-L] 任务台页签徽标改回数这一页的行数",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)label: `任务台 \(\$\{countLabel\(\{ count: store\.tasksTotal, phase: taskPhase \}\)\}\)`,\r?$",
-            r"\1label: `任务台 (${countLabel({ count: store.tasks.length, phase: taskPhase })})`,  // 变异: 徽标退回已加载行数",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 员工工作台不校验 scope ⇒ 共享槽位里"别的集合"的数
-            #   被当成这个员工的数显示出来。
-            r"[8-L] 员工工作台不校验 scope(借用别的集合的数)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)const scopeMatches = scope\?\.employee_id === employee\.employee_id$",
-            r"\1const scopeMatches = true  // 变异: 不校验 scope",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
             # ⭐ 前端: 计数徽标的溢出阈值改回 99 ⇒
             #   137 条待审批被渲染成 "99+" —— 换了个数字继续封顶,
             #   而且同屏出现两个数(抽屉 137 / 角标 99+)。
@@ -8018,21 +6843,6 @@ def _now() -> datetime:
             r"^export const COUNT_OVERFLOW_THRESHOLD = 99999$",
             "export const COUNT_OVERFLOW_THRESHOLD = 99  // 变异: 徽标又封顶在 99",
             ["tests/countBadge.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 窗口天数写死在 JSX 里 ⇒ 后端窗口一改, 界面就在撒谎
-            #   (trace 面板「近 30 天」就是这么来的)。
-            r"[8-L] 前端把窗口天数写死在 JSX 里(近 30 天)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DashboardView.tsx",
-            # ⭐ 2026-12-05 前后: 「近 N 天提问趋势」从 Card 的 `title=` 属性
-            #   搬到了 `<h3 className="fe-panel-title">` 的**子节点** ⇒ 锚点跟着搬。
-            #   ⚠️ 替换串里**不许**出现 `// 变异` 注释 —— 那是 JSX 子节点位置,
-            #   `//` 不是注释 ⇒ esbuild 转译会失败 ⇒ 坏掉的是**构建**而不是
-            #   「窗口天数写死」这个性质 ⇒ 变异说明写在这里, 不写进源码。
-            r'^([ \t]+)<h3 className="fe-panel-title">'
-            r'\{`近 \$\{data\.window_days\} 天提问趋势`\}</h3>$',
-            r'\1<h3 className="fe-panel-title">{`近 30 天提问趋势`}</h3>',
-            ["tests/countSemantics.test.tsx"],
         ),
         # ============================================================
         # 2026-10-30 批次 8-M: 角色权限矩阵"写了不生效" / 自定义角色权限集为空
@@ -8185,7 +6995,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: user: 前缀不剥 ⇒ "user:<id>" 整串被当键去查 ⇒ 解析不出来。
             r"[8-N] user: 前缀不剥(带前缀的 actor 解析不出来)",
-            BACKEND_ROOT / "app" / "tasks" / "display.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "display.py",
             r"^([ \t]+)user_pairs\.append\(\(ref, ref\[len\(_USER_PREFIX\) :\]\)\)$",
             r"\1user_pairs.append((ref, ref))  # 变异: 不剥 user: 前缀",
             ["tests/tasks/test_display_names.py"],
@@ -8193,7 +7003,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: 保留标识(system/queue/unknown)不直译 ⇒ 界面上摆 "system"。
             r"[8-N] 保留标识不直译(system 原样漏到界面)",
-            BACKEND_ROOT / "app" / "tasks" / "display.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "display.py",
             r"^([ \t]+)out\[ref\] = RESERVED_ACTOR_LABELS\[ref\]$",
             r"\1out[ref] = ref  # 变异: 保留标识不直译",
             ["tests/tasks/test_display_names.py"],
@@ -8201,7 +7011,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: employee: actor 不解析成员工显示名 ⇒ 时间线摆 "employee:hr"。
             r"[8-N] employee actor 不解析成员工显示名(界面摆 employee:hr)",
-            BACKEND_ROOT / "app" / "tasks" / "display.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "display.py",
             r"^([ \t]+)display = names\.get\(eid\)$",
             r"\1display = None  # 变异: employee actor 不解析",
             ["tests/tasks/test_display_names.py"],
@@ -8210,7 +7020,7 @@ def _now() -> datetime:
             # ⭐ 后端: 审批列表不 JOIN tasks ⇒ task_title 恒空 ⇒
             #   审批中心的「任务」列退回裸 task_id。
             r"[8-N] 审批列表不 JOIN tasks(task_title 恒空)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"a\.expires_at AS expires_at, a\.created_at AS created_at, t\.title AS task_title ",
             r"a.expires_at AS expires_at, a.created_at AS created_at, NULL AS task_title ",
             ["tests/tasks/test_display_names.py"],
@@ -8219,7 +7029,7 @@ def _now() -> datetime:
             # ⭐ 后端: 审批列表改用 INNER JOIN ⇒ 任务行一丢, **整条待办消失** ——
             #   少一条待办比显示半条更危险。
             r"[8-N] 审批列表改用 INNER JOIN(任务行缺失时整条待办消失)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r'^([ \t]+)"LEFT JOIN tasks t ON t\.task_id = a\.task_id"$',
             r'\1"JOIN tasks t ON t.task_id = a.task_id"',
             ["tests/tasks/test_display_names.py"],
@@ -8231,7 +7041,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: 图谱总数用**加载数**冒充 ⇒ 截断被藏起来, "全量"继续撒谎。
             r"[8-N] 图谱总数用加载数冒充(截断被藏起来)",
-            BACKEND_ROOT / "app" / "kg" / "queries.py",
+            BACKEND_ROOT / "app" / "knowledge" / "kg" / "queries.py",
             r'^([ \t]+)total_node_count = int\(count_record\["total"\]\) if count_record else 0$',
             r"\1total_node_count = len(nodes)  # 变异: 用加载数冒充总数",
             ["tests/tasks/test_display_names.py"],
@@ -8240,7 +7050,7 @@ def _now() -> datetime:
             # ⭐ 后端: 总数算不出来时写 0 ⇒ 0 会被界面读成"图谱是空的"
             #   (把一次数据库故障演成"图谱本来就这么小")。
             r"[8-N] 图谱总数算不出来时写 0(把故障伪装成空图)",
-            BACKEND_ROOT / "app" / "kg" / "queries.py",
+            BACKEND_ROOT / "app" / "knowledge" / "kg" / "queries.py",
             r"^([ \t]+)total_node_count: int \| None = None$",
             r"\1total_node_count: int | None = 0  # 变异: 算不出来写 0",
             ["tests/tasks/test_display_names.py"],
@@ -8261,82 +7071,6 @@ def _now() -> datetime:
             r"^([ \t]+)demo: '演示数据',\r?\n",
             r"",
             ["tests/tasks/test_display_names.py"],
-        ),
-        (
-            # ⭐ 前端: 动作账本的「结果」列不再翻中文 ⇒ 英文枚举原样漏到界面。
-            r"[8-N] 前端动作结果列不再翻中文(英文枚举原样漏到界面)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)<SemanticTag tone=\{actionTone\(v\)\}>\{ACTION_LABELS\[v\] \?\? v\}</SemanticTag>\r?$",
-            r"\1<SemanticTag tone={actionTone(v)}>{v}</SemanticTag>",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 审批「发起人」不再用人名 ⇒ 回落到裸 user_id。
-            r"[8-N] 前端审批发起人不再用人名(回落到裸 id)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)const name = a\?\.requested_by_name$",
-            r"\1const name = a?.requested_by",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 审批「任务」列不再用后端 JOIN 的标题 ⇒ 回落到裸 task_id。
-            r"[8-N] 前端审批任务列不再用后端 JOIN 的标题(回落到裸 task_id)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)\{a\?\.task_title \?\? t\?\.title \?\? v\}$",
-            r"\1{t?.title ?? v}",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 任务台「来源」列不再翻中文。
-            r"[8-N] 前端任务台来源列不再翻中文(原始枚举漏到界面)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)render: \(v: string\) => <Tag>\{SOURCE_LABELS\[v\] \?\? v\}</Tag>,\r?$",
-            r"\1render: (v: string) => <Tag>{v}</Tag>,",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 员工工作台的时间线不再用人名。
-            r"[8-N] 前端员工工作台时间线不再用人名(裸 actor 漏到界面)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)\{ev\.actor_name \?\? ev\.actor\}$",
-            r"\1{ev.actor}",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 图谱 tooltip 的"全量"用加载数冒充 ⇒ G-19 复发。
-            r"[8-N] 前端图谱 tooltip 用加载数冒充全量(G-19 复发)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "graphStatsTitle.ts",
-            r"^([ \t]+)const total = stats\?\.total_node_count$",
-            r"\1const total = stats?.node_count",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 员工工作台**跨任务流水**的「结果」列不再翻中文。
-            #   ⚠ 员工工作台有**两个**动作表(任务页签里的「动作账本」+ 第三个页签的
-            #     「动作账本」)。只修一个 = 修了一处、另一处照旧。
-            r"[8-N] 前端跨任务流水的结果列不再翻中文(英文枚举原样漏到界面)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            # ⚠ 锚点用**写死的 28 格缩进**定位"跨任务流水"那一张表 ——
-            #   另一个动作表的同一行是 24 格 ⇒ 用 `[ \t]+` 会命中两处(≥2 次 = 变异落到哪一处全靠"谁先出现")。
-            r"^([ ]{28})\{ACTION_LABELS\[s\] \?\? s\}$",
-            r"\1{s}",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 编排页的「结局」列不再翻中文(同表「风险档」列已是中文)。
-            r"[8-N] 前端编排页的结局列不再翻中文(英文枚举原样漏到界面)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
-            r"^([ \t]+)<SemanticTag tone=\{actionTone\(v\)\}>\{ACTION_LABELS\[v\] \?\? v\}</SemanticTag>$",
-            r"\1<SemanticTag tone={actionTone(v)}>{v}</SemanticTag>",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐ 前端: 编排页事件流水里的 actor 不再用人名 ⇒ 内部标识摊给读者。
-            r"[8-N] 前端编排页事件流水不再用人名(裸 actor 漏到界面)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
-            r"^([ \t]+)const meta = \[e\.actor_name \?\? e\.actor, e\.reason\]\.filter\(Boolean\)\.join\(' · '\)$",
-            r"\1const meta = [e.actor, e.reason].filter(Boolean).join(' · ')",
-            ["tests/displayNames.test.tsx"],
         ),
         # ============================================================
         # 2026-10-30 批次 8-O: 界面显示的权限 == 后端实际生效的
@@ -8469,7 +7203,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: 名册统计不下发窗口天数 ⇒ 前端只能写死窗口。
             r"[8-P] 名册统计不下发窗口天数(前端只能写死窗口)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r'^([ \t]+)"window_days": EMPLOYEE_STATS_WINDOW_DAYS,\r?$',
             r'\1"window_days_removed": EMPLOYEE_STATS_WINDOW_DAYS,  # 变异: 不下发窗口天数',
             ["tests/test_promise_honesty.py"],
@@ -8486,7 +7220,7 @@ def _now() -> datetime:
             # ⭐⭐⭐ 后端: 改窗口常量而**字段名没改** ⇒ done_7d 里装的是别的窗口的数。
             #   (机械守卫: 字段名里嵌着的数字必须与常量一致)
             r"[8-P] 窗口常量改了而字段名没改(字段名在说谎)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"^EMPLOYEE_STATS_WINDOW_DAYS = 7\r?$",
             r"EMPLOYEE_STATS_WINDOW_DAYS = 30  # 变异: 改常量不改字段名",
             ["tests/test_promise_honesty.py"],
@@ -8498,35 +7232,12 @@ def _now() -> datetime:
         #     `backend/scripts/dev/probe_slice1_triage_d_red.py` 里以**反向**变异守着:
         #     往载荷里加 sla_text ⇒ 守卫变红。
         (
-            # ⭐⭐⭐ 前端: 名册卡写死窗口 ⇒ 第二份真相源(两个渲染点之一)。
-            r"[8-P] 前端名册写死窗口(第二份真相源 · 渲染点一)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeesRoster.tsx",
-            r"^([ \t]+)\{showDone && <>\{win\} 日完成 \{stats\.done_7d\}</>\}\r?$",
-            r"\1{showDone && <>{7} 日完成 {stats.done_7d}</>}",
-            [
-                "tests/promiseHonesty.test.tsx",
-                "tests/test_promise_honesty.py",
-            ],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 办公室抽屉写死窗口 ⇒ 第二个渲染点(8-N 的教训)。
-            r"[8-P] 前端办公室抽屉写死窗口(第二份真相源 · 渲染点二)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeEmployeeDrawer.tsx",
-            r"^([ \t]+)<Stat label=\{`\$\{detail\.stats\.window_days\} 日完成`\} value=\{detail\.stats\.done_7d\} />\r?$",
-            r"\1<Stat label={`7 日完成`} value={detail.stats.done_7d} />",
-            [
-                "tests/promiseHonesty.test.tsx",
-                "tests/test_promise_honesty.py",
-            ],
-        ),
-        (
             # ⭐⭐⭐ 前端: 转人工卡片写死时限 ⇒ 显示后端可能已不承诺的那句话。
             r"[8-P] 前端转人工卡片写死时限(显示后端没承诺的话)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "TransferHandoff.tsx",
             r"^([ \t]+)\{transfer\.slaText \? ` · \$\{transfer\.slaText\}` : ''\}\r?$",
             r"\1{' · 紧急故障 15 分钟内响应'}",
             [
-                "tests/promiseHonesty.test.tsx",
                 "tests/test_promise_honesty.py",
             ],
         ),
@@ -8537,7 +7248,6 @@ def _now() -> datetime:
             r"^([ \t]+)拨打 \{transfer\.hotline\}\r?$",
             r"\1新建工单",
             [
-                "tests/promiseHonesty.test.tsx",
                 "tests/test_promise_honesty.py",
             ],
         ),
@@ -8548,7 +7258,6 @@ def _now() -> datetime:
             r"^([ \t]+)href=\{`tel:\$\{transfer\.hotline\}`\}\r?$",
             r'\1data-testid="dead-button"',
             [
-                "tests/promiseHonesty.test.tsx",
                 "tests/test_promise_honesty.py",
             ],
         ),
@@ -8559,25 +7268,8 @@ def _now() -> datetime:
             r"^([ \t]+)后端暂无分组能力, 暂不过滤\r?$",
             r"\1IT 支持组 · 78 份",
             [
-                "tests/promiseHonesty.test.tsx",
                 "tests/test_promise_honesty.py",
             ],
-        ),
-        (
-            # ⭐⭐ 前端: 「权限」段不挂演示档角标 ⇒ 纯前端 state 被摆成真实配置。
-            r"[8-P] 权限段不挂演示档角标(纯前端 state 被摆成真实配置)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "RetrievalConfigDrawer.tsx",
-            r'<SectionLabel label="权限" badge />',
-            r'<SectionLabel label="权限" />',
-            ["tests/promiseHonesty.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 审批待办不做在飞去重 ⇒ 开一次抽屉打两次端点。
-            r"[8-P] 审批待办不做在飞去重(开一次抽屉打两次端点)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]+)const inflight = approvalsInFlight\.get\(status\)\r?$",
-            r"\1const inflight: Promise<void> | null = null  // 变异: 不做在飞去重",
-            ["tests/promiseHonesty.test.tsx"],
         ),
         (
             # ⭐⭐⭐ 前端: 「待批 N」不校验口径 ⇒ 显示的是**另一个集合**的数。
@@ -8589,7 +7281,7 @@ def _now() -> datetime:
             #   8-AA 的新守卫文件里也有一条「口径不是 pending ⇒ null」的用例,
             #   而它的专属变异就是这一条(不另造: 口径规则只写一处, 造第二条
             #   变异只会让同一条规则有两个"锚点" ⇒ 迟早漂)。
-            ["tests/promiseHonesty.test.tsx", "tests/approvalCountUnknown.test.tsx"],
+            ["tests/approvalCountUnknown.test.tsx"],
         ),
         (
             # ⭐⭐ 前端: 观测快照放回某一轮的实测成绩 ⇒ 拿过期成绩当现状。
@@ -8603,7 +7295,6 @@ def _now() -> datetime:
             r"^([ \t]+)\{ key: 'threshold', label: '意图门禁', value: '≥95% \(只算非对抗档\)' \},\r?$",
             r"\1{ key: 'threshold', label: '意图门禁', value: '91.7%' },",
             [
-                "tests/promiseHonesty.test.tsx",
                 "tests/test_promise_honesty.py",
             ],
         ),
@@ -8611,8 +7302,8 @@ def _now() -> datetime:
             # ⭐⭐ 样式层: 多一条没人用的类规则 ⇒ 死规则是误判的温床。
             r"[8-P] 样式层多一条死规则(死规则是误判的温床)",
             BACKEND_ROOT.parent / "frontend" / "src" / "styles" / "tokens.css",
-            r"^\.status-ring-live    \{ box-shadow: var\(--glow-live\); \}\r?$",
-            r".status-ring-live    { box-shadow: var(--glow-live); } .shimmer-brand { box-shadow: var(--brand-text); }",
+            r"^\.status-ring-pending \{ box-shadow: var\(--glow-pending\); \}\r?$",
+            r".status-ring-pending { box-shadow: var(--glow-pending); } .shimmer-brand { box-shadow: var(--brand-text); }",
             ["tests/deadCssClassGuard.test.ts"],
         ),
         # ============================================================
@@ -8637,32 +7328,7 @@ def _now() -> datetime:
             r"\1? `${e.from_status} → ${",
             [
                 "tests/test_render_point_consistency.py",
-                "tests/displayNames.test.tsx",
             ],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 审批 toast 的**兜底分支**摊裸审批状态(8-Q G-45)。
-            #   背景: 点「批准」但后端返回的不是 approved/expired 时, toast 走
-            #   「审批单当前状态: X, 未变更」那条分支 ⇒ X 必须走 APPROVAL_LABELS。
-            #   ⚠️ 锚点必须**唯一**: 这段模板在批准分支与拒绝分支里**逐字相同**
-            #   ⇒ 只能靠上面那行**独有的**「不能再批」来区分(拒绝分支是「不能再拒」)。
-            #     捕获组把"到目标行之前"整段兜住 ⇒ 替换时原样回填。
-            r"[8-Q] 审批 toast 摊裸审批状态(G-45)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"(message\.warning\('该审批单已过期, 不能再批'\)\r?\n[ \t]+\} else \{\r?\n[ \t]+message\.info\(\r?\n[ \t]+)`审批单当前状态: \$\{APPROVAL_LABELS\[row\.status\] \?\? row\.status\}, 未变更`",
-            r"\1`审批单当前状态: ${row.status}, 未变更`",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 拒绝 toast 摊裸动作枚举(8-Q G-46)。
-            #   ⚠️ 替换串**保留**「动作状态将标记为」这半句 ——
-            #   效果层用例是**先**用这半句定位那条 toast 的; 把它一起删掉的话,
-            #   用例会变成"找不到 toast"(断言锚点错), 而不是"出现了裸英文 REJECTED"。
-            r"[8-Q] 拒绝 toast 摊裸动作枚举(G-46)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)message\.info\(`已拒绝, 动作状态将标记为「\$\{ACTION_LABELS\.REJECTED\}」`\)\r?$",
-            r"\1message.info(`已拒绝, 动作状态将标记为 REJECTED`)",
-            ["tests/displayNames.test.tsx"],
         ),
         (
             # ⭐⭐⭐ 共享层: 扫描范围漏掉 shell/ ⇒ 推导出的渲染点少了几个
@@ -8710,79 +7376,6 @@ def _now() -> datetime:
         #   这一批盯的是**点下去之后到底发生了什么** ——
         #   而那一层的失败形态全都是**静默**的: 界面不报错, 只是什么都不发生。
         (
-            # ⭐⭐⭐ 前端: 工作台的「交办任务」按钮**撤掉权限门控**。
-            #   背景: 后端 POST /api/tasks 是 require_permission("task:create") 的硬门,
-            #   而 viewer 只有 task:read ⇒ 没有门控时他点下去必然拿到一个 403,
-            #   而且 (onOk 无 try/catch 时) 界面**什么都不显示**。
-            #   ⚠️ 锚点必须**唯一**: 同一文件里 `{canCreateTask && (` 出现两次
-            #   (按钮 + 空态 CTA) ⇒ 这里用后面的 `<Button` 把它区分开。
-            r"[8-R] 交办任务按钮撤掉权限门控(没权限的人点它必然 403)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"\{canCreateTask && \(\r?\n[ \t]+<Button",
-            "{true && (\n<Button",
-            [
-                "tests/entryOutcome.test.tsx",
-                "tests/test_entry_outcome_guard.py",
-            ],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 空态里的派单引导**撤掉权限门控**。
-            #   背景: 空态写着"点右上角「交办任务」派第一个活给他",
-            #   而那个按钮对没有 task:create 的人**根本不存在**
-            #   ⇒ 界面在指一条死路 (8-P「不许许诺做不到的事」同族)。
-            #   ⚠️ 锚点用 `<>` 区分: 按钮那处跟的是 `<Button`。
-            #   ⚠️ 替换串里**不许**有捕获组: 变异脚本的探针
-            #     (替换串去掉 \1 后的字面量) 必须是结果的**连续子串** ——
-            #     带 \1 的写法会让探针变成 "{true && (<Button" 这种
-            #     实际不存在的串 ⇒ 变异被自己的探针拦下(实测踩过)。
-            r"[8-R] 空态派单引导撤掉权限门控(界面在指一条死路)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"\{canCreateTask && \(\r?\n[ \t]+<>",
-            "{true && (\n<>",
-            [
-                "tests/entryOutcome.test.tsx",
-                "tests/test_entry_outcome_guard.py",
-            ],
-        ),
-        (
-            # ⭐⭐ 前端: 权限判据换成**别的权限码**。
-            #   背景: 判据必须是后端下发的权限码(8-O), 一旦换成另一个码,
-            #   界面显示的能力就与后端实际生效的**脱节**了。
-            r"[8-R] 权限门控换成别的权限码(界面与后端脱节)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"!!userPermissions\?\.includes\('task:create'\)",
-            "!!userPermissions?.includes('action:execute')",
-            [
-                "tests/entryOutcome.test.tsx",
-                "tests/test_entry_outcome_guard.py",
-            ],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 交办成功后**不给任何提示**。
-            #   背景: 用户点完「创建」, 界面毫无变化 ⇒ 不知道到底派没派出去。
-            #   (任务台的「新建任务」一直有 message.success, 工作台这条链漏了。)
-            r"[8-R] 交办成功没有提示(用户不知道派没派出去)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"message\.success\(`已交办给 \$\{employee\.display_name\}`\)",
-            "void 0",
-            ["tests/entryOutcome.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 交办失败**不报错**(静默)。
-            #   背景: onOk 没有 try/catch 时, 403/500 一律静默 ——
-            #   弹窗卡住、无任何提示, 用户面对的是"点了没反应"。
-            #   ⚠️ 替换整条 message.error(...) ⇒ 失败路径彻底没有出口。
-            r"[8-R] 交办失败不报错(点了没反应)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"message\.error\(\s*isForbiddenError\(e\)\s*\? '你没有创建任务的权限'\s*: "
-            r"`交办失败: \$\{e\?\.message \?\? e\}`,?\s*\)",
-            "void 0",
-            [
-                "tests/entryOutcome.test.tsx",
-                "tests/test_entry_outcome_guard.py",
-            ],
-        ),
-        (
             # ⭐⭐ 前端: 任务台的「新建任务」也**不报错**。
             #   背景: 它是工作台「交办任务」的**同一件事的两份实现** ——
             #   只修一份, 另一份照旧 ⇒ 同族缺陷就这么长出来的。
@@ -8805,7 +7398,6 @@ def _now() -> datetime:
             r"await get\(\)\.loadTasks\(filter\)",
             "await get().loadTasks()",
             [
-                "tests/entryOutcome.test.tsx",
                 "tests/test_entry_outcome_guard.py",
             ],
         ),
@@ -8885,7 +7477,7 @@ def _now() -> datetime:
             #     两条是独立实现, 互不顶替。
             r"[8-S] 快照里的用例总数与金标集真值脱节(面板在拿过期数字当现状)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ObservabilityPage.tsx",
-            r"label: '用例总数', value: '48'",
+            r"label: '用例总数', value: '14'",
             "label: '用例总数', value: '47'",
             [
                 "tests/test_observability_snapshot_truth.py",
@@ -8968,7 +7560,7 @@ def _now() -> datetime:
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "fetchState.ts",
             "^(\\s+)if \\(input\\.error\\) return 'error'$",
             "\\1if (input.error) return 'empty'  // 变异: 失败被当成空",
-            ["tests/fetchState.test.tsx", "tests/fetchStateConsumers.test.tsx"],
+            ["tests/fetchState.test.tsx"],
         ),
         (
             # ⭐⭐⭐ 共享层: 降级被当成空。
@@ -8980,18 +7572,6 @@ def _now() -> datetime:
             ["tests/fetchState.test.tsx"],
         ),
         (
-            # ⭐⭐⭐ 消费点: 逐任务的失败判定被摘掉。
-            #   背景 (8-T 收尾实测): 动作账本里, **外层分支先于**表格的空态接管了空数组
-            #   ⇒ 表格 locale 里的 FetchNotice **不可达** ⇒ 单个任务的动作明细取不到时,
-            #     界面仍然显示「这个任务还没有执行任何动作。」(一句假话)。
-            #   ⇒ 这条变异把"逐任务判定"摘掉 ⇒ 效果层必须红。
-            r"[8-T] 动作明细取不到仍显示还没有执行任何动作(失败被说成没有)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            "failedTaskIds\\.includes\\(t\\.task_id\\)",
-            "false",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
             # ⭐⭐ 后端: 大盘的图谱降级标志被吞掉。
             #   ⇒ 图谱 KPI 显示「0 个节点」—— 而真相是 Neo4j 查不出来。
             r"[8-T] 大盘的图谱降级标志被吞掉(KPI 显示 0 个节点)",
@@ -9000,24 +7580,11 @@ def _now() -> datetime:
             "\"graph_degraded\": False",
             ["tests/fetchState.test.tsx"],
         ),
-        (
-            # ⭐⭐⭐ 消费点: 失败时把相位写死成 empty。
-            #   ⇒ 表里显示「还没有配置扩展源。」—— 一句关于现实的断言, 而真相是请求挂了。
-            #   ⇒ 只有**效果层**(渲染出来的 DOM)能抓住它; 源码层仍绿。
-            r"[8-T] 扩展源在失败时显示空态(还没有配置扩展源是假的)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ExtensionManager.tsx",
-            "phase=\\{extensionPhase\\}",
-            "phase=\"empty\"  // 变异: 失败也当空",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 消费点: 接了共享判定, 却**没把失败信号接进去**。
-            #   `fetchPhase({ loading, count: n })` —— 接对了函数, 没接对信号。
-            #   ⇒ 只查"调用了 fetchPhase("完全看不见它 ⇒ 8-T 专门补了这条判据。
+                (
             r"[8-T] 消费点接了判定却没接失败信号(请求挂了照样显示没有)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeesRoster.tsx",
-            "^(\\s+)const phase = fetchPhase\\(\\{ loading, error: rosterError, count: employees\\.length \\}\\)$",
-            "\\1const phase = fetchPhase({ loading, count: employees.length })  // 变异: 失败信号没接进判定",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DevicesPage.tsx",
+            r"^(\s+)const phase = fetchPhase\(\{ loading, error, count: rows\.length \}\)$",
+            r"\1const phase = fetchPhase({ loading, count: rows.length })  // 变异: 失败信号没接进判定",
             ["tests/fetchState.test.tsx"],
         ),
         (
@@ -9031,86 +7598,17 @@ def _now() -> datetime:
             "  // 变异: 把扩展源从消费点登记表里摘掉了",
             ["tests/fetchState.test.tsx"],
         ),
-        (
-            # ⭐⭐ 消费点: 自己写了一份判断 (规则又散出去了)。
-            #   8-T 的根因之一: 各视图各写一句 `length === 0`。
-            #   ⇒ 共享判定的"唯一性"必须有人守 —— 守的是**结构**, 不是某一句文案。
+                (
             r"[8-T] 消费点自己写了一份判断(规则又散出去了)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeesRoster.tsx",
-            "^(\\s+)const phase = fetchPhase\\(\\{ loading, error: rosterError, count: employees\\.length \\}\\)$",
-            "\\1const phase = employees.length === 0 ? 'empty' : 'ready'  // 变异: 自己写了一份判断",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "DevicesPage.tsx",
+            r"^(\s+)const phase = fetchPhase\(\{ loading, error, count: rows\.length \}\)$",
+            r"\1const phase = rows.length === 0 ? 'empty' : 'ready'  // 变异: 自己写了一份判断",
             ["tests/fetchState.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 消费点: 载荷**缺字段**不再算降级。
-            #   背景 (8-T 收尾实测): 抽屉正文第一次读 detail.active_tasks 时,
-            #   可选链只护住了 detail 没护住数组 ⇒ 载荷残缺时 TypeError
-            #   ⇒ 抽屉正文整块白掉(姓名/岗位/三段明细全看不见)。
-            #   修法: 缺字段也算「取不到」(降级), 不落回「没有…」。
-            #   ⇒ 这条变异把"缺字段→降级"摘掉 ⇒ 效果层必须红。
-            r"[8-T] 载荷缺字段仍显示没有(抽屉把取不到说成没有)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeEmployeeDrawer.tsx",
-            "^(\\s+)degraded: \\(detail\\?\\.degraded \\?\\? false\\) \\|\\| detailArraysMissing,$",
-            "\\1degraded: (detail?.degraded ?? false) || false,  // 变异: 缺字段不再算降级",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 消费点: 降级时数字仍显示 0。
-            #   背景: 后端降级时返回全 0 ⇒ 界面照单全收 ⇒ 「运行数 0」。
-            #   ⇒ 只有**效果层**(渲染出来的数字)能抓住它; 源码层仍绿。
-            #   ⚠️ 锚点用 `[^']*` 而不是写死破折号 —— 免得文案一改就静默失配。
-            r"[8-T] 降级时数字仍显示 0(观测页把故障读成了我们没跑过)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ObservabilityPage.tsx",
-            "const num = \\(v: number\\): string => \\(summaryDegraded \\? '[^']*' : String\\(v\\)\\)",
-            "const num = (v: number): string => String(v)  // 变异: 降级时仍显示 0",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: FAB 回到旧口径(`status === 'busy'` ⇒ 等审批的人算成在执行)。
-            #   ⇒ 与办公室页「等审批」互相打架。
-            r"[8-U] FAB 把等审批的人算成在执行(口径分裂)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "MessageDock.tsx",
-            "^(\\s+)const runningCount = employees\\.filter\\(\\(e\\) => e\\.work_state === 'running'\\)\\.length$",
-            "\\1const runningCount = employees.filter((e) => e.status === 'busy').length  // 变异: 回到旧口径",
-            ["tests/numberTruth.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 后端: 判据不可信时落回 **idle** ⇒ "算不出来"被说成"没干活"。
-            r"[8-U] 名册判据不可信时落回空闲(算不出来被说成没干活)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            "else office_mod\\.WORK_STATE_UNKNOWN",
-            "else office_mod.WORK_STATE_IDLE  # 变异: 算不出来就说空闲",
-            ["tests/test_number_truth_source.py"],
-        ),
-        (
-            # ⭐⭐⭐ 后端: 名册**自己写了一份**忙闲口径 ⇒ 与办公室分裂。
-            #   ⚠️ 替换串仍用 office_mod 的常量 ⇒ 不制造"未用导入"这种噪声。
-            r"[8-U] 名册自己写了一份忙闲口径(与办公室分裂)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            "\\{emp: office_mod\\.derive_work_state_from_counts\\(c\\)\\[0\\] for emp, c in counts\\.items\\(\\)\\},",
-            "{emp: (office_mod.WORK_STATE_RUNNING if sum(c.values()) else office_mod.WORK_STATE_IDLE) for emp, c in counts.items()},  # 变异: 名册自己写了一份口径",
-            ["tests/test_number_truth_source.py"],
-        ),
-        (
-            # ⭐⭐⭐ 后端: active_task_count 拿**页长**当总数 ⇒ 被 limit 封顶。
-            r"[8-U] 后端 active_task_count 拿页长当总数(被 limit 封顶)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            "^([ \\t]+)\\\"active_task_count\\\": sum\\(status_counts\\.values\\(\\)\\),$",
-            "\\1\"active_task_count\": len(active_tasks),  # 变异: 拿页长当总数",
-            ["tests/test_number_truth_source.py"],
-        ),
-        (
-            # ⭐⭐⭐ 后端: task_total 拿**页长**当总数 ⇒ 抽屉标题「任务 (20)」复活。
-            r"[8-U] 后端 task_total 拿页长当总数(抽屉标题说假话)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
-            "^([ \\t]+)task_total = repo\\.count_tasks\\(employee_id=employee_id\\)$",
-            "\\1task_total = len(recent_tasks)  # 变异: 拿页长当总数",
-            ["tests/test_number_truth_source.py"],
         ),
         (
             # ⭐⭐⭐ 后端: 图谱邻居可见性**不走同一个谓词** ⇒ 抽屉能看到被拉黑的文档。
             r"[8-U] 后端图谱邻居可见性不走同一谓词(抽屉能看到被拉黑的文档)",
-            BACKEND_ROOT / "app" / "kg" / "queries.py",
+            BACKEND_ROOT / "app" / "knowledge" / "kg" / "queries.py",
             "^([ \\t]+)where_clause = \\\" AND \\\" \\+ _visibility_clause\\(\\\"m\\\"\\)\\.strip\\(\\)$",
             "\\1where_clause = \"\"  # 变异: 邻居可见性不走同一谓词",
             ["tests/test_number_truth_source.py"],
@@ -9118,40 +7616,16 @@ def _now() -> datetime:
         (
             # ⭐⭐⭐ 后端: 图谱邻居总数取成**页长** ⇒ LIMIT 50 的截顶被当成总数。
             r"[8-U] 后端图谱邻居总数取成页长(LIMIT 50 的截顶被当成总数)",
-            BACKEND_ROOT / "app" / "kg" / "queries.py",
+            BACKEND_ROOT / "app" / "knowledge" / "kg" / "queries.py",
             "^([ \\t]+)neighbors_total = int\\(total_rec\\[\\\"total\\\"\\] or 0\\) if total_rec else 0$",
             "\\1neighbors_total = len(neighbors) if total_rec else 0  # 变异: 拿页长当总数",
             ["tests/test_number_truth_source.py"],
         ),
         (
-            # ⭐⭐ 前端: 图谱关联节点总数被忽略 ⇒ LIMIT 50 的截顶又被当成总数。
-            r"[8-U] 图谱关联节点总数被忽略(截顶被当成总数)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "graphNeighborTitle.ts",
-            "if \\(total > shown\\) return `共 \\$\\{total\\} 条 · 只显示前 \\$\\{shown\\} 条`",
-            "if (total > shown) return String(shown)  // 变异: 截顶被当成总数",
-            ["tests/numberTruth.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 抽屉标题拿**页长**当总数(还原 8-U 修掉的那句假话)。
-            r"[8-U] 抽屉标题拿页长当总数(任务 (20) 是一句假话)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeEmployeeDrawer.tsx",
-            "^(\\s+)\\? `任务 \\(共 \\$\\{taskTotal\\} 条 · 显示最近 \\$\\{shownTaskCount\\} 条\\)`$",
-            "\\1? `任务 (${shownTaskCount})`  // 变异: 拿页长当总数",
-            ["tests/numberTruth.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 编排页的状态"态数"**写死**。
-            r"[8-U] 编排页的状态态数写死(状态机改了界面还在说旧数字)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "OrchestrationPage.tsx",
-            "^(\\s+)const taskStatusCount = Object\\.keys\\(STATUS_LABELS\\)\\.length$",
-            "\\1const taskStatusCount = 9  // 变异: 态数写死",
-            ["tests/numberTruth.test.tsx"],
-        ),
-        (
             # ⭐⭐ 后端: 聚合计数把**终态**也算进去 ⇒ 已完成的人被算成在忙。
             #   ⚠️ 替换串仍用 placeholders ⇒ 不制造 F841(未用变量)噪声。
             r"[8-U] 聚合计数把终态也算进去(已完成的人被算成在忙)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             "^(\\s+)WHERE status NOT IN .*$",
             "\\1WHERE status NOT IN ({placeholders}) OR 1=1  -- 变异: 聚合计数把终态也算进去",
             ["tests/test_number_truth_source.py"],
@@ -9292,7 +7766,7 @@ def _now() -> datetime:
             BACKEND_ROOT.parent / "frontend" / "src" / "shell" / "navigation.ts",
             "^([ \\t]+)drawerPayload: view === 'docs' && pendingDocId \\? \\{ docId: pendingDocId \\} : \\{\\},\\r?$",
             "\\1drawerPayload: {},  // 变异: 不带文档 id",
-            ["tests/drawerContent.test.tsx", "tests/moduleDeepLink.test.ts"],
+            ["tests/moduleDeepLink.test.ts"],
         ),
         (
             # ⭐⭐⭐ 前端: 引用来源跳转**不带文档 id** ⇒ 抽屉不知道开哪一份。
@@ -9353,28 +7827,6 @@ def _now() -> datetime:
             "^([ \\t]+)useDrawerEscape\\(open, onClose\\)\\r?$",
             "\\1// 变异: 摘掉 ESC 兜底",
             ["tests/drawerFamily.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 换人**不清**旧详情 ⇒ 抽屉里显示的是**上一个人**。
-            #   症状: 抽屉非模态 ⇒ 画布仍可点 ⇒ 点另一个工位时,
-            #   抽屉继续显示上一个人的姓名/岗位/状态/动作流水 (连 loading 都没有)
-            #   ⇒ 用户看到一份**关于别人**的答案。
-            r"[8-W] 换人不清旧详情(抽屉里显示上一个人)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            "^([ \\t]+)\\.\\.\\.\\(switched \\? \\{ detail: null \\} : \\{\\}\\),\\r?$",
-            "\\1...(switched ? {} : {}),  // 变异: 换人不清详情",
-            ["tests/drawerContent.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 前端: 文档预览**又套回 Modal** ⇒ 框里套框。
-            #   症状: 总表本来就住在右抽屉里, 再弹一层 Modal ⇒ 多一层框,
-            #   而且 ESC 与遮罩互相抢 (与 DocumentDetailPanel 的内联模式不一致)。
-            r"[8-W] 文档预览又套回 Modal(框里套框)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentManager.tsx",
-            # ⚠️ 本文件是 **CRLF** ⇒ 行尾锚点必须带 `\r?`。
-            "^([ \\t]+)<DocumentPreview doc=\\{previewDoc\\} inline />\\r?$",
-            "\\1<DocumentPreview doc={previewDoc} />  // 变异: 预览套回 Modal",
-            ["tests/drawerContent.test.tsx"],
         ),
         (
             # ⭐⭐ 前端: 表单**预选**默认团队。
@@ -9467,7 +7919,7 @@ def _now() -> datetime:
             #   后果: 审批行写着「已拒绝」, 而动作账本里那一行已经被执行成 EXECUTED
             #   —— 审批闸的审计语义整个反了。
             r"[8-X] 审批定案的 CAS 被摘掉(已定案的行可被改写)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             # ⚠️ 多行锚点必须**覆盖整个块**: SQL 那一行与参数元组那一行相邻,
             #   一起换才能让占位符与参数个数保持一致
             #   (否则那是运行错误, 不是行为变化 ⇒ 红因指错方向)。
@@ -9481,7 +7933,7 @@ def _now() -> datetime:
             # ⭐ 切片 3：并发护栏从 `runner.py` 搬到 `harness_run.py`（同一份 `_INFLIGHT_TASKS`）
             #   ⇒ 锚点**重挂**。
             r"[8-X] 并发运行护栏被摘掉(同一个任务两次进图)",
-            BACKEND_ROOT / "app" / "tasks" / "harness_run.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "harness_run.py",
             "^([ \\t]+)if task_id in _INFLIGHT_TASKS:$",
             "\\1if False:  # 变异: 并发护栏被摘掉",
             ["tests/tasks/test_action_family_guard.py"],
@@ -9490,7 +7942,7 @@ def _now() -> datetime:
             # ⭐⭐ 「待批」这个集合不再排除已过期的单。
             #   ⇒ 「待我审批 N」把**谁都批不了**的单算进去。
             r"[8-X] 待批集合不再排除已过期的单",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             # ⚠️ WHERE 与 params 两行一起换: 少了 params 那一行,
             #   占位符与参数个数就对不上 ⇒ 那是运行错误, 不是行为变化。
             "where \\+= \\\" AND \\(a\\.expires_at IS NULL OR a\\.expires_at >= \\?\\)\\\"\\r?\\n        params = \\(\\*params, _now\\(\\)\\)",
@@ -9531,7 +7983,7 @@ def _now() -> datetime:
             #   状态机一旦新增终态(如 TIMEOUT), 它会把它当成"进行中",
             #   而名册/办公室(走真源)判成 idle。
             r"[8-X] 终态集又硬编码了一份(第二份真相源)",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             # ⭐ 用 **前瞻** 消歧: 同一行在文件里有 5 处,
             #   而"下一行是 count_active_tasks 独有的 where.append"才是判据。
             #   ⇒ 前瞻不消费换行 ⇒ 替换只动那一行, 不会吃掉后面的内容。
@@ -9586,48 +8038,6 @@ def _now() -> datetime:
             r"^([ \t]+)onClose\(\)\r?$",
             "\\1// 变异: ESC 兜底不触发",
             ["tests/drawerFamily.test.tsx"],
-        ),
-        (
-            r"[8-W] 点同一个人反而把详情清掉(骨架闪一下)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "office.ts",
-            r"^([ \t]+)set\(\{ detail, loadingDetail: false \}\)\r?$",
-            "\\1set(switched ? { detail, loadingDetail: false } : { detail: null, loadingDetail: false })",
-            ["tests/drawerContent.test.tsx"],
-        ),
-        (
-            r"[8-W] 抽屉正文只给员工 id 不给姓名(认不出当前选中的人)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeEmployeeDrawer.tsx",
-            r"^([ \t]+)\{detail\.display_name\}\r?$",
-            "\\1{detail.employee_id}",
-            ["tests/drawerContent.test.tsx"],
-        ),
-        (
-            r"[8-W] 预览区把文件名换成类型(看完认不出是哪份)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentManager.tsx",
-            r"^([ \t]+)<span className=\"knowledge-doc-list-name\">\{previewDoc\.name\}</span>\r?$",
-            "\\1<span className=\"knowledge-doc-list-name\">{previewDoc.type}</span>",
-            ["tests/drawerContent.test.tsx"],
-        ),
-        (
-            r"[8-W] 「关闭预览」按钮点了没反应(预览收不回去)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentManager.tsx",
-            r"^([ \t]+)<Button size=\"small\" onClick=\{\(\) => setPreviewDoc\(null\)\}>\r?$",
-            "\\1<Button size=\"small\" onClick={() => undefined}>",
-            ["tests/drawerContent.test.tsx"],
-        ),
-        (
-            r"[8-W] 文档详情只显示 id 不显示文件名(认不出是哪一份)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "DocumentDetailPanel.tsx",
-            r"^([ \t]+)\{doc\.name\}\r?$",
-            "\\1{doc.id}",
-            ["tests/drawerContent.test.tsx"],
-        ),
-        (
-            r"[8-W] 只进不出的通道又写回来了(openPreviewAfterJump 复活)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "navigation.ts",
-            r"^([ \t]+)jumpToDocument: \(docId, view = 'docs'\) => set\(\{ pendingView: view, pendingDocId: docId \}\),\r?$",
-            "\\1jumpToDocument: (docId, view = 'docs') => set({ pendingView: view, pendingDocId: docId, openPreviewAfterJump: true } as any),",
-            ["tests/drawerContent.test.tsx"],
         ),
         (
             r"[8-X] 取不到团队时把提示说成「没有团队」(403 被读成没有)",
@@ -9688,8 +8098,8 @@ def _now() -> datetime:
         (
             r"[8-T] 消费点登记表指向不存在的文件(那个视图脱离管辖)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "fetchState.ts",
-            r"\{ file: 'components/OfficeEmployeeDrawer\.tsx', label: '[^']*', kind: 'degraded' \},",
-            "  { file: 'components/OfficeEmployeeDrawerMissing.tsx', label: '办公室 · 员工详情抽屉', kind: 'degraded' },  // 变异: 登记表指向了不存在的文件",
+            r"\{ file: 'components/pages/DevicesPage\.tsx', label: '[^']*', kind: 'error' \},",
+            "  { file: 'components/pages/DevicesPageMissing.tsx', label: '设备台账 · 设备表', kind: 'error' },  // 变异: 登记表指向了不存在的文件",
             ["tests/fetchState.test.tsx"],
         ),
         (
@@ -9749,65 +8159,6 @@ def _now() -> datetime:
             ["tests/fetchState.test.tsx"],
         ),
         (
-            r"[8-T] 错误详情被吞掉(只剩一句「取不到」)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "FetchNotice.tsx",
-            r"^(\s+)\{error\}\r?$",
-            "\\1{''}  // 变异: 错误详情被吞掉",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            r"[8-T] 降级态说成「取不到」(降级与失败同形)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "FetchNotice.tsx",
-            r"^(\s+)<div className=\"fe-fetch-title\">\{FETCH_NOTICE\.degraded\.title\}</div>\r?$",
-            "\\1<div className=\"fe-fetch-title\">{FETCH_NOTICE.error.title}</div>  // 变异: 降级被说成取不到",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            r"[8-T] 空态被说成「取不到」(真的没有也说成失败)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "FetchNotice.tsx",
-            r"^(\s+)\{emptyText\}\r?$",
-            "\\1{FETCH_NOTICE.error.title}  // 变异: 空态被说成了「取不到」",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            r"[8-T] ready 相位也渲染东西(消费点与判定抢表现)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "FetchNotice.tsx",
-            r"^(\s+)if \(phase === 'ready'\) return null\r?$",
-            "\\1if (phase === 'ready') return <div data-testid=\"fetch-notice\" data-phase=\"ready\" />  // 变异: ready 相位也渲染东西",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            r"[8-T] 角色表没接失败信号(取不到也显示「还没有角色」)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "RoleManager.tsx",
-            r"^(\s+)const rolePhase = fetchPhase\(\{ loading, error: loadError, count: roles\.length \}\)\r?$",
-            "\\1const rolePhase = fetchPhase({ loading, count: roles.length })  // 变异: 失败信号没接进判定",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            r"[8-T] 扩展源空态措辞被换成「暂无数据」(真的没配也认不出来)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ExtensionManager.tsx",
-            # ⚠️ 2026-12-07 切片 2 · 2d: 拓展页改只读清单 ⇒ 空态措辞换成
-            #   「当前领域包没有声明任何 server。」（"配置"这个词已经不成立：
-            #   页面不再是配置入口）。
-            r"^(\s+)emptyText=\"当前领域包没有声明任何 server。\"\r?$",
-            "\\1emptyText=\"暂无数据\"  // 变异: 真的没配也说成了 antd 的默认空态",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            r"[8-T] 运行数那一格被写死成「—」(正常账本也显示成取不到)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ObservabilityPage.tsx",
-            r"value: num\(summary\.runs\)",
-            "/* 变异: 正常账本也显示成取不到 */ value: '—'",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
-            r"[8-T] 完整载荷也被当成降级(正常情况说成了「算不出来」)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "OfficeEmployeeDrawer.tsx",
-            r"^(\s+)const taskDetailDegraded = taskDetailPhase === 'degraded'\r?$",
-            "\\1const taskDetailDegraded = true  // 变异: 正常载荷也被当成降级",
-            ["tests/fetchStateConsumers.test.tsx"],
-        ),
-        (
             # ⭐⭐⭐ 8-X: 宽度提取器**只认带引号的键** ⇒ 判据失明。
             #   ⇒ DRAWER_WIDTHS 的 5 个键里只检查了 1 个 ⇒
             #     「每个值都是 min(x, 100vw)」这句判据实际只看着 retrieval-config。
@@ -9826,136 +8177,11 @@ def _now() -> datetime:
         #    反隐式空态判据 + 覆盖矩阵把 chiefHome 接进来)
         # ============================================================
         (
-            # ⭐⭐⭐ 团队速览又改回「没有就不渲染」⇒ 名册接口一挂, 整块**消失**,
-            #   页面上既没有「取不到」也没有「没有」⇒ **沉默的失败**。
-            r"[8-Y] 团队速览又改回没有就不渲染(沉默的失败)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{\(rosterPhase === 'error' \|\| employees\.length > 0\) && \(",
-            "{employees.length > 0 && (",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 取不到时**也渲染成员卡** ⇒ 用户以为"团队是空的"。
-            #   ⚠️ 用 `&& false` 而不是 `{false ? …}` —— 后者虽然 esbuild 能过,
-            #   但读起来像"故意写死"; 这里保持**同一个条件形状**。
-            r"[8-Y] 取不到时也渲染成员卡(团队被说成是空的)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{rosterPhase === 'error' \? \(",
-            "{rosterPhase === 'error' && false ? (",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 真的为空时**也渲染团队区** ⇒ "没有团队"被演成了"有团队(空的)"。
-            r"[8-Y] 真的为空时也渲染团队区",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{\(rosterPhase === 'error' \|\| employees\.length > 0\) && \(",
-            "{(rosterPhase === 'error' || employees.length >= 0) && (",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 名册正常时也挂失败提示 ⇒ 成功被说成失败。
-            r"[8-Y] 名册正常时也挂失败提示",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{rosterPhase === 'error' \? \(",
-            "{rosterPhase === 'error' || rosterPhase === 'ready' ? (",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 重试按钮不再重新拉名册 ⇒ 用户只能干等。
-            r"[8-Y] 重试不再重新拉名册",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"onRetry=\{\(\) => void loadRoster\(\)\}",
-            "onRetry={() => undefined}",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 标题又用**本地兜底领域话术** ⇒ 违反 D6
-            #   (stores/profile.ts: 「不回退任何本地文案」)。
-            r"[8-Y] 标题又本地兜底领域话术",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{welcome\?\.title \?\? '主管'\}",
-            "{welcome?.title ?? '您好，我是主管'}",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 标题**不再读后端** ⇒ 换了域还在说旧的话。
-            r"[8-Y] 标题不再读后端文案",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{welcome\?\.title \?\? '主管'\}",
-            "{'主管'}",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ description 又本地兜底**能力宣称** ⇒ 接口挂了还在说能派单/咨询/
-            #   综合作答 ⇒ 「界面不许许诺做不到的事」; 而且能力条已经列了同样三条。
-            r"[8-Y] description 又本地兜底能力宣称",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{welcome\.description\}",
-            "{'团队的主管：把您的问题派给最合适的专业 Agent 或虚拟员工，必要时发起咨询并综合作答。'}",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 「开始对话」不再去 chat。
-            r"[8-Y] 开始对话不再去 chat",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"onClick=\{\(\) => jumpToView\('chat'\)\}",
-            "onClick={() => jumpToView('office')}",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 常见问题点击**不再带上问题** ⇒ "点了常见问题却什么都没发生"。
-            r"[8-Y] 常见问题点击不再带上问题",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"onClick=\{\(\) => jumpToChatWithQuestion\(s\.label\)\}",
-            "onClick={() => jumpToView('chat')}",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 建议词区不再门控 ⇒ 空壳常驻(建议词没到也摆一节标题)。
-            r"[8-Y] 建议词区不再门控",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"\{suggestions\.length > 0 && \(",
-            "{suggestions.length >= 0 && (",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 成员卡点击不再跳转工作台。
-            r"[8-Y] 成员卡点击不再跳转工作台",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"onClick=\{\(\) => jumpToEmployee\(e\.employee_id\)\}",
-            "onClick={() => undefined}",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 快捷入口「任务台」指向了别的视图 ⇒ 深链失效。
-            r"[8-Y] 快捷入口任务台指向别的视图",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChiefHome.tsx",
-            r"view: 'tasks'",
-            "view: 'approvals'",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ consumeQuestion 不再清空 ⇒ 每次重挂都重发同一问。
-            r"[8-Y] consumeQuestion 不再清空",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "navigation.ts",
-            r"if \(q\) set\(\{ pendingQuestion: null \}\)",
-            "if (q) { /* 变异: 取走不再清空 */ }",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
-            # ⭐⭐ consumeQuestion 空态返回空串而不是 null。
-            r"[8-Y] consumeQuestion 空态返回空串",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "navigation.ts",
-            r"return q$",
-            "return q ?? ''",
-            ["tests/chiefHome.test.tsx"],
-        ),
-        (
             # ⭐⭐⭐ 长度门控登记表里 ChiefHome 的条目被**删掉** ⇒
             #   那一处隐式空态"没人认领" ⇒ 反向守卫对它失明。
             r"[8-Y] 长度门控登记表少登记一个",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "fetchState.ts",
-            "  \\{\\n    file: 'components/ChiefHome\\.tsx',\\n    occurrences: 1,\\n    reason: '[^']*',\\n  \\},\\n",
+            "  \\{\\n    file: 'components/ChatWindow\\.tsx',\\n    occurrences: 1,\\n    reason: '[^']*',\\n  \\},\\n",
             "",
             ["tests/fetchState.test.tsx"],
         ),
@@ -9964,8 +8190,8 @@ def _now() -> datetime:
             #   (或者旧的被改掉了) ⇒ 没人知道。
             r"[8-Y] 长度门控的处数与实际不符",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "fetchState.ts",
-            "    file: 'components/ChiefHome\\.tsx',\\n    occurrences: 1,",
-            "    file: 'components/ChiefHome.tsx',\n    occurrences: 2,  // 变异: 登记的处数与实际不符",
+            "    file: 'components/ChatWindow\\.tsx',\\n    occurrences: 1,",
+            "    file: 'components/ChatWindow.tsx',\n    occurrences: 2,  // 变异: 登记的处数与实际不符",
             ["tests/fetchState.test.tsx"],
         ),
         (
@@ -10181,58 +8407,6 @@ def _now() -> datetime:
             ["tests/fetchState.test.tsx"],
         ),
         # ── ⑦ ~ ⑪: 消费点层 (两个页签标签) ───────────────────────────
-        (
-            # ⭐⭐⭐ 员工工作台的页签标签**退回老写法** ⇒ 取不到时显示「任务 (0)」
-            #   ⇒ 与正文「取不到这份数据」**同屏打架** ⇒ 用户**再派一单**。
-            #   专属打红: countThreeState.test.tsx 的 E1 那一条。
-            r"[8-AB] 员工工作台页签退回「总数为 0 就写 0」",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)label: `任务 \(\$\{countLabel\(\{ count: myTaskTotal, phase: taskPhase \}\)\}\)`,\r?$",
-            r"\1label: `任务 (${myTaskTotal ?? '—'})`,  // 变异: 退回「总数为 0 就写 0」的老写法",
-            ["tests/countThreeState.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 员工工作台的页签标签把**相位写死成 error** ⇒ 真的是 0 时
-            #   也显示「任务 (?)」⇒ "确实没有"被说成"取不到"。
-            #   专属打红: countThreeState.test.tsx 的 E2 那一条(正对照)。
-            r"[8-AB] 员工工作台页签把相位写死成 error",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)label: `任务 \(\$\{countLabel\(\{ count: myTaskTotal, phase: taskPhase \}\)\}\)`,\r?$",
-            r"\1label: `任务 (${countLabel({ count: myTaskTotal, phase: 'error' as never })})`,  // 变异: 相位写死成 error",
-            ["tests/countThreeState.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 任务台页签**不认失败** ⇒ 取不到时走 count 分支 ⇒ 显示「任务台 (0)」。
-            #   专属打红: countThreeState.test.tsx 的 W1 那一条。
-            r"[8-AB] 任务台页签不认失败",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)error: tasksErrorIsMine,\r?$",
-            r"\1error: null,  // 变异: 不认失败(取不到被算成了 0)",
-            ["tests/countThreeState.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 任务台页签**不认还在取** ⇒ 加载中显示 store 初始值 0
-            #   ⇒ "还没取过"被渲染成"真的是 0"。
-            #   专属打红: countThreeState.test.tsx 的 W2 那一条。
-            r"[8-AB] 任务台页签不认还在取",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)loading: store\.loadingTasks,\r?$",
-            r"\1loading: false,  // 变异: 不认还在取(加载中显示成了 0)",
-            ["tests/countThreeState.test.tsx"],
-        ),
-        (
-            # ⭐⭐ 任务台页签**把总数丢掉**(传 null) ⇒ 真的是 0 时显示「任务台 (—)」
-            #   ⇒ "确实没有"被说成"还没取到"。
-            #   ⚠️ 锚点必须匹配**整行** —— `count: store.tasksTotal` 是**嵌在**
-            #   `label: \`任务台 (${countLabel({ … })})\`` 里的, 不是独立一行
-            #   ⇒ 按独立行写锚点会命中 0 次(实测踩到, 被 --check-anchors 抓出来)。
-            #   专属打红: countThreeState.test.tsx 的 W3 那一条(正对照)。
-            r"[8-AB] 任务台页签把总数丢掉",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)label: `任务台 \(\$\{countLabel\(\{ count: store\.tasksTotal, phase: taskPhase \}\)\}\)`,\r?$",
-            r"\1label: `任务台 (${countLabel({ count: null, phase: taskPhase })})`,  // 变异: 把总数丢掉(真的是 0 也显示成占位)",
-            ["tests/countThreeState.test.tsx"],
-        ),
         # ============================================================
         # 2026-11-02 批次 8-AC: 覆盖矩阵**存量治理**(分批补齐 · 第一批)
         # ============================================================
@@ -10249,8 +8423,8 @@ def _now() -> datetime:
             #   专属打红: documentsAuthRefresh.test.ts 的「401 → 自动 refresh → 重发成功」。
             r"[8-AC] refresh 成功后不重发原请求(换到的新 token 没人用)",
             BACKEND_ROOT.parent / "frontend" / "src" / "api" / "client.ts",
-            r"^([ \t]+)res = await doFetch\(\)(?=\r?$)",
-            r"\1// 变异: 刷新成功后不重发原请求(换到的新 token 没人用)",
+            r"if \(res\.status === 401 && getRefreshToken\(\) && !isAuthFree\) \{\r?\n(?:[ \t]+//[^\n]*\r?\n)?([ \t]+const refreshed = await tryRefresh\(\)\r?\n[ \t]+if \(refreshed\) \{\r?\n[ \t]+)res = await doFetch\(\)",
+            r"if (res.status === 401 && getRefreshToken() && !isAuthFree) {\n\1// 变异: 刷新成功后不重发原请求(换到的新 token 没人用)",
             ["tests/documentsAuthRefresh.test.ts"],
         ),
         (
@@ -10258,8 +8432,8 @@ def _now() -> datetime:
             #   专属打红: documentsAuthRefresh.test.ts 的「refresh 也失败时抛中文统一文案」。
             r"[8-AC] 401 的统一中文文案退回后端英文 detail",
             BACKEND_ROOT.parent / "frontend" / "src" / "api" / "client.ts",
-            r"^([ \t]+)throw new ApiError\('未登录或登录已过期', 401\)(?=\r?$)",
-            r"\1throw new ApiError('Invalid or expired token', 401)  // 变异: 统一中文文案退回后端英文 detail",
+            r"if \(res\.status === 401 && !isAuthFree\) \{\r?\n([ \t]+)clearTokens\(\)\r?\n[ \t]+onUnauthorized\?\.\(\)\r?\n([ \t]+)throw new ApiError\('未登录或登录已过期', 401\)",
+            r"if (res.status === 401 && !isAuthFree) {\n\1clearTokens()\n\1onUnauthorized?.()\n\2throw new ApiError('Invalid or expired token', 401)  // 变异: 统一中文文案退回后端英文 detail",
             ["tests/documentsAuthRefresh.test.ts"],
         ),
         (
@@ -10392,29 +8566,6 @@ def _now() -> datetime:
         # ⭐ 锚点约定: 目标是 CRLF 文件时一律用 **(?=\r?$)**(不消费 \r)
         #   ⇒ 变异期间该行仍以 CRLF 收尾 ⇒ 不制造孤立 LF(混合行尾)。
         (
-            # ⭐ 空态 CTA 撤掉「交办任务」这几个字 ⇒ 有权限的用户看不到下一步该做什么。
-            #   专属打红: entryOutcome.test.tsx 的「有 task:create 时, 空态**必须**提到那个按钮」。
-            #   (与另一条「没有 task:create 时, 空态文案不许提到那个按钮」是**互补的两个口径**, 不互相顶替。)
-            r"[8-AD] 空态不再点名「交办任务」入口(有权限的人也看不到下一步)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)点右上角「交办任务」派第一个活给他 —— 派单是员工系统里最高频的动作。$",
-            r"\1{/* 变异: 空态不再点名「交办任务」入口(有权限的人也看不到下一步该做什么) */}",
-            ["tests/entryOutcome.test.tsx"],
-        ),
-        (
-            # ⭐⭐⭐ 表单校验失败时**不早退** ⇒ 也会弹「交办失败」的 toast。
-            #   背景: antd 已经在字段上标红了, 再弹一个 toast 就是双重报错,
-            #     而且会把「你没填完」说成「系统出错了」。
-            #   专属打红: entryOutcome.test.tsx 的「表单没填完不许弹错误提示」。
-            #   ⚠️ 这条当初**首轮 GREEN** ⇒ 探针查出是**用例自身的假阴性漏洞**
-            #     (断言跑在 toast 挂载之前) ⇒ 已加固用例 ⇒ 复验 5 轮全 RED(AGENTS.md §195)。
-            r"[8-AD] 表单校验失败也弹「交办失败」(把没填完说成系统错了)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)if \(e\?\.errorFields\) return //[^\r\n]*$",
-            r'\1// 变异: 表单校验失败也弹「交办失败」(把"你没填完"说成"系统出错了")',
-            ["tests/entryOutcome.test.tsx"],
-        ),
-        (
             # loadFromServer 把 store 的 searchQuery 取成 query 再交给 getConversations(limit, offset, q), 而这条用例断言的正是第三个实参。变异让空搜索时也带上一个非空 q('__never__') ⇒ 请求不再是『不带 q』⇒ 第一次断言 expect(calls.at(-1)![2]).toBe('') 失败 ⇒ 打红。专属性: 搜索词非空时 query 原样不变 ⇒ 本文件其余 10 条用例(带词请求/防抖/翻页/竞态/草稿存活/界面四条)仍绿。锚点与 8-K 已有的 getConversations 那行不同行 ⇒ 不重叠。
             r"[8-AD] 空搜索时请求仍带 q(后端拿它当过滤条件 ⇒ 没搜也被过滤)",
             BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "conversation.ts",
@@ -10437,62 +8588,6 @@ def _now() -> datetime:
             r"^([ \t]+)const q = searchQuery\.trim\(\)\.toLowerCase\(\)(?=\r?$)",
             r"\1const q = ''  // 变异: 客户端过滤被撤销(本地草稿不再被过滤)",
             ["tests/conversationSearch.test.tsx"],
-        ),
-        (
-            # 用例断言 store 里的 approvalsTotal 必须是后端给的 137、且不等于已加载行数(1)。这条变异让 loadApprovals 不采用后端返回的 total,改用 store 里前端自己留着的旧数 ⇒ 前端自己那个数进了『总数』槽位 ⇒ expect(s.approvalsTotal).toBe(137) 失败 ⇒ 打红。锚点刻意避开 'approvalsTotal: res.total,'(8-L 已占用,同一处只允许一条变异)。专属性: 通知抽屉那条用例先把 approvalsTotal 直接设成 137 再挂载,抽屉挂载时那次 loadApprovals 仍读到 137 ⇒ 抽屉仍显示 137 ⇒ 不误伤;角标那条直接 setState、不走 loadApprovals ⇒ 不受影响;失败路径不用 res ⇒ 不影响『失败时归零』那条。
-            r"[8-AD] 审批总数不采用后端给的值(store 里留着前端自己的旧数)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]+)const res = await listApprovals\(status\)$",
-            r"\1const res = { ...(await listApprovals(status)), total: get().approvalsTotal }  // 变异: total 不采用后端给的值",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # loadApprovals 的通用失败分支(非 403)原本把 approvalsTotal 清零。变异改成沿用失败前的旧值(get().approvalsTotal)⇒ 用例预置的 137 被保留 ⇒ expect(store.approvalsTotal).toBe(0) 失败 ⇒ 打红。锚点用 10 空格缩进锁定通用失败分支(403 分支是 12 空格、初始态那行是 2 空格)⇒ 恰好命中 1 次。专属性: 只改失败分支 ⇒ 成功路径与本文件其余用例无关。
-            r"[8-AD] 加载失败时 total 不归零(留着上一次的旧值)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]{10})approvalsTotal: 0,$",
-            r"\1approvalsTotal: get().approvalsTotal,  // 变异: 加载失败时 total 不归零",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # 用例断言 loadTasks({employee_id}) 之后 tasksScope 必须**恰好**是这次请求带来的 {status: undefined, employee_id: 'hr_assistant'}。变异让 scope 的 status 段被前端兜底成 'pending'(这次请求并没有按 status 过滤)⇒ 归属标记不再与这次请求同源 ⇒ toEqual 失败 ⇒ 打红。锚点用后视断言(下一行必须是 loadingTasks: false)把成功分支与失败分支(下一行是 tasks: [])区分开 ⇒ 恰好命中 1 次。专属性: 员工工作台只校验 scope.employee_id、employee_id 段没动 ⇒ 工作台那两条用例不红;任务台那条只读 tasksTotal ⇒ 不受影响。
-            r"[8-AD] scope 的口径不是这次请求带来的(归属标记被前端兜底)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]+)tasksScope: \{ status: filter\?\.status, employee_id: filter\?\.employee_id \},(?=\n[ \t]+loadingTasks: false,$)",
-            r"\1tasksScope: { status: filter?.status ?? 'pending', employee_id: filter?.employee_id },  // 变异: scope 的口径不是这次请求带来的",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # 用例断言右下角 FAB 角标上的文字是后端给的 137(不是已加载的 1 行)。变异把 MessageDock 传给 CountBadge 的 count 改成『已加载行数』(useWorkforceStore((s) => s.approvals.length))⇒ 角标显示 1 ⇒ badgeText(fab) === '137' 失败 ⇒ 打红。锚点避开已被 8-L 占用的 'const badgeCount = useWorkforceStore(pendingApprovalCount)' 那一行 ⇒ 不重叠。专属性: 通知抽屉有自己的订阅点(pendingTotal)⇒ 抽屉那条不红。注: 替换位置在 JSX 属性表达式里, 行尾没有可容下 // 的位置(会吃掉后面的 }), 故按父规则的 {/* 变异: ... */} 形态改用块注释。
-            r"[8-AD] 右下角角标改数已加载行(不是后端总数)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "MessageDock.tsx",
-            r"^([ \t]+)<CountBadge count=\{badgeCount \?\? 0\}",
-            r"\1<CountBadge count={useWorkforceStore((s) => s.approvals.length) /* 变异: 角标改回数已加载行 */}",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # 通知抽屉「待我审批」的计数来自 pendingApprovalCount(= 后端给的 total)。变异改成读 store 里已加载的 approvals.length ⇒ 抽屉显示 1 而不是 137 ⇒ getByText('137') 找不到 ⇒ 打红。专属性: MessageDock 用的是另一个订阅点 ⇒ 角标那条不红;store 的写路径没动 ⇒ store 那三条不红。
-            r"[8-AD] 通知抽屉的待批计数改数已加载行(不是后端总数)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "NotificationDrawer.tsx",
-            r"^([ \t]+)const pendingTotal = useWorkforceStore\(pendingApprovalCount\)$",
-            r"\1const pendingTotal = useWorkforceStore((s) => s.approvals.length)  // 变异: 抽屉计数改数已加载行",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # 用例断言任务页签正文那句『共 137 个任务，其中 9 个进行中』里的 N 必须是后端总数。变异把正文里的 N 改成『已加载行数』(myTasks.length)⇒ 显示『共 1 个任务，其中 9 个进行中。』⇒ getByText(/共 137 个任务，其中 9 个进行中/) 失败 ⇒ 打红。专属性: 同文件那条『进行中数不许由前端在已加载行里数』只断言 M(=9)与页签 137、不看正文里的 N ⇒ 它仍绿;页签标签读 myTaskTotal(没动)⇒ 仍是 137。注: 替换位置在 JSX 表达式容器里且行尾带 }, // 会吃掉它, 故按父规则的 {/* 变异: ... */} 形态改用块注释。
-            r"[8-AD] 「共 N 个任务」的 N 改数已加载行(不是后端总数)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)`共 \$\{myTaskTotal\} 个任务，其中 \$\{myActiveTotal \?\? 0\} 个进行中。`\}$",
-            r"\1`共 ${myTasks.length} 个任务，其中 ${myActiveTotal ?? 0} 个进行中。` /* 变异: 共 N 个任务改数已加载行 */}",
-            ["tests/countSemantics.test.tsx"],
-        ),
-        (
-            # 夹具里 50 行全是 PENDING、后端说 active_total=9 ⇒ 前端在已加载行里数会得到 50。变异让 store 的 tasksActiveTotal 取 max(后端值, 已加载行数)⇒ 已加载行数更大时用前端自己数出来的数顶替 ⇒ 正文显示『其中 50 个进行中』⇒ getByText(/其中 9 个进行中/) 找不到 ⇒ 打红。max 的写法是刻意的: 同文件那条『scope 匹配时显示后端总数与后端给的进行中数』只有 1 行 ⇒ max(9,1)=9 ⇒ 不误伤它;任务台徽标读 tasksTotal(没动)⇒ 不受影响。
-            r"[8-AD] 进行中数在前端按已加载行数顶替后端值",
-            BACKEND_ROOT.parent / "frontend" / "src" / "stores" / "workforce.ts",
-            r"^([ \t]+)tasksActiveTotal: res\.active_total,$",
-            r"\1tasksActiveTotal: Math.max(res.active_total, res.tasks.length),  // 变异: 已加载行数更大时顶替后端的进行中数",
-            ["tests/countSemantics.test.tsx"],
         ),
         (
             # 改产品源码 Sidebar.tsx:163 的『已加载页里的挂起会话』来源(本地过滤恒为空)⇒ 后端没给 pending_count 时旧口径 pendingConversations.length=0 且没有本地挂起目标 ⇒ 横幅整个不渲染 ⇒ 该用例第一句 expect(el).not.toBeNull() 失败。不打红同文件其他用例: 其余夹具要么后端给了 pending_count/摘要(走 serverPendingCount/serverPendingConversations), 要么根本不渲染 Sidebar(补行后的『已加载 X/Y』用例只断言分页提示)。
@@ -10541,62 +8636,6 @@ def _now() -> datetime:
             r"^([ \t]+)pendingCount: undefined,(?=\r?$)",
             r"\1pendingCount,  // 变异: 空列表时不再清掉挂起数",
             ["tests/pendingBanner.test.tsx"],
-        ),
-        (
-            # 审批中心「发起人」列的 render 靠 `if (!name) return raw || '—'` 在后端解析不出人名时回落到裸 user_id。把这条回落分支改成返回空串 ⇒ 那一格变空白 ⇒ 用例的 `getByText(RAW_USER_ID)` 找不到 ⇒ 变红(变的是「回落成原始值」这条性质本身)。同文件「发起人显示人名」用例走的是 name 非空的分支, 照旧绿。锚点在第 290 行, 与已有 [8-N]「审批发起人不再用人名」(锚在上一行的 const name = a?.requested_by_name)不重叠。
-            r"[8-AD] 审批发起人解析不出来时不再回落原始 id(界面显示空白)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)if \(!name\) return raw \|\| '—'(?=\r?$)",
-            r"\1if (!name) return '' // 变异: 后端没解析出人名时不再回落原始 id(显示空白)",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # 动作账本「审批人」列靠 `row?.approved_by_name` 取后端解析出的人名。改成 `row?.approved_by` ⇒ name 变成裸 approved_by 且 `name === v` 成立 ⇒ 该列直接把裸 id 渲染出来 ⇒ 界面出现 RAW_ACTION_ID, 'lisi' 也不再出现 ⇒ 该用例变红。锚点在第 493 行, 与已有 [8-N] 发起人锚点(第 289 行)不是同一处; 审批中心其它列走的是 requested_by/decided_by, 不受影响。
-            r"[8-AD] 动作账本的审批人列不再用后端解析出的人名(裸 id 摊给读者)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)const name = row\?\.approved_by_name(?=\r?$)",
-            r"\1const name = row?.approved_by // 变异: 审批人列不再用后端解析出的人名",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # 员工工作台**任务页签**里那张动作账本的「结果」列靠 ACTION_LABELS 翻中文。改成 `{s}` ⇒ 结果列原样显示 EXECUTED ⇒ 该用例的 `not.toContain('EXECUTED')` 变红。锚点用**写死的 24 格缩进**定位任务页签那一张表(28 格那一张是跨任务流水, 已被已有 [8-N] 占)⇒ 两处不会混淆; 同文件「跨任务的动作流水页签」用例点的是第三个页签、照旧绿。替换位置在 JSX 里 ⇒ 注释用 `{/* ... */}` 形式。
-            r"[8-AD] 员工工作台任务页签的动作结果列不再翻中文(英文枚举原样漏到界面)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ ]{24})\{ACTION_LABELS\[s\] \?\? s\}(?=\r?$)",
-            r"\1{s}{/* 变异: 员工工作台任务页签的动作结果列不再翻中文 */}",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # 任务台「状态流转」时间线的 from_status 靠 STATUS_LABELS 翻中文。改成裸 `{ev.from_status}` ⇒ 时间线摊出 EXECUTING ⇒ 该用例的 `not.toContain(RAW_FROM_STATUS)` 与 `toContain('执行中')` 两条断言同时变红(to_status 仍查表 ⇒ 「验收中」还在, 所以红的是「裸枚举」这条性质本身)。锚点在第 542 行, 与已有 [8-O] 任务台 actor 锚点(第 549 行)不重叠; 同文件其它用例渲染 WorkforceView 时 selectedEvents 为空 ⇒ 时间线无条目 ⇒ 照旧绿。
-            r"[8-AD] 任务台的状态流转不再查状态标签表(裸英文状态摊给读者)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "WorkforceView.tsx",
-            r"^([ \t]+)\{STATUS_LABELS\[ev\.from_status as TaskStatus\] \?\? ev\.from_status\} →\{' '\}(?=\r?$)",
-            r"\1{ev.from_status} →{' '}{/* 变异: 任务台的状态流转不再查状态标签表 */}",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # 员工工作台「状态流转」时间线只渲染 to_status, 靠 STATUS_LABELS 翻中文。改成裸 `{ev.to_status as TaskStatus}` ⇒ 摊出 VERIFYING ⇒ 该用例的 `not.toContain(RAW_TO_STATUS)` 变红, 且等待「验收中」的 waitFor 也落空 ⇒ 变红。与任务台那条是**同族缺陷的两个渲染点**, 但锚点分处两个文件(本条在 EmployeeWorkspace.tsx:503, 任务台那条在 WorkforceView.tsx:542)⇒ 不重叠。同文件「时间线显示人名」用例只断言 actor、不看状态标签 ⇒ 照旧绿。替换位置在 JSX 里 ⇒ 注释用 `{/* ... */}` 形式。
-            r"[8-AD] 员工工作台的状态流转不再查状态标签表(裸英文状态摊给读者)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeWorkspace.tsx",
-            r"^([ \t]+)\{STATUS_LABELS\[ev\.to_status as TaskStatus\] \?\? ev\.to_status\}(?=\r?$)",
-            r"\1{ev.to_status as TaskStatus}{/* 变异: 员工工作台的状态流转不再查状态标签表 */}",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # buildGraphStatsTitle 在 total 为 null/undefined 时走「节点总数未知」那条分支。把守卫收窄成 `total === undefined` ⇒ total_node_count=null(算不出来)时不再走未知分支, 直接落到最后的「全量 ${total}」⇒ 文案变成「全量 null 个节点 · 512 条关系」⇒ 「未知」消失且「全量」出现 ⇒ 该用例两条断言都变红。另两条 G-19 用例(truncated=true、total=200)都不落在这条分支上 ⇒ 照旧绿。锚点在第 48 行, 与已有 [8-N]「用加载数冒充全量」(锚在第 43 行 const total)不重叠。
-            r"[8-AD] 图谱总数算不出来时不走「未知」分支(直接编一个「全量」)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "graphStatsTitle.ts",
-            r"^([ \t]+)if \(total === null \|\| total === undefined\) \{(?=\r?$)",
-            r"\1if (total === undefined) { // 变异: 总数算不出来时不走「未知」分支, 直接编一个「全量」",
-            ["tests/displayNames.test.tsx"],
-        ),
-        (
-            # buildGraphStatsTitle 最后一个分支把 total(total_node_count, 真实总数)写进「全量 N 个节点」。改成 loaded(截断后的加载数)⇒ total=200 / node_count=195 时文案变成「全量 195 个节点 · 42 条关系」⇒ 该用例的 `toContain('200')` 与 `not.toContain('195')` 两条断言同时变红。truncated=true 与 total=null 两条分支都在它之前 return ⇒ 另两条 G-19 用例照旧绿。锚点在第 51 行, 与已有 [8-N]「用加载数冒充全量」(锚在第 43 行)不重叠。
-            r"[8-AD] 图谱 title 用截断后的加载数冒充真实总数",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "graphStatsTitle.ts",
-            r"^([ \t]+)return `全量 \$\{total\} 个节点 · \$\{edges\} 条关系`(?=\r?$)",
-            r"\1return `全量 ${loaded} 个节点 · ${edges} 条关系` // 变异: title 用截断后的加载数冒充真实总数",
-            ["tests/displayNames.test.tsx"],
         ),
         (
             # 改判定层: 把「这条变异根本没有实测记录」的声明也当成「已背书」⇒ 未背书的用例在清单上看着有背书、实际上没人证明 ⇒ 盲区重新被藏起来。锚点唯一(全文只有一处 return UNMEASURED)。本条会让新守卫的「未背书必须显式登记」与「真矩阵健康」两条变红。
@@ -10744,14 +8783,14 @@ def _now() -> datetime:
         # ============================================================
         (
             "[B0-1] super_agent 巡检心跳: 开关全关也落心跳(零写入纪律失效)",
-            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "patrol.py",
             r"^(\s+)if not any_switch_enabled\(\):",
             r"\1if False and not any_switch_enabled():  # 变异: 开关全关也落心跳",
             ["tests/tasks/test_superagent_patrol_observability_guard.py"],
         ),
         (
             "[B0-1] super_agent 巡检快照: 上次巡检时间恒为 None",
-            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "patrol.py",
             r'^(\s+)"last_patrol_at": heartbeat\.get\("at"\) or None,$',
             r'\1"last_patrol_at": None,  # 变异: 读不到上次巡检时间',
             ["tests/tasks/test_superagent_patrol_observability_guard.py"],
@@ -10760,28 +8799,28 @@ def _now() -> datetime:
             "[B0-1] super_agent 巡检产出: 一律报没产出",
             # ⭐ 切片 3：巡检产出记录搬到 `harness_patrol.py::_record_patrol_round`
             #   ⇒ 锚点**重挂**。
-            BACKEND_ROOT / "app" / "tasks" / "harness_patrol.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "harness_patrol.py",
             r"^(\s+)produced=_produced_count\(result\) > 0,$",
             r"\1produced=False,  # 变异: 一律报没产出",
             ["tests/tasks/test_superagent_patrol_observability_guard.py"],
         ),
         (
             "[B0-1] super_agent 巡检是否在跑: 只看协程不看调度器开关",
-            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "patrol.py",
             r"^(\s+)running = scheduler_enabled and alive$",
             r"\1running = alive  # 变异: 只看协程, 不看调度器开关",
             ["tests/tasks/test_superagent_patrol_observability_guard.py"],
         ),
         (
             "[B0-1] super_agent 巡检前置: 前置未满足也不报阻塞原因",
-            BACKEND_ROOT / "app" / "tasks" / "patrol.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "patrol.py",
             r"^(\s+)if switches_on and not running:$",
             r"\1if False and switches_on and not running:  # 变异: 前置未满足也不报",
             ["tests/tasks/test_superagent_patrol_observability_guard.py"],
         ),
         (
             "[B0-2] super_agent 跨任务幂等: 开关关闭也换幂等命名空间",
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r'^(\s+)if not settings_store\.is_switch_enabled\("super_agent\.watchdog"\):$',
             r"\1if False and not settings_store.is_switch_enabled("
             r'"super_agent.watchdog"):  # 变异: 开关关闭也换命名空间',
@@ -10789,52 +8828,31 @@ def _now() -> datetime:
         ),
         (
             "[B0-2] super_agent 跨任务幂等: 不认血缘(重试子任务重复执行)",
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r"^(\s+)root = repo\.lineage_root_task_id\(task_id\)$",
             r"\1root = None  # 变异: 不认血缘, 子任务重复执行",
             ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
         ),
         (
             "[B0-2] super_agent 跨任务幂等: READ 也跨血缘去重",
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r'^(\s+)if level == "READ" or not task_id:$',
             r"\1if not task_id:  # 变异: READ 也跨血缘去重",
             ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
         ),
         (
             "[B0-2] super_agent 跨任务幂等: 血缘只认直接父任务",
-            BACKEND_ROOT / "app" / "tasks" / "repo.py",
+            BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py",
             r"^(\s+)current = parent$",
             r"\1return parent  # 变异: 只认直接父任务, 不沿链上溯",
             ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
         ),
         (
             "[B0-2] super_agent 跨任务幂等: 无血缘任务的命名空间被改掉",
-            BACKEND_ROOT / "app" / "actions" / "bus.py",
+            BACKEND_ROOT / "app" / "agent" / "actions" / "bus.py",
             r"^(\s+)return root or task_id$",
             r'\1return root or ""  # 变异: 无血缘任务也换命名空间',
             ["tests/tasks/test_watchdog_retry_idempotency_guard.py"],
-        ),
-        (
-            "[B0-3] super_agent 投机观测: 未知命中率说成 0%",
-            BACKEND_ROOT / "app" / "api" / "autonomy.py",
-            r'^(\s+)"judge_hit_rate": None,$',
-            r'\1"judge_hit_rate": 0.0,  # 变异: 未知说成 0%',
-            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
-        ),
-        (
-            "[B0-3] super_agent 投机观测: 建了多少恒 0",
-            BACKEND_ROOT / "app" / "api" / "autonomy.py",
-            r'^(\s+)"created_total": None,$',
-            r'\1"created_total": 0,  # 变异: 建了多少恒 0',
-            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
-        ),
-        (
-            "[B0-3] super_agent 投机观测: 交付占位把未知说成 0",
-            BACKEND_ROOT / "app" / "api" / "autonomy.py",
-            r'^(\s+)"referenced_count": None,$',
-            r'\1"referenced_count": 0,  # 变异: 未知说成 0',
-            ["tests/tasks/test_speculative_delivery_observability_guard.py"],
         ),
         # ============================================================
         # 2026-11-23 HITL 三守卫登记（检索证据态 / 诊断预算 / 可观测性）
@@ -10912,7 +8930,7 @@ def _now() -> datetime:
             # 为什么守卫会红: T1（效果级）起一个永不返回的 stdio server，
             #   断言调用在超时内返回 action_timeout_error ⇒ 挂住 ⇒ 红
             #   （用例自带 30s 保护 ⇒ 变红而不是挂住套件）。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             (
                 r"try:\n"
                 r"\s+result = await asyncio\.wait_for\(\n"
@@ -10933,7 +8951,7 @@ def _now() -> datetime:
             #   ⇒ 不可逆动作执行两次（server 可能已落库）。
             # 为什么守卫会红: T1 断言抛出的是 action_timeout_error 形状的错
             #   （含"勿重试"提示）⇒ 裸 TimeoutError ⇒ 红。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             (
                 r"except TimeoutError as exc:\n"
                 r"(?:\s+#[^\n]*\n)+"
@@ -10947,7 +8965,7 @@ def _now() -> datetime:
             # 退化: asyncio.wait_for 的 timeout 写成 None ⇒ 包装还在、上限没了 ⇒
             #   行为上等价于"没有上限"，但代码看上去仍然有超时（更难发现）。
             # 为什么守卫会红: T1（效果级）挂死 server ⇒ 挂住 ⇒ 红。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             (
                 r"try:\n"
                 r"\s+result = await asyncio\.wait_for\(\n"
@@ -10973,7 +8991,7 @@ def _now() -> datetime:
             #   ⇒ 变异重挂到动作路径: 去掉 wait_for ⇒ 动作能挂到永远。
             # 为什么守卫会红: T3（AST 级）断言每个 stdio 调用点都有**真的**
             #   asyncio.wait_for ⇒ 少一个 ⇒ 红。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             (
                 r"try:\n"
                 r"\s+result = await asyncio\.wait_for\(\n"
@@ -10989,7 +9007,7 @@ def _now() -> datetime:
             "[P0-STDIO-5] stdio 工具发现路径摘掉超时包装（起得来但不回话会挂到永远）",
             # 退化: list_mcp_tools 去掉 wait_for ⇒ 工具装配阶段也能挂到永远。
             # 为什么守卫会红: T3（AST 级）⇒ 红。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             r"tools = await asyncio\.wait_for\(session\.list_tools\(\), timeout=timeout_s\)",
             "tools = await session.list_tools()",
             ["tests/test_mcp_stdio_timeout.py"],
@@ -11001,7 +9019,7 @@ def _now() -> datetime:
             #   能吃掉 5 倍预算（原意是"上限 = 总预算"）。
             # 为什么守卫会红: T4 断言 60s == settings.EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT
             #   且钉住 HTTP 分支的 300s 不得被本批改动 ⇒ 红。
-            BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py",
+            BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py",
             r"DEFAULT_STDIO_ACTION_TIMEOUT: float = 60\.0",
             "DEFAULT_STDIO_ACTION_TIMEOUT: float = 300.0  # 变异: 上限从 60s 放大到 300s",
             ["tests/test_mcp_stdio_timeout.py"],

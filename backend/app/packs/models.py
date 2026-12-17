@@ -156,31 +156,41 @@ class SafetySpec:
 
 
 # ============================================================
-# 岗位（员工）
+# 智能体名册（多智能体：主管 + 专家）
 # ============================================================
 
 
+#: 智能体角色取值（出厂只有这两档）
+AGENT_ROLES: tuple[str, ...] = ("supervisor", "specialist")
+
+
 @dataclass(frozen=True)
-class Employee:
-    """包里声明的一个岗位。
+class AgentSpec:
+    """包里声明的一个智能体（主管或专家子 agent）。
 
-    ⚠️ 切片 1 **不绑定** `transfer_to_employee` 工具（没有岗位可转时，
-    绑定一个必然失败的工具比不绑定更糟）⇒ 岗位声明先落盘，
-    切片 2 接身份档时才有读者。
-
-    读取方（切片 2 起）：`app/api/tasks.py`（名册）、`app/tasks/office.py`（办公室）
+    读取方：
+    · `app/agent/kernel/prompt.py`（按角色/职责渲染系统提示）
+    · `app/agent/tools/builtin.py` / `toolbinding.py`（工具子集裁剪）
+    · `app/agent/orchestration/runtime.py`（分派白名单 / 深度 / 预算）
+    · `app/api/agents.py`（名册展示）
     """
 
     id: str
     name: str
+    #: supervisor = 主管（唯一对外入口，可分派）；specialist = 专家（不可再分派）
+    role: str = "specialist"
     title: str = ""
     description: str = ""
+    #: 角色人设（覆盖/补充系统提示）
+    persona: str = ""
     duties: tuple[str, ...] = ()
     instructions: str = ""
-    #: 可转交的岗位 id（`chief` 是保留 id，表示转回主管）
-    handoff_to: tuple[str, ...] = ()
-    #: 绑定的工具（引用 server id 或内核内置 server）
+    #: 绑定的工具来源（server id；空 = 不绑定领域工具）
     tools: tuple[str, ...] = ()
+    #: 可委派的专家 id 白名单（仅 supervisor 有意义；空 = 不可分派）
+    can_dispatch: tuple[str, ...] = ()
+    #: 单 agent 工具步上限（0 = 用全局 settings 默认）
+    max_tool_steps: int = 0
 
 
 # ============================================================
@@ -189,10 +199,35 @@ class Employee:
 
 
 @dataclass(frozen=True)
+class ToolDecl:
+    """一个 MCP server 对外暴露工具的**语义声明**（包清单 `tools[].tools[]`）。
+
+    读取方：
+    · `app/agent/tools/toolbinding.py`（风险合并 / 权限 / 动作绑定）
+    · `app/agent/tools/mcp_client.py`（ActionRequest 填 action_id/permission）
+    · `app/agent/validation/action_gate.py`（领域校验闸按 action 求值）
+
+    ⚠️ 写类工具必须声明 `action`（引用 ontology.yaml 的动作 id）；
+       未声明 action 的写类调用在 ActionBus 领域闸被拒（fail-closed）。
+    """
+
+    name: str
+    description: str = ""
+    input_schema: Mapping[str, Any] = field(default_factory=dict)
+    output_schema: Mapping[str, Any] = field(default_factory=dict)
+    #: RBAC 权限码（如 equipment:read / equipment:operate）
+    permission: str = ""
+    #: 引用的本体动作 id（写类工具必填）
+    action: str = ""
+    #: 动作审批口径（auto | required；空 = 按风险档判定）
+    approval: str = ""
+
+
+@dataclass(frozen=True)
 class McpServerDecl:
     """包里声明的一个 MCP server。
 
-    读取方（切片 2 起）：`app/retrieval/mcp_client.py`（工具发现）
+    读取方：`app/agent/tools/mcp_client.py`（工具发现）、`app/agent/tools/toolbinding.py`
     """
 
     id: str
@@ -207,6 +242,12 @@ class McpServerDecl:
     env: Mapping[str, str] = field(default_factory=dict)
     #: http 传输的地址（http 模式用）
     url: str = ""
+    #: 本 server 的工具语义清单（name/description/权限/动作绑定）
+    tools: tuple[ToolDecl, ...] = ()
+
+    @property
+    def tool_map(self) -> Mapping[str, ToolDecl]:
+        return MappingProxyType({t.name: t for t in self.tools})
 
 
 # ============================================================
@@ -224,6 +265,8 @@ class KnowledgeSpec:
     docs: str = ""
     graph_schema: str = ""
     graph_seed: str = ""
+    #: 机理规则文件（相对包根；阈值 / 公式 / 故障树，见 app/knowledge/mechanism.py）
+    mechanism: str = ""
 
 
 # ============================================================
@@ -233,24 +276,13 @@ class KnowledgeSpec:
 
 @dataclass(frozen=True)
 class OntologySpec:
-    """包对**本体**的声明。
+    """包对 L2 本体契约的声明。
 
-    ⚠️ 本体真相源**不在 VRstaff**（旁路部署的 NVIDIA Auto Ontology 自己的
-    PostgreSQL）⇒ 这里只声明「这个垂类用不用本体、默认选中哪个连接」,
-    没有任何本体的数据模型。
-
-    读取方：
-    · `app/api/ontology.py`（`GET /api/ontology/status` 下发 `enabled` /
-      `default_connection`）
-    · `app/ontology/service.py`（状态聚合）
-
-    ⚠️ `enabled=true` 时 `connection` **必填**（loader 的语义校验拦）——
-      缺了它, 界面上「默认连接」是空的, 而"空"与"没配"在界面上长得一样。
+    ⚠️ 契约文件是运行时唯一真相源；AO 连接配置不进运行期（仅离线初稿导入用）。
     """
 
-    enabled: bool = False
-    #: AO 里默认选中的连接名（= AO 的 `database_name`）。空 = 不预选。
-    connection: str = ""
+    #: L2 本体契约文件（相对包根；缺省 ontology.yaml）
+    contract: str = ""
 
 
 # ============================================================
@@ -280,7 +312,7 @@ class Pack:
     safety: SafetySpec = field(default_factory=SafetySpec)
     #: 本体声明（缺省 = 这个垂类不用本体）
     ontology: OntologySpec = field(default_factory=OntologySpec)
-    employees: tuple[Employee, ...] = ()
+    agents: tuple[AgentSpec, ...] = ()
     builtin_tools: tuple[str, ...] = ()
     mcp_servers: tuple[McpServerDecl, ...] = ()
     eval_golden_set: str = ""
@@ -288,8 +320,29 @@ class Pack:
     root: str = ""
 
     @property
-    def employee_ids(self) -> tuple[str, ...]:
-        return tuple(e.id for e in self.employees)
+    def agent_ids(self) -> tuple[str, ...]:
+        return tuple(a.id for a in self.agents)
+
+    @property
+    def supervisor_agent(self) -> AgentSpec | None:
+        """主管 agent（role=supervisor；缺省取第一个）。"""
+        for a in self.agents:
+            if a.role == "supervisor":
+                return a
+        return self.agents[0] if self.agents else None
+
+    @property
+    def specialist_ids(self) -> tuple[str, ...]:
+        sup = self.supervisor_agent
+        if sup is None:
+            return ()
+        return tuple(a.id for a in self.agents if a.id != sup.id)
+
+    def agent(self, agent_id: str) -> AgentSpec | None:
+        for a in self.agents:
+            if a.id == agent_id:
+                return a
+        return None
 
     @property
     def notice_ids(self) -> tuple[str, ...]:

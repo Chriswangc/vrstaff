@@ -3,12 +3,14 @@
  * 对应规约: specs/auth-permissions-spec.md 第 5.1 节
  *
  * 设计思路:
- * 1. 简洁居中卡片, Linear 风格 (与主界面一致)
- * 2. must_change_password=true 时显示改密表单 (旧密码 = 初始密码)
- * 3. 错误提示在卡片下方, 不阻塞输入
+ * 1. 左对齐登录卡片 (S5 design-taste: 内容统一一条左基线, 文案不居中;
+ *    标题是 <h1>「设备运维工作台」—— 页面要有可见 h1 且写清品类)
+ * 2. 每个输入框都配**可见 label** (placeholder 不算标签 —— 读屏与检查器都不认)
+ * 3. must_change_password=true 时显示改密表单 (旧密码 = 初始密码)
+ * 4. 错误提示在卡片下方, 不阻塞输入
  */
 import { useState, FormEvent } from 'react'
-import { Input, Button, Form, Typography, Alert, Space } from 'antd'
+import { Input, Button, Typography, Alert, Space } from 'antd'
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import { BrandGlyph } from './BrandMark'
 import { useAuthStore } from '../stores/auth'
@@ -59,22 +61,22 @@ export default function LoginPage() {
   }
 
   return (
-    <div
-      className="admin-login-page"
-    >
-      <div
-        className="admin-login-card"
-      >
+    <main className="admin-login-page">
+      <section className="admin-login-section" aria-label="登录">
+        <div className="admin-login-wrap">
+          <div className="admin-login-card">
         <div className="admin-login-brand-row">
           {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系
              下保持纯描边, 与 LeftNav 品牌标同源。 */}
           <BrandGlyph size={52} />
         </div>
-        <Title level={3} className="fe-typo-login-title">
-          VRstaff
+        <Title level={1} className="fe-typo-login-title">
+          设备运维工作台
         </Title>
         <Text className="fe-typo-login-text">
-          {mustChangePassword ? '首次登录 — 请修改密码' : '知识驱动 · 智能问答 · 权限管控'}
+          {mustChangePassword
+            ? '首次登录 — 请修改密码'
+            : 'VRstaff · 查台账、判机理、走审批开检修工单'}
         </Text>
 
         {(error || localError) && (
@@ -94,8 +96,12 @@ export default function LoginPage() {
         {!mustChangePassword ? (
           <form onSubmit={handleLogin}>
             <Space direction="vertical" size="middle" className="fe-control-full">
-              <Form.Item className="fe-form-item-flush">
+              <div className="admin-login-field">
+                <label htmlFor="login-username" className="admin-login-label">
+                  用户名
+                </label>
                 <Input
+                  id="login-username"
                   prefix={<UserOutlined />}
                   placeholder="用户名"
                   value={username}
@@ -104,9 +110,13 @@ export default function LoginPage() {
                   autoFocus
                   autoComplete="username"
                 />
-              </Form.Item>
-              <Form.Item className="fe-form-item-flush">
+              </div>
+              <div className="admin-login-field">
+                <label htmlFor="login-password" className="admin-login-label">
+                  密码
+                </label>
                 <Input.Password
+                  id="login-password"
                   prefix={<LockOutlined />}
                   placeholder="密码"
                   value={password}
@@ -114,7 +124,7 @@ export default function LoginPage() {
                   size="large"
                   autoComplete="current-password"
                 />
-              </Form.Item>
+              </div>
               <Button
                 type="primary"
                 htmlType="submit"
@@ -129,25 +139,35 @@ export default function LoginPage() {
         ) : (
           <form onSubmit={handleChangePassword}>
             <Space direction="vertical" size="middle" className="fe-control-full">
-              <Form.Item className="fe-form-item-flush">
+              <div className="admin-login-field">
+                <label htmlFor="login-old-password" className="admin-login-label">
+                  初始密码（管理员给您的）
+                </label>
                 <Input.Password
+                  id="login-old-password"
                   prefix={<LockOutlined />}
                   placeholder="初始密码 (管理员给您的)"
                   value={oldPwd}
                   onChange={(e) => setOldPwd(e.target.value)}
                   size="large"
                   autoFocus
+                  autoComplete="current-password"
                 />
-              </Form.Item>
-              <Form.Item className="fe-form-item-flush">
+              </div>
+              <div className="admin-login-field">
+                <label htmlFor="login-new-password" className="admin-login-label">
+                  新密码（至少 6 个字符）
+                </label>
                 <Input.Password
+                  id="login-new-password"
                   prefix={<LockOutlined />}
                   placeholder="新密码 (至少 6 个字符)"
                   value={newPwd}
                   onChange={(e) => setNewPwd(e.target.value)}
                   size="large"
+                  autoComplete="new-password"
                 />
-              </Form.Item>
+              </div>
               <Button
                 type="primary"
                 htmlType="submit"
@@ -161,10 +181,12 @@ export default function LoginPage() {
           </form>
         )}
 
-        <Text className="fe-typo-login-note">
-          默认管理员账号由系统初始化脚本创建
-        </Text>
-      </div>
-    </div>
+            <Text className="fe-typo-login-note">
+              默认管理员账号由系统初始化脚本创建
+            </Text>
+          </div>
+        </div>
+      </section>
+    </main>
   )
 }

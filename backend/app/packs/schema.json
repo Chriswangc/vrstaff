@@ -62,6 +62,10 @@
           "type": "string",
           "description": "知识文档目录（相对包根）。为空 = 不启用文档检索。"
         },
+        "mechanism": {
+          "type": "string",
+          "description": "机理规则文件（相对包根；阈值 / 受控表达式公式 / 故障树）。"
+        },
         "graph": {
           "type": "object",
           "additionalProperties": false,
@@ -247,58 +251,6 @@
         }
       }
     },
-    "employees": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "name"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "duties": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "instructions": {
-            "type": "string"
-          },
-          "handoff_to": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "可转交的岗位 id；`chief` 是保留 id，表示转回主管。"
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "绑定的工具（server id 或内核内置 server）。"
-          }
-        }
-      }
-    },
     "tools": {
       "type": "object",
       "additionalProperties": false,
@@ -377,6 +329,47 @@
                 "required": [
                   "url"
                 ]
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "permission"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "input_schema": {
+                      "type": "object"
+                    },
+                    "output_schema": {
+                      "type": "object"
+                    },
+                    "permission": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "approval": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "required"
+                      ]
+                    }
+                  }
+                },
+                "description": "该 server 的工具语义清单（权限/动作绑定）。"
               }
             }
           }
@@ -386,18 +379,11 @@
     "ontology": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "enabled"
-      ],
       "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "这个垂类是否启用本体（旁路部署的 Auto Ontology）。缺省 false。"
-        },
-        "connection": {
+        "contract": {
           "type": "string",
           "minLength": 1,
-          "description": "AO 里默认选中的连接名（= AO 的 database_name）。enabled=true 时必填。"
+          "description": "L2 本体契约文件（相对包根，缺省 ontology.yaml）—— 运行时唯一真相源。"
         }
       }
     },
@@ -408,6 +394,72 @@
         "golden_set": {
           "type": "string",
           "description": "黄金集文件（相对包根）。"
+        }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "supervisor",
+              "specialist"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "persona": {
+            "type": "string"
+          },
+          "duties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "绑定的工具来源（server id）。"
+          },
+          "can_dispatch": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "可委派的专家 id 白名单（仅 supervisor）。"
+          },
+          "max_tool_steps": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       }
     }

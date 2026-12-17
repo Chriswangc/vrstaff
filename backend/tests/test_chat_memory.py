@@ -103,7 +103,7 @@ def test_kernel_state_loads_history_into_messages():
     随旧编排删除。新的落点是 `KernelState` —— 它的 `messages` 是
     **唯一**的事实来源（决策 77）。
     """
-    from app.kernel.state import KernelState
+    from app.agent.kernel.state import KernelState
     from langchain_core.messages import AIMessage, HumanMessage
 
     history = [
@@ -137,7 +137,7 @@ def test_kernel_state_has_a_single_source_of_truth_for_the_answer():
 
     ⇒ 答案只有一个地方可读（messages[-1]）⇒ 不可能有"取错键"这回事。
     """
-    from app.kernel.state import KernelState
+    from app.agent.kernel.state import KernelState
 
     assert "agent_outputs" not in KernelState.__annotations__, (
         "KernelState 里不该再有 agent_outputs —— "

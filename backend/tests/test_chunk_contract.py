@@ -27,9 +27,9 @@ status="error" ⇒ 整份文档白导 ⇒ 等长这条必须在写入侧就钉�
 """
 
 import pytest
-from app.chunking import get_strategy, validate_strategy
-from app.chunking.base import Chunk
-from app.chunking.registry import _load_strategy, available_strategies
+from app.knowledge.chunking import get_strategy, validate_strategy
+from app.knowledge.chunking.base import Chunk
+from app.knowledge.chunking.registry import _load_strategy, available_strategies
 
 LONG_TEXT = "配置项说明。第二段讲排障流程，需要先看日志。\n\n" + "补充说明。" * 300
 
@@ -54,7 +54,7 @@ def test_strategy_does_not_own_chunk_ids():
 
 def test_ingest_builds_ids_from_chunk_count():
     """ingest 用 `f"{doc_id}_chunk_{i}"` 自行构造，与策略输出解耦"""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     src = __import__("inspect").getsource(ingest.run_ingest)
     assert 'f"{doc_id}_chunk_{i}"' in src, (
@@ -72,7 +72,7 @@ def test_ingest_converts_chunks_to_plain_strings_before_extraction():
     extractor 只吃字符串: 传对象会在 f-string 抛 TypeError, 被外层
     except 吞成「零实体但 status=ok」—— 导入"成功"但图谱是空的。
     """
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     src = __import__("inspect").getsource(ingest.run_ingest)
     assert "c.text for c in" in src, "ingest 未把 Chunk 转成 str 就传给 extractor"
@@ -100,7 +100,7 @@ def test_vector_store_rejects_length_mismatch_instead_of_silently_dropping():
     但契约 3 的保护不能跟着消失 ⇒ 性质用例迁到新实现上。
     """
     import pytest
-    from app.retrieval.vector_store import PgVectorStore
+    from app.knowledge.retrieval.vector_store import PgVectorStore
     from app.storage.ports import COLLECTION_USER_DOCUMENTS
 
     store = PgVectorStore()
@@ -119,8 +119,8 @@ def test_ingest_keeps_ids_documents_metadatas_aligned():
     """ingest 产出的三个列表必须等长（契约 3 在写入侧的落地）"""
     from unittest.mock import MagicMock, patch
 
-    from app.chunking.base import Chunk
-    from app.ingestion import ingest
+    from app.knowledge.chunking.base import Chunk
+    from app.knowledge.ingestion import ingest
 
     store = MagicMock()
     strategy = MagicMock()
@@ -195,7 +195,7 @@ def test_max_extract_chunks_is_a_named_constant():
     它把 LLM 实体抽取限制在前 8 块。块变细（切得更碎）会**静默**把图谱
     实体抽取范围从"全文"缩到"前 8 块的一小段"，而导入日志一切正常。
     """
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     assert isinstance(ingest.MAX_EXTRACT_CHUNKS, int)
     assert ingest.MAX_EXTRACT_CHUNKS > 0

@@ -64,12 +64,12 @@ RETIRED_PATH_FIELDS = (
     "CHECKPOINT_DB_PATH",
 )
 
-#: 默认激活包的 id（`VRSTAFF_DOMAIN_PACK=packs/it_support` → 目录名）。
+#: 默认激活包的 id（`VRSTAFF_DOMAIN_PACK=packs/equipment_ops` 的目录名）。
 #:
 #: ⚠️ 为什么这里**写死**而不读 `settings.PACK_ID`：
 #:   守卫要断言"产品算出来的值" ⇒ 期望值必须由守卫**自己**算出来；
 #:   从产品代码里取期望值 = 让被测对象给自己判卷。
-DEFAULT_PACK_ID = "it_support"
+DEFAULT_PACK_ID = "equipment_ops"
 
 
 def _expected_from_root(root: str) -> dict[str, str]:

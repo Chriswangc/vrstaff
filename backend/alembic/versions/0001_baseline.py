@@ -6,10 +6,10 @@ Create Date: 2026-12-09
 
 为什么有这份基线:
   切片 5 之前，schema 由"CREATE TABLE IF NOT EXISTS + 散落 ALTER TABLE"
-  分布在 9 个模块里（app/tasks/repo.py、app/api/conversation.py、
+  分布在 9 个模块里（app/agent/tasks/repo.py、app/api/conversation.py、
   app/auth/user_repo.py、app/api/admin.py、app/observability/tracer.py、
-  app/ingestion/ingest.py、app/api/extensions.py、app/settings_store.py、
-  app/tasks/queue.py）—— **没有版本表**，存量库的实际列集合不可知。
+  app/knowledge/ingestion/ingest.py、app/api/extensions.py、app/settings_store.py、
+  app/agent/tasks/queue.py）—— **没有版本表**，存量库的实际列集合不可知。
   ⇒ 迁移到 PG 后，schema 的唯一真相源是 Alembic；本 revision 是那个起点。
 
 类型映射（SQLite → PostgreSQL）:
@@ -60,7 +60,7 @@ def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
     # ============================================================
-    # 任务域（app/tasks/repo.py + app/tasks/queue.py）
+    # 任务域（app/agent/tasks/repo.py + app/agent/tasks/queue.py）
     # ============================================================
     op.execute(
         """
@@ -209,7 +209,7 @@ def upgrade() -> None:
     )
 
     # ============================================================
-    # 文档（app/ingestion/ingest.py）
+    # 文档（app/knowledge/ingestion/ingest.py）
     # ============================================================
     op.execute(
         """

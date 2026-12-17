@@ -1,0 +1,310 @@
+# ============================================================
+# VRstaff 领域包：设备运维与故障处置（equipment_ops）
+# ============================================================
+# ⭐ 这是唯一的出厂领域包：台账 / 测点 / 报警 → 诊断 → 检修工单。
+#   S1 数据底座；S2 ontology.yaml 本体契约；S3 mechanism.yaml 机理规则；
+#   S4 起使用 `agents:` 中心型多智能体名册（主管 ops_lead + 诊断/检修/验收专家）。
+# ============================================================
+
+id: equipment_ops
+name: 设备运维助手
+description: 工业设备运维与故障处置（台账 · 测点 · 报警 · 诊断 · 检修工单）
+
+persona: |
+  你是工业现场设备运维主管。
+  你先核对设备台账、测点读数、报警与检修规程，再给出结论；答案要给出引用来源编号。
+  涉及停机、降负荷、复位报警等操作前，必须核对设备当前状态与联锁条件。
+  判定类结论必须引用规则或来源证据编号；资料不足时向用户追问，不要凭空编造。
+  需要人工处理时，明确告知值班受理组与热线。
+
+welcome:
+  title: 设备运维问题，问我
+  description: 台账测点 · 报警诊断 · 检修工单
+  suggested_questions:
+    - EQ-0001 当前温度是否超过停机阈值？
+    - 最近有哪些活跃报警需要处置？
+    - 停机检修工单需要哪些审批步骤？
+    - 轴承温度升高应参考哪份检修规程？
+
+knowledge:
+  docs: knowledge
+  mechanism: mechanism.yaml
+  graph:
+    schema: kg/schema.yaml
+    seed: kg/seed.json
+
+# ⭐ L2 本体契约（运行时唯一真相源；人工可经契约 API 修订）
+ontology:
+  contract: ontology.yaml
+
+# ⭐ L3 评测：答案文本黄金集（确定性检查层，见 app/evaluation/pack_golden.py）
+eval:
+  golden_set: eval/golden.yaml
+
+safety:
+  notices:
+    - id: disclaimer
+      always: true
+      text: |
+        以上内容基于设备台账、监控数据与知识库资料生成，仅作辅助参考；现场操作须由具备资质的人员按规程确认后执行。
+
+    - id: safety_operation
+      always: true
+      text: |
+        安全提示：涉及停机、降负荷、复位报警等操作前，必须核对设备当前状态与联锁条件，并由值班负责人确认。
+
+    - id: data_check
+      always: false
+      when: 答案涉及设备读数、单位换算或对齐映射时
+      keywords: [读数, 数据, 单位, 换算, 开尔文, 摄氏度, 对齐, 映射, 测点]
+      text: |
+        数据核对声明：读数与单位换算须以本体对齐规则为准；未复核的对齐映射仅作参考，请人工复核后再用于处置决策。
+
+    - id: privacy
+      always: false
+      when: 答案里含被脱敏处理的敏感信息时
+      keywords: [手机号, 银行卡, 身份证, 已脱敏, 已自动隐藏]
+      text: |
+        已自动隐藏您的敏感信息。
+
+  confidential:
+    keywords: [工艺配方, 核心工艺参数, 商业机密, 客户名单, 投标报价]
+    notice: |
+      保密提醒：以上内容涉及公司敏感信息，仅限授权运维人员使用，不得外传。
+
+  redaction:
+    rules:
+      - name: 身份证
+        pattern: '\d{17}[\dXx]'
+        mask: '***'
+      - name: 银行卡号
+        pattern: '\d{16,19}'
+        mask: '****'
+      - name: 手机号
+        pattern: '(?<!\d)(?P<head>1[3-9]\d)\d{4}(?P<tail>\d{4})(?!\d)'
+        mask: '{head}****{tail}'
+    notice_id: privacy
+    must_mask:
+      - 我的手机号是 13812345678
+      - 身份证号 11010119900307331X
+      - 银行卡号 6222021234567890
+
+  transfer:
+    keywords: [转人工, 人工客服, 联系值班, 找值长, 叫你们维修, 人工接管]
+    unresolved_keywords: [联系值班, 建议联系, 无法解决, 未找到]
+    hotline: "8000"
+    hours: 7×24 小时
+    handoff_text: |
+      好的，正在为您转接工业运维值班调度。
+
+      等待期间请补充设备编号、测点编号与报警时间，便于值班人员快速定位。
+
+      > 运维值班热线：内部 8000（7×24 小时）
+    groups:
+      - id: duty_dispatch
+        name: 值班调度组（运行方式与停机协调）
+        when: 需要停机、降负荷、运行方式调整或跨专业协调
+      - id: maintenance
+        name: 设备维修组（现场检修与工单）
+        when: 需要现场检修、更换备件或检修工单处理
+      - id: safety_env
+        name: 安全环保组（安全联锁与合规）
+        when: 涉及安全联锁、高温高压或环保排放风险
+      - id: instrument
+        name: 自控仪表组（测点与仪表故障）
+        when: 测点数据异常、仪表故障或信号中断
+
+# ⭐ 随包 MCP server（领域私有工具；全部经 ActionBus）
+#   工具语义清单：每个工具声明 RBAC 权限码；写类工具绑定 ontology.yaml 的
+#   动作 id（缺 action 的写类调用会被 ActionBus 领域校验闸拒绝）。
+tools:
+  mcp_servers:
+    - id: equipment_data
+      name: 设备数据查询
+      description: 设备台账 / 测点 / 时序读数 / 报警 / 工单的只读白名单查询
+      risk: READ
+      stdio:
+        command: python
+        args:
+          - tools/equipment_server.py
+      tools:
+        - name: get_equipment
+          description: 按设备台账编号读取设备台账与测点定义
+          permission: equipment:read
+        - name: list_equipment
+          description: 列出设备台账（可按类别/关键度过滤）
+          permission: equipment:read
+        - name: list_measurement_points
+          description: 列出测点定义（可按设备过滤）
+          permission: equipment:read
+        - name: query_readings
+          description: 查询测点时序读数（带单位；K 需按对齐换算为 ℃）
+          permission: equipment:read
+        - name: list_alarms
+          description: 查询报警事件（可按状态/设备键过滤）
+          permission: equipment:read
+        - name: list_work_orders
+          description: 查询检修工单（可按设备/状态过滤）
+          permission: equipment:read
+        - name: get_device_state
+          description: 读取设备当前运行状态
+          permission: equipment:read
+
+    - id: ontology_semantic
+      name: 本体语义查询
+      description: 查询本体契约的对象/关系/对齐映射，并对动作做确定性规则预检（只读）
+      risk: READ
+      stdio:
+        command: python
+        args:
+          - tools/ontology_server.py
+      tools:
+        - name: list_objects
+          description: 列出本体对象
+          permission: ontology:read
+        - name: get_object
+          description: 读取一个本体对象的属性/身份键/状态机引用
+          permission: ontology:read
+        - name: list_relations
+          description: 列出对象关系语义
+          permission: ontology:read
+        - name: list_alignments
+          description: 列出对齐映射（含待复核/低置信度标记）
+          permission: ontology:read
+        - name: precheck_action
+          description: 对动作做确定性规则预检（约束/前置/状态转移）
+          permission: ontology:read
+
+    - id: mechanism_rules
+      name: 机理规则求值
+      description: 阈值判定 / 受控表达式公式求值 / 故障树匹配（确定性，只读）
+      risk: READ
+      stdio:
+        command: python
+        args:
+          - tools/mechanism_server.py
+      tools:
+        - name: list_mechanisms
+          description: 列出机理机制与故障树
+          permission: equipment:read
+        - name: mechanism_eval
+          description: 按机制 id 求值（阈值比较 / 受控表达式公式）
+          permission: equipment:read
+        - name: fault_tree_query
+          description: 按症状/关键词匹配故障树
+          permission: equipment:read
+
+    - id: work_order_ops
+      name: 检修工单与设备操作
+      description: 检修工单 / 报警确认 / 停机复机与升负荷指令（写操作，经 ActionBus 双闸+领域校验闸）
+      risk: WRITE
+      stdio:
+        command: python
+        args:
+          - tools/work_order_ops_server.py
+      tools:
+        - name: create_work_order
+          description: 创建设备检修工单
+          permission: equipment:operate
+          action: create_work_order
+        - name: close_work_order
+          description: 关闭检修工单
+          permission: equipment:operate
+          action: close_work_order
+        - name: acknowledge_alarm
+          description: 确认活跃报警
+          permission: equipment:operate
+          action: acknowledge_alarm
+        - name: reset_alarm
+          description: 复位已确认报警
+          permission: equipment:operate
+          action: reset_alarm
+        - name: set_load
+          description: 升负荷/启动运行（受联锁与领域约束约束）
+          permission: equipment:operate
+          action: set_load
+        - name: continue_run
+          description: 维持当前运行状态
+          permission: equipment:operate
+          action: continue_run
+        - name: shutdown_for_maintenance
+          description: 停机检修
+          permission: equipment:operate
+          action: shutdown_for_maintenance
+        - name: restore_to_service
+          description: 检修完成后复机投运
+          permission: equipment:operate
+          action: restore_to_service
+
+# ⭐ 智能体名册（中心型多智能体：1 个主管 + 3 个专家）
+#   - 每个 agent 是一个独立的 3 节点内核实例（独立上下文 / 工具子集 / safety）
+#   - 主管可分派给 can_dispatch 白名单内的专家；专家不可再分派（深度上限 1）
+agents:
+  - id: ops_lead
+    name: 运维主管
+    role: supervisor
+    title: 设备运维主管
+    description: 统筹告警处置、分派诊断与检修、复核最终结论
+    persona: |
+      你是工业现场设备运维主管。
+      先核对设备台账、测点读数、报警与检修规程，再给出结论。
+      涉及诊断、检修与验收时，分派给对应的专家子智能体并把它们的结论汇总。
+      所有操作前核对设备当前状态、领域约束与联锁条件。
+    duties:
+      - 接收告警与运维问题，判断优先级
+      - 分派诊断 / 检修 / 验收专家并汇总证据
+      - 核对证据并给出最终结论
+    instructions: |
+      判定类结论必须引用规则或来源证据编号；资料不足时向用户追问，不要凭空编造。
+    tools: [equipment_data, ontology_semantic, mechanism_rules, work_order_ops]
+    can_dispatch: [diagnostician, maintenance_engineer, verifier]
+    max_tool_steps: 10
+
+  - id: diagnostician
+    name: 诊断专家
+    role: specialist
+    title: 故障诊断工程师
+    description: 结合台账、测点读数、报警与机理规则定位故障原因
+    persona: |
+      你是故障诊断工程师。先看设备台账、观测点与时序读数，再用机理规则求值，
+      最后结合故障树与故障案例给出诊断结论；诊断结论必须标注实测值与规则判定。
+    duties:
+      - 查询设备台账与测点时序
+      - 结合报警与机理规则给出诊断结论
+      - 引用故障案例与检修规程证据
+    instructions: |
+      诊断结论必须区分实测值与规则判定，并标注单位与对齐映射状态。
+    tools: [equipment_data, ontology_semantic, mechanism_rules]
+    max_tool_steps: 8
+
+  - id: maintenance_engineer
+    name: 检修工程师
+    role: specialist
+    title: 设备检修工程师
+    description: 编制并提交检修工单、停机与复机操作
+    persona: |
+      你是设备检修工程师。依据诊断结论制定检修方案并提交检修工单或停机/复机指令；
+      所有写操作先做规则预检，再提交（必要时走人工审批）。
+    duties:
+      - 制定检修方案与工单
+      - 提交停机/检修动作并等待审批
+      - 跟踪工单执行与关闭
+    instructions: |
+      写操作必须先核对设备状态与领域约束，再提交审批。
+    tools: [equipment_data, ontology_semantic, mechanism_rules, work_order_ops]
+    max_tool_steps: 8
+
+  - id: verifier
+    name: 验收员
+    role: specialist
+    title: 检修验收工程师
+    description: 对照验收标准复核处置结果与执行后状态
+    persona: |
+      你是检修验收工程师。对照验收标准检查工单与设备状态，给出通过/不通过与理由。
+    duties:
+      - 对照验收标准检查工单与设备状态
+      - 记录执行后复核结论
+    instructions: |
+      验收必须对照期望状态与实际状态，不一致时明确标出。
+    tools: [equipment_data, ontology_semantic, mechanism_rules]
+    max_tool_steps: 6

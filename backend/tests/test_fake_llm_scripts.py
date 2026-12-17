@@ -53,7 +53,7 @@ from scripts.dev.fake_llm_server import (  # noqa: E402
 
 
 def _kernel_tool_names() -> set[str]:
-    """内核（`app/kernel/tools.py`）bind 的内置工具名。
+    """内核（`app/agent/tools/builtin.py`）bind 的内置工具名。
 
     ⭐ 从**产品源码**抽（`fake_llm_server.kernel_tool_names`），不手抄 ——
       手抄的名单会随内核演进悄悄过期，而过期的症状是「静默回落纯文本」。
@@ -67,7 +67,9 @@ def _kernel_tool_required_params() -> dict[str, set[str]]:
     ⭐ 为什么要真读模型: 参数名写错一个字母 ⇒ 执行期报 schema 错 ⇒
       用例报出"工具调不通"这种指错方向的结论。
     """
-    from app.kernel import tools as tools_mod
+    # ⚠️ S4：内核内置工具从 `app/agent/kernel/tools.py` 迁到
+    #   `app/agent/tools/builtin.py`（旧模块已删）⇒ 路径要跟着走。
+    from app.agent.tools import builtin as tools_mod
 
     src_path = tools_mod.__file__
     tree = ast.parse(open(src_path, encoding="utf-8-sig").read())
@@ -158,7 +160,7 @@ def _pack_server_scripts() -> dict[str, str]:
     from pathlib import Path
 
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import BUILTIN_SERVER_SCRIPTS
+    from app.agent.tools.toolbinding import BUILTIN_SERVER_SCRIPTS
 
     pack = get_active_pack()
     backend_root = Path(__file__).resolve().parents[1]
@@ -210,10 +212,11 @@ def _mcp_required_params() -> dict[str, set[str]]:
 #: 旧编排遗留的工具名 —— 模型当前**看不到**它们（旧 supervisor / intent 节点已删）。
 LEGACY_ORCHESTRATION_TOOL_NAMES = frozenset(
     {
-        "IntentResult",       # 旧意图节点的结构化输出工具
-        "ExtractedEntities",  # 旧实体抽取节点的结构化输出工具
-        "ask_knowledge",      # 旧 supervisor 的派单工具
-        "ask_troubleshoot",   # 旧 supervisor 的派单工具
+        "IntentResult",        # 旧意图节点的结构化输出工具
+        "ExtractedEntities",   # 旧实体抽取节点的结构化输出工具
+        "ask_knowledge",       # 旧 supervisor 的派单工具
+        "ask_troubleshoot",    # 旧 supervisor 的派单工具
+        "transfer_to_employee",  # S4 已删除的多岗位转接工具
     }
 )
 
@@ -250,7 +253,7 @@ class TestFakeLLMScripts:
         assert kernel_scripts, "剧本里一个内核工具都没有 —— 离线路径走不到内核"
         unknown = [s.tool_name for s in kernel_scripts if s.tool_name not in known]
         assert not unknown, (
-            f"剧本里的内核工具名 {unknown} 不在 app/kernel/tools.py 的 bind 清单里 —— "
+            f"剧本里的内核工具名 {unknown} 不在 app/agent/tools/builtin.py 的 bind 清单里 —— "
             f"模型看不到 ⇒ 静默回落纯文本。实际可见: {sorted(known)}"
         )
 

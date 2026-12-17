@@ -1,0 +1,18 @@
+{
+  "palettes": [
+    "card-pastels",
+    "cool-white-slate"
+  ],
+  "types": [
+    "instrument",
+    "instrument"
+  ],
+  "dealt": [
+    "instrument",
+    "epilogue",
+    "outfit",
+    "host",
+    "gabarito",
+    "funnel"
+  ]
+}

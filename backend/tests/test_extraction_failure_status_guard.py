@@ -10,7 +10,7 @@ optimization-audit-2026-10-21.md §13.10）:
     E2E 子进程日志: `[extractor] 单块抽取失败（跳过）: JSONDecodeError`
 
   两个缺口叠在一起:
-    ① **产品**（app/ingestion/extractor.py）: 单块抽取失败"跳过"是对的设计,
+    ① **产品**（app/knowledge/ingestion/extractor.py）: 单块抽取失败"跳过"是对的设计,
        但**每一块都失败**时, "全部跳过"与"文档确实没有实体"结果完全一样
        (都 0 实体 0 关系) → `ingest.py` 那个"抛异常才降级 partial"的分支
        永远不会触发 → status 留在 ok → **状态字段在撒谎**。
@@ -59,7 +59,7 @@ def test_all_chunks_failed_raises_extraction_failed():
     不抛的后果不是"少几条实体"，而是 ingest 写 status=ok + entity_count=0 ——
     状态字段开始撒谎（见模块 docstring）。
     """
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
 
     with patch.object(extractor, "get_llm", return_value=_llm_raising()):
         raised = False
@@ -72,7 +72,7 @@ def test_all_chunks_failed_raises_extraction_failed():
 
 def test_all_chunks_returning_unparsable_also_raises():
     """返回的不是 JSON（LLM 给了别的东西）同样算失败，也必须抛。"""
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
 
     with patch.object(extractor, "get_llm", return_value=_llm_returning("这不是 JSON")):
         raised = False
@@ -89,7 +89,7 @@ def test_partial_failure_does_not_raise_and_keeps_good_chunks():
     这里"合法降级"是有依据的：ingest 的既有注释写着"抽取失败 → 降级为仅向量化"，
     向量索引仍然写入 —— 只有当**一块都没成功**时，整条抽取才算没跑成。
     """
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
 
     good = json.dumps({
         "entities": [{"name": "网关", "label": "Product", "description": "d"}],
@@ -119,7 +119,7 @@ def test_extract_from_chunk_contract_unchanged():
     内部改成 `_extract_one` 返回 (结果, 是否成功)，
     但对外这一层必须原样 —— 否则"逐块跳过不中断导入"的老行为就没了。
     """
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
 
     with patch.object(extractor, "get_llm", return_value=_llm_raising()):
         out = extractor.extract_from_chunk("c1")
@@ -128,7 +128,7 @@ def test_extract_from_chunk_contract_unchanged():
 
 def test_empty_chunks_list_does_not_raise():
     """没有块可抽 → 抽取没被尝试过 → 不该报"全部失败"。"""
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
 
     out = extractor.extract_from_chunks([])
     assert out == {"entities": [], "relations": []}
@@ -145,8 +145,8 @@ def test_ingest_status_is_partial_when_extraction_fully_fails():
     走完整条 run_ingest —— 只测 extractor 抛不抛是不够的：
     真正的回归形态是"extractor 抛了，但 ingest 没接住"。
     """
-    from app.chunking.base import Chunk
-    from app.ingestion import extractor, ingest
+    from app.knowledge.chunking.base import Chunk
+    from app.knowledge.ingestion import extractor, ingest
 
     strategy = MagicMock()
     strategy.name = "fake"
@@ -181,7 +181,7 @@ def test_fake_llm_serves_extraction_json_for_extraction_prompt():
     断言里的 `if status == "ok"` 被跳过 → 变成橡皮章，
     图谱写入路径从此没人验 —— 而这正是本条守卫存在的意义。
     """
-    from app.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
+    from app.knowledge.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
     from scripts.dev.fake_llm_server import (
         _derive_reply,
         default_text_replies,
@@ -211,7 +211,7 @@ def test_fake_llm_extraction_marker_comes_from_product_prompt():
     而"取自产品常量"这条纪律恰恰是防**未来**失配的。
     哪天产品改了首行、推导方式也要跟着改，这条守卫会红 —— 那正是它该做的。
     """
-    from app.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
+    from app.knowledge.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
     from scripts.dev.fake_llm_server import _extraction_marker, default_text_replies
 
     marker = _extraction_marker()
@@ -228,7 +228,7 @@ def test_fake_llm_extraction_entities_use_schema_labels():
     `extractor._validate` 会把不认识的标签**丢掉**、关系降级为 RELATES_TO ——
     剧本里写错就等于"抽取产出为空"，症状又回到"产品坏了"。
     """
-    from app.kg.schema import ALL_NODE_LABELS, ALL_RELATION_TYPES
+    from app.knowledge.kg.schema import ALL_NODE_LABELS, ALL_RELATION_TYPES
     from scripts.dev.fake_llm_server import _FAKE_EXTRACTION_JSON
 
     parsed = json.loads(_FAKE_EXTRACTION_JSON)
@@ -283,7 +283,7 @@ def test_fake_llm_server_serves_extraction_json_on_both_paths():
     另一条被改坏时无人察觉（症状：抽取零产出，看起来像产品坏了）。
     而 fullstack 档是"❌ 只跑本机"（不进 CI）→ 这里必须自己守住。
     """
-    from app.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
+    from app.knowledge.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
     from scripts.dev.fake_llm_server import FakeLLMServer
 
     payload = {
@@ -312,7 +312,7 @@ def test_real_extractor_against_fake_llm_server_produces_entities(monkeypatch):
     `get_llm()` 造的是 `ChatOpenAI(streaming=True)`，它怎么发请求、
     假 LLM 怎么回、extractor 怎么解析 —— 全链路一起验。
     """
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     from app.utils import llm as llm_mod
     from scripts.dev.fake_llm_server import FakeLLMServer
 

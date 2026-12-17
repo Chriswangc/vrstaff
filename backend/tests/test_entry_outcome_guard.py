@@ -9,11 +9,11 @@
 
 ⭐ 本文件守的是**源码层的结构契约**, 效果层在两处:
     · frontend/tests/entryOutcome.test.tsx  (vitest, 渲染真组件)
-    · frontend/e2e/entryOutcome.spec.ts     (浏览器级, 真实 HTTP)
+    · frontend/e2e/shell.spec.ts            (浏览器级, 真实 HTTP — S5 后入口面)
   为什么还要这一层: 效果层能证明"**现在**对了", 但证明不了
   "**下一次**有人加第二个建任务弹窗时也会对" —— 而那正是同族缺陷的来源
-  (工作台的「交办任务」与任务台的「新建任务」是同一件事的两份实现,
-   改了一份忘了另一份, 缺陷就这么长出来的)。
+  (旧「员工工作台」的「交办任务」与任务台的「新建任务」曾是同一件事的两份实现;
+   S5 前端重构后旧工作台已删 ⇒ 唯一入口 = 任务台「新建任务」)。
 
 ⭐⭐ 本文件的判据纪律 (每一条都对应一次踩坑):
 
@@ -47,7 +47,6 @@ from pathlib import Path
 REPO_DIR = Path(__file__).resolve().parents[2]
 FRONTEND_SRC = REPO_DIR / "frontend" / "src"
 
-WORKSPACE = FRONTEND_SRC / "components" / "EmployeeWorkspace.tsx"
 WORKFORCE_VIEW = FRONTEND_SRC / "components" / "WorkforceView.tsx"
 WORKFORCE_STORE = FRONTEND_SRC / "stores" / "workforce.ts"
 CHAT_WINDOW = FRONTEND_SRC / "components" / "ChatWindow.tsx"
@@ -210,8 +209,12 @@ def _strip_line_comments(src: str) -> str:
 # ============================================================
 
 
-def workspace_gate_problems(src: str) -> list[str]:
-    """工作台: 交办按钮与空态 CTA 都必须被权限门控包住。"""
+def create_task_gate_problems(src: str) -> list[str]:
+    """任务台: 「新建任务」入口必须被权限门控包住。
+
+    ⚠️ S5 前端重构后旧的「员工工作台」(EmployeeWorkspace.tsx) 已删 ⇒
+       `task:create` 门控的唯一入口是任务台（WorkforceView 的「新建任务」）。
+    """
     problems: list[str] = []
 
     gates = _regex_blocks(src, _GATE_PATTERN)
@@ -219,17 +222,12 @@ def workspace_gate_problems(src: str) -> list[str]:
         problems.append("源码里找不到 `{canCreateTask && (` 门控 ⇒ 锚点漂移或门控被删了")
         return problems
 
-    # ① 按钮: 门控块里必须同时有 <Button 与「交办任务」
-    button_gates = [g for g in gates if "<Button" in g and "交办任务" in g]
+    # ① 按钮: 门控块里必须同时有 <Button 与「新建任务」
+    button_gates = [g for g in gates if "<Button" in g and "新建任务" in g]
     if not button_gates:
-        problems.append("「交办任务」按钮不在任何权限门控里 ⇒ 没有 task:create 的用户点它必然 403")
+        problems.append("「新建任务」按钮不在任何权限门控里 ⇒ 没有 task:create 的用户点它必然 403")
 
-    # ② 空态 CTA: 门控块里必须有「点右上角「交办任务」」
-    cta_gates = [g for g in gates if "点右上角「交办任务」" in g]
-    if not cta_gates:
-        problems.append("空态文案里的派单引导不在权限门控里 ⇒ 界面在指一个用户点不到的按钮")
-
-    # ③ 门控本身必须由**权限码**算出来, 不能按角色名
+    # ② 门控本身必须由**权限码**算出来, 不能按角色名
     m = re.search(r"const\s+canCreateTask\s*=\s*([^\n;]+)", src)
     if not m:
         problems.append("找不到 canCreateTask 的定义 ⇒ 锚点漂移")
@@ -240,7 +238,7 @@ def workspace_gate_problems(src: str) -> list[str]:
     if "roles" in expr:
         problems.append(f"canCreateTask 按**角色名**判断了 ⇒ 自定义角色一个能力都判不出来: {expr.strip()}")
 
-    # ④ 权限码必须来自 auth store 的 user.permissions (后端下发的真值)
+    # ③ 权限码必须来自 auth store 的 user.permissions (后端下发的真值)
     if not re.search(r"useAuthStore\(\s*\(s\)\s*=>\s*s\.user\?\.permissions\s*\)", src):
         problems.append("canCreateTask 的权限码不是从 useAuthStore 的 user.permissions 来的")
 
@@ -363,20 +361,14 @@ def document_detail_name_problems(src: str) -> list[str]:
 # ============================================================
 
 
-def test_workspace_assign_entry_is_permission_gated():
-    """⭐ 工作台的「交办任务」入口必须按**权限码**门控。"""
-    problems = workspace_gate_problems(_read(WORKSPACE))
-    assert problems == [], "工作台的交办入口门控有问题:\n  - " + "\n  - ".join(problems)
-
-
-def test_workspace_assign_dialog_reports_failures():
-    """⭐ 交办失败必须报错, 表单没填完不许报错。"""
-    problems = onok_error_problems(_read(WORKSPACE))
-    assert problems == [], "工作台的建任务弹窗错误处理有问题:\n  - " + "\n  - ".join(problems)
+def test_task_board_create_entry_is_permission_gated():
+    """⭐ 任务台的「新建任务」入口必须按**权限码**门控（S5 后唯一入口）。"""
+    problems = create_task_gate_problems(_read(WORKFORCE_VIEW))
+    assert problems == [], "任务台的新建任务入口门控有问题:\n  - " + "\n  - ".join(problems)
 
 
 def test_task_board_create_dialog_reports_failures():
-    """⭐⭐ 任务台的「新建任务」是同一件事的**另一份实现** —— 不许漂。"""
+    """⭐ 建任务失败必须报错, 表单没填完不许报错。"""
     problems = onok_error_problems(_read(WORKFORCE_VIEW))
     assert problems == [], "任务台的建任务弹窗错误处理有问题:\n  - " + "\n  - ".join(problems)
 
@@ -410,35 +402,37 @@ def test_document_detail_panel_shows_the_document_name():
 # ============================================================
 
 
-def test_detects_unGated_assign_button():
+def test_detects_ungated_create_task_button():
     """把门控去掉 ⇒ 必须报出来。"""
-    src = _read(WORKSPACE)
+    src = _read(WORKFORCE_VIEW)
     broken = src.replace("{canCreateTask && (\n", "{\n", 1)
     assert broken != src, "变异没生效 —— 源码形状与判据假设不一致"
-    problems = workspace_gate_problems(broken)
+    problems = create_task_gate_problems(broken)
     assert problems, "门控被去掉却没报出来"
-    assert any("不在任何权限门控里" in p for p in problems), problems
+    assert any("门控" in p for p in problems), problems
 
 
 def test_detects_role_name_judgement():
     """改成按角色名判断 ⇒ 必须报出来 (自定义角色会一个能力都判不出来)。"""
-    src = _read(WORKSPACE)
+    src = _read(WORKFORCE_VIEW)
     broken = src.replace(
         "!!userPermissions?.includes('task:create')",
         "!!userRoles?.includes('admin')",
         1,
     )
     assert broken != src, "变异没生效"
-    problems = workspace_gate_problems(broken)
+    problems = create_task_gate_problems(broken)
     assert problems, "按角色名判断却没报出来"
     assert any("权限码" in p or "角色名" in p for p in problems), problems
 
 
 def test_detects_missing_error_handling():
-    """去掉 try/catch ⇒ 必须报出来。"""
-    src = _read(WORKSPACE)
-    broken = src.replace("try {", "if (true) {", 1)
-    assert broken != src, "变异没生效"
+    """去掉 onOk 里的 try ⇒ 必须报出来。"""
+    src = _read(WORKFORCE_VIEW)
+    block = _blocks_from(src, "onOk=")[0]
+    broken_block = block.replace("try {", "if (true) {", 1)
+    assert broken_block != block, "变异没生效"
+    broken = src.replace(block, broken_block, 1)
     problems = onok_error_problems(broken)
     assert problems, "去掉 try 之后没报出来"
     assert any("缺少" in p for p in problems), problems

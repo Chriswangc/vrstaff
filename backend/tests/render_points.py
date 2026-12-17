@@ -771,11 +771,12 @@ def snapshot_claim_violations(
 # ============================================================
 
 #: 权限码的"域"白名单 —— 取自后端权限目录的域前缀, 避免把普通字符串误判成权限码。
-#: ⭐ `workflow` 是自定义工作流模式新增的域（`workflow:manage`）。
+#: ⭐ 2026-12-16 S5: 自定义工作流退役 ⇒ 删 `workflow` 域; 工业运维新权限码
+#:   `equipment:*` / `ontology:*` 入白名单 (否则新门控点在前端根本扫不到)。
 #:   ⚠️ 域白名单**必须**跟着后端权限目录一起长 —— 否则新权限码在前端
 #:   根本扫不到 ⇒ "新增能力门控点必须登记"这条纪律对新域**失效**。
 PERMISSION_CODE_RE = re.compile(
-    r"""['"](?P<code>(?:doc|user|role|team|audit|task|action|workflow):[a-z:]+)['"]"""
+    r"""['"](?P<code>(?:doc|user|role|team|audit|task|action|equipment|ontology):[a-z:]+)['"]"""
 )
 
 
@@ -853,10 +854,12 @@ GATE_FILES: dict[str, tuple[str, ...]] = {
     "permission": (
         "views.ts",
         "components/WorkforceView.tsx",
-        "components/EmployeeWorkspace.tsx",
-        # ⭐ 自定义工作流模式: 工作流面板用 `workflow:manage` 做写入门控
-        #   ⇒ 它**成了**一个门控点 ⇒ 按 8-O 的规矩必须登记进来。
-        "components/pages/WorkflowsPanel.tsx",
+        # ⭐ 2026-12-16 S5: 本体契约 / 对齐复核 / AO 初稿导入用 `ontology:manage`
+        #   做写入门控 ⇒ 它们是门控点 ⇒ 按 8-O 的规矩必须登记进来。
+        #   (旧 EmployeeWorkspace 与 WorkflowsPanel 随 S4/S5 清账已删除。)
+        "components/pages/OntologyContractPage.tsx",
+        "components/pages/AlignmentsPage.tsx",
+        "components/pages/DraftImportPage.tsx",
     ),
 }
 
@@ -962,18 +965,11 @@ FAMILIES: dict[str, Family] = {
         ),
         exclude=(re.compile(r"\buseOfficeStore\b"),),
         declared=(
-            "App.tsx",
-            "components/ChiefHome.tsx",
-            "components/ChatWindow.tsx",
-            "components/EmployeesRoster.tsx",
+            # ⭐ 2026-12-16 S5: 主管首页 / 员工名册 / 工作流面板 / 工位栏退役 ⇒
+            #   实际消费名册的只剩任务台、消息 FAB 与通知抽屉 (与推导对账)。
             "components/MessageDock.tsx",
             "components/NotificationDrawer.tsx",
             "components/WorkforceView.tsx",
-            # ⭐ 自定义工作流模式: 工作流面板的「默认员工」列读的是**同一份名册**
-            #   ⇒ 它是 employees 族的一个渲染点 ⇒ 必须登记（清单 ≠ 覆盖的教训）。
-            "components/pages/WorkflowsPanel.tsx",
-            "shell/ModuleRail.tsx",
-            "shell/StationRailGroup.tsx",
         ),
         properties=(
             interpolated_raw_property("employee_id", "display_name"),
@@ -1013,7 +1009,7 @@ FAMILIES: dict[str, Family] = {
         note="任务状态流转 (append-only 审计时间线)。",
         anchor=re.compile(r"\bselectedEvents\b"),
         declared=(
-            "components/EmployeeWorkspace.tsx",
+            # ⭐ 2026-12-16 S5: EmployeeWorkspace 退役; 消费方是任务台 + 编排页。
             "components/WorkforceView.tsx",
             "components/pages/OrchestrationPage.tsx",
         ),
@@ -1030,7 +1026,7 @@ FAMILIES: dict[str, Family] = {
         note="动作账本 (task_actions)。8-Q **新族** —— 此前没有任何清单。",
         anchor=re.compile(r"\bselectedActions\b"),
         declared=(
-            "components/EmployeeWorkspace.tsx",
+            # ⭐ 2026-12-16 S5: EmployeeWorkspace 退役; 消费方是任务台 + 编排页。
             "components/WorkforceView.tsx",
             "components/pages/OrchestrationPage.tsx",
         ),
@@ -1043,22 +1039,9 @@ FAMILIES: dict[str, Family] = {
         ),
     ),
     # ---------------------------------------------------------
-    "employee_stats": Family(
-        name="employee_stats",
-        min_render_points=2,
-        note="员工统计 (EmployeeStats)。⚠️ 名册卡与办公室抽屉**端点不同**"
-        "(/api/employees vs /api/office/{id})但**同源于** repo.employee_task_stats ⇒ "
-        "算一族。锚用 done_7d/failed_7d —— 这两个字段名是本族**独占**的。",
-        anchor=re.compile(r"\bdone_7d\b|\bfailed_7d\b"),
-        declared=(
-            "components/EmployeesRoster.tsx",
-            "components/OfficeEmployeeDrawer.tsx",
-        ),
-        properties=(
-            requires_field("window_days"),
-            hardcoded_property(_HARDCODED_WINDOW, "统计窗口(数字+日)"),
-        ),
-    ),
+    # ⭐ 2026-12-16 S5: `employee_stats` 族整族删除 —— 它只有两个渲染点
+    #   (EmployeesRoster / OfficeEmployeeDrawer), 两者随多岗位名册与虚拟办公室
+    #   退役一起删除 ⇒ 推导结果为 0 ⇒ 该族已无任何消费方 (t2 会因空推导报红)。
     # ---------------------------------------------------------
     "tasks": Family(
         name="tasks",
@@ -1068,7 +1051,7 @@ FAMILIES: dict[str, Family] = {
             r"\b(?:s|state|store)\.tasks\b|\btasksTotal\b|\btasksActiveTotal\b|\btasksScope\b"
         ),
         declared=(
-            "components/EmployeeWorkspace.tsx",
+            # ⭐ 2026-12-16 S5: EmployeeWorkspace 退役; 消费方是任务台 + 编排页。
             "components/WorkforceView.tsx",
             "components/pages/OrchestrationPage.tsx",
         ),
@@ -1080,7 +1063,6 @@ FAMILIES: dict[str, Family] = {
         note="文档清单 (GET /api/documents)。8-Q 新族 —— 此前无任何清单。",
         anchor=re.compile(r"\b(?:s|state|store)\.documents\b|\buseDocumentsStore\b"),
         declared=(
-            "App.tsx",
             "components/DocumentDetailPanel.tsx",
             "components/DocumentManager.tsx",
             "components/documentActions.ts",

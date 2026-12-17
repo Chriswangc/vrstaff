@@ -225,6 +225,35 @@ def _stop_process_tree(proc: subprocess.Popen) -> None:
     stop_process_tree(proc)
 
 
+def _seed_e2e_equipment(e2e_dsn: str) -> None:
+    """把 equipment_ops 的 L1 种子灌进隔离 e2e 库（幂等，`days=2`）。
+
+    ⭐ 为什么必须灌：`ensure_e2e_database(..., reset=True)` 重建后的库只有
+    schema + admin ⇒ 设备台账/测点/读数/报警/工单全空 ⇒ `create_work_order`
+    这类写工具会返回「设备台账不存在」⇒ 审批闭环的**效果层**断言（批后
+    L1 工单表真的多了一张）无从成立。与浏览器级 `globalSetup` 同一做法：
+    起服务前用**子进程**灌种子（`PG_DSN` 经 env 指向隔离库 ⇒ 绝不碰生产库）。
+    """
+    script = (
+        "from scripts.seed_equipment_ops import seed_equipment_ops\n"
+        "counts = seed_equipment_ops(days=2)\n"
+        "print(counts['eam.equipment'], counts['work_order.work_orders'])\n"
+    )
+    env = {**os.environ, "PYTHONUTF8": "1", "PG_DSN": e2e_dsn}
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(BACKEND_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            "设备运维种子写入隔离 e2e 库失败:\n" + (proc.stderr or proc.stdout)[-1500:]
+        )
+
+
 @pytest.fixture(scope="session")
 def fake_llm():
     """会话期假 LLM 服务。**仅在 `--offline-llm` 下真的起**。
@@ -302,6 +331,11 @@ def e2e_server(tmp_path_factory, fake_llm):
     #   admin 种子是"已存在就跳过"（生产该有的行为）⇒ 上一轮留下的 admin
     #   带着**上一轮的随机密码** ⇒ 本轮登录 401 ⇒ 症状是"服务不可用"。
     ensure_e2e_database(e2e_dsn, reset=True)
+    # ⭐ S6: reset=True 的隔离库只有 schema + admin ⇒ 设备台账 / 测点 / 读数 /
+    #   工单全空。审批闭环的「效果层」证据（L1 工单表真的多了一张）与设备类
+    #   用例都以设备种子为前提 ⇒ 与浏览器级 globalSetup 同款，在起服务前灌
+    #   一次（days=2 ≈ 7 万行读数；脚本幂等）。
+    _seed_e2e_equipment(e2e_dsn)
 
     # ⭐ 把真实模型目录挂进隔离数据根(只读链接) —— 与浏览器级 E2E 同一套路。
     #   拿不到就退化成"向量路不可用"(快速降级), 绝不猜路径。

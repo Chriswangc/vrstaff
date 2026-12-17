@@ -47,7 +47,7 @@ MUTATIONS = [
     # ---------- ① 检索范围三态（kernel/knowledge.py, kernel/tools.py, kernel/graph.py, kernel/state.py）----------
     (
         "零权限用户的空列表被改写成 None（= 关闭权限过滤 ⇒ 拿到全量语料）",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             "    permitted_set = set(permitted_doc_ids) if permitted_doc_ids is not None else None\n",
             "    permitted_set = set(permitted_doc_ids) if permitted_doc_ids else None\n",
@@ -56,7 +56,7 @@ MUTATIONS = [
     ),
     (
         "业务层二次权限校验被摘掉（where 下推失效就彻底越权）",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             "    return owner in permitted_set\n",
             "    return True\n",
@@ -65,7 +65,7 @@ MUTATIONS = [
     ),
     (
         "工具闭包丢掉检索范围（模型能自己决定看哪些文档）",
-        "app/kernel/tools.py",
+        "app/agent/tools/builtin.py",
         [(
             "        result = search_documents(\n"
             "            query,\n"
@@ -78,7 +78,7 @@ MUTATIONS = [
     ),
     (
         "ToolContext 里的空权限被改写成 None（fail-open）",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         [(
             '        permitted_doc_ids=tuple(state.get("permitted_doc_ids") or []),\n',
             '        permitted_doc_ids=(state.get("permitted_doc_ids") or None),\n',
@@ -87,7 +87,7 @@ MUTATIONS = [
     ),
     (
         "state 里的 permitted_doc_ids 变成 None（= 不过滤）",
-        "app/kernel/state.py",
+        "app/agent/kernel/state.py",
         [(
             "        permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else [],\n",
             "        permitted_doc_ids=list(permitted_doc_ids) if permitted_doc_ids is not None else None,\n",
@@ -97,7 +97,7 @@ MUTATIONS = [
     # ---------- ② 合规层：声明不得自我触发（kernel/safety.py）----------
     (
         "转人工关键词改成匹配答案正文（声明里的『联系运维』自我触发转人工）",
-        "app/kernel/safety.py",
+        "app/agent/kernel/safety.py",
         [(
             "    request_hit = bool(transfer.keywords) and any(kw in question for kw in transfer.keywords)\n",
             "    request_hit = bool(transfer.keywords) and any(kw in text for kw in transfer.keywords)\n",
@@ -106,7 +106,7 @@ MUTATIONS = [
     ),
     (
         "『未解决』改成看加了条款的正文（每条正常答案都被记成未解决）",
-        "app/kernel/safety.py",
+        "app/agent/kernel/safety.py",
         [(
             "        if any(kw in body for kw in transfer.unresolved_keywords):\n",
             "        if any(kw in text for kw in transfer.unresolved_keywords):\n",
@@ -116,7 +116,7 @@ MUTATIONS = [
     # ---------- ③ 魔法数字收敛（kernel/graph.py）----------
     (
         "未解决阈值写死成 3（config 旋钮变成死旋钮）",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         [(
             "        threshold = int(settings.UNRESOLVED_TRANSFER_THRESHOLD)\n",
             "        threshold = 3\n",
@@ -177,7 +177,7 @@ MUTATIONS = [
     # ---------- ⑦ 引用编号闭合（kernel/knowledge.py）----------
     (
         "工具输出不再带 [n] 编号（模型引用不到来源 ⇒ 溯源失效）",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             '        lines.append(f"[{entry.index}] ({entry.title}) {entry.content}")\n',
             '        lines.append(f"({entry.title}) {entry.content}")\n',
@@ -186,7 +186,7 @@ MUTATIONS = [
     ),
     (
         "引用解析把未知编号标成已知（溯源面板会说谎）",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             '            "known": entry is not None,\n',
             '            "known": True,\n',
@@ -197,7 +197,7 @@ MUTATIONS = [
         # ⭐ 2026-12-10 新增: 空结果的兜底文案被清空 ⇒ prompt 里不再有可读中文
         #   （这条断言是本轮变异轮实测发现"没人证明"之后补上的 ⇒ 必须自证红）
         "空结果的兜底文案被清空（prompt 里没有可读中文）",
-        "app/retrieval/context_index.py",
+        "app/knowledge/retrieval/context_index.py",
         [(
             '        return "未找到相关上下文信息。"\n',
             '        return ""  # 变异: 兜底文案被清空\n',
@@ -217,7 +217,7 @@ MUTATIONS = [
     # ---------- ⑨ 埋点单一写入点（kernel/tools.py）----------
     (
         "工具 span 的埋点写到第二处（两份实现 ⇒ 迟早漂）",
-        "app/kernel/tools.py",
+        "app/agent/tools/builtin.py",
         [(
             "from app.packs.models import Pack\n",
             "from app.observability.tool_span import record_tool_span\n"

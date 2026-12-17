@@ -43,11 +43,11 @@ sys.path.insert(0, str(BACKEND_ROOT))
 
 
 def _expected_ids() -> list[str]:
-    """包黄金集里应有的 48 个 id（真相源 = 包声明的那份 yaml）。"""
+    """当前激活包黄金集里应有的 id 列表（真相源 = 包声明的那份 yaml）。"""
     from app.evaluation.pack_golden import load_pack_golden_set
-    from app.packs.loader import assert_valid_pack, load_pack
+    from app.packs.runtime import get_active_pack
 
-    pack = assert_valid_pack(load_pack(str(REPO_ROOT / "packs" / "it_support")))
+    pack = get_active_pack()
     return [str(c["id"]) for c in load_pack_golden_set(pack)]
 
 
@@ -117,10 +117,12 @@ def main() -> int:
     gate = run_ci_gate(ordered_raw)
     metrics = dict(gate.get("gate") or {})
 
+    from app.packs.runtime import get_active_pack
+
     payload = {
         "meta": {
             "mode": mode,
-            "pack": "it_support",
+            "pack": get_active_pack().id,
             "cases": len(ordered_raw),
             "llm_layers_run": content_concluded,
             "vector_path_enabled": False,

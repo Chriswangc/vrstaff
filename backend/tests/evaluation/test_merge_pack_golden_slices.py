@@ -39,8 +39,16 @@ def _expected_ids() -> list[str]:
     from app.evaluation.pack_golden import load_pack_golden_set
     from app.packs.loader import assert_valid_pack, load_pack
 
-    pack = assert_valid_pack(load_pack(str(REPO_ROOT / "packs" / "it_support")))
+    pack = assert_valid_pack(load_pack(str(REPO_ROOT / "packs" / "equipment_ops")))
     return [str(c["id"]) for c in load_pack_golden_set(pack)]
+
+
+def _split_three(ids: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """把用例 id 切成三片（非空，供分片合并用例使用）。"""
+    n = len(ids)
+    a = max(1, n // 3)
+    b = max(a + 1, (2 * n) // 3)
+    return ids[:a], ids[a:b], ids[b:]
 
 
 def _run_merge(tmp_path: Path, slices: list[Path], out: Path) -> subprocess.CompletedProcess:
@@ -109,24 +117,24 @@ class TestMergeAccounting:
 
     def test_a_complete_set_merges(self, tmp_path: Path) -> None:
         ids = _expected_ids()
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16])
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:])
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0])
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2])
         out = tmp_path / "merged.json"
         proc = _run_merge(tmp_path, [s1, s2, s3], out)
         assert proc.returncode == 0, proc.stdout + proc.stderr
         payload = json.loads(out.read_text(encoding="utf-8"))
-        assert payload["meta"]["cases"] == 48
-        assert len(payload["raw_results"]) == 48
+        assert payload["meta"]["cases"] == len(ids)
+        assert len(payload["raw_results"]) == len(ids)
         # ⭐ 门禁结论**必须带否决项字段**（不然读的人看不出红在哪）
         assert "passed" in payload["gate"]
         assert "veto_reasons" in payload["gate"]
 
     def test_a_missing_case_is_refused(self, tmp_path: Path) -> None:
         ids = _expected_ids()
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16])
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:-1])  # 少一条
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0])
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2][:-1])  # 少一条
         out = tmp_path / "merged.json"
         proc = _run_merge(tmp_path, [s1, s2, s3], out)
         assert proc.returncode != 0, "漏跑一条却出了总账 ⇒ 门禁分母被悄悄缩小"
@@ -134,9 +142,9 @@ class TestMergeAccounting:
 
     def test_a_duplicated_case_is_refused(self, tmp_path: Path) -> None:
         ids = _expected_ids()
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16])
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:])
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0])
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2])
         dup = _slice_file(tmp_path, "dup.json", [ids[0]])  # 重复 G001
         out = tmp_path / "merged.json"
         proc = _run_merge(tmp_path, [s1, s2, s3, dup], out)
@@ -150,9 +158,9 @@ class TestMergeSingleCaliber:
     def test_a_slice_without_raw_results_is_refused(self, tmp_path: Path) -> None:
         """旧版产物只有展示行 ⇒ 无法喂回 `run_ci_gate` ⇒ 拒绝合并。"""
         ids = _expected_ids()
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16], with_raw=False)
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:])
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0], with_raw=False)
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2])
         out = tmp_path / "merged.json"
         proc = _run_merge(tmp_path, [s1, s2, s3], out)
         assert proc.returncode != 0, "没有 raw_results 却合并 ⇒ 只能靠猜指标"
@@ -166,9 +174,9 @@ class TestMergeSingleCaliber:
            而那只是假 LLM 的产物 ⇒ **总账会说谎**。
         """
         ids = _expected_ids()
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16])
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:])
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0])
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2])
         # 把 s3 改成离线档
         payload = json.loads(s3.read_text(encoding="utf-8"))
         payload["meta"]["mode"] = "offline-fake-llm"
@@ -182,9 +190,9 @@ class TestMergeSingleCaliber:
     def test_the_merged_mode_is_derived_from_the_slices(self, tmp_path: Path) -> None:
         """⭐ 合并产物的 `mode` / `content_concluded` 来自**各片**，不是写死。"""
         ids = _expected_ids()
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16])
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:])
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0])
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2])
         for path in (s1, s2, s3):
             payload = json.loads(path.read_text(encoding="utf-8"))
             payload["meta"]["mode"] = "offline-fake-llm"
@@ -213,13 +221,13 @@ class TestMergeSingleCaliber:
         from app.evaluation.runner import run_ci_gate
 
         ids = _expected_ids()
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16])
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:])
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0])
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2])
         # ⭐ 掺一条**不合格**的用例（G003 缺合规声明）
         payload = json.loads(s1.read_text(encoding="utf-8"))
         for row in payload["raw_results"]:
-            if row["id"] == "G003":
+            if row["id"] == ids[0]:
                 row["l1"]["checks"]["disclaimer"]["passed"] = False
         s1.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
@@ -247,10 +255,10 @@ class TestMergeSingleCaliber:
            而产物里看不出来 ⇒ "偷偷缩小分母"。
         """
         ids = _expected_ids()
-        interrupted_ids = {"G011", "G015"}
-        s1 = _slice_file(tmp_path, "s1.json", ids[:16])
-        s2 = _slice_file(tmp_path, "s2.json", ids[16:32])
-        s3 = _slice_file(tmp_path, "s3.json", ids[32:])
+        interrupted_ids = set(ids[1:3])
+        s1 = _slice_file(tmp_path, "s1.json", _split_three(ids)[0])
+        s2 = _slice_file(tmp_path, "s2.json", _split_three(ids)[1])
+        s3 = _slice_file(tmp_path, "s3.json", _split_three(ids)[2])
 
         # 把两条改成追问轮（applicable=False）
         for path in (s1, s2, s3):
@@ -268,8 +276,8 @@ class TestMergeSingleCaliber:
         assert proc.returncode == 0, proc.stdout + proc.stderr
         payload = json.loads(out.read_text(encoding="utf-8"))
         metrics = payload["metrics"]
-        assert metrics["evaluated_count"] == 46
+        assert metrics["evaluated_count"] == len(ids) - 2
         assert metrics["interrupted_count"] == 2
-        assert sorted(metrics["interrupted_cases"]) == ["G011", "G015"]
+        assert sorted(metrics["interrupted_cases"]) == sorted(ids[1:3])
         # 分母是 46（不是 48）⇒ 覆盖率按 46 条算
         assert metrics["disclaimer_coverage"] == 100.0

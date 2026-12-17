@@ -7,7 +7,7 @@ test_extension_gate_guard.py — 「扩展源闸门」的**静态**断言层
 
   agent 工具注册中心 靠"扩展源清单"决定"要不要真跑扩展源"。
   ⚠️ 切片 2 · 2d 之后清单的真身换成了**领域包**
-  （`app.packs.toolbinding.server_configs(pack)`）⇒ 闸门也换目标
+  （`app.agent.tools.toolbinding.server_configs(pack)`）⇒ 闸门也换目标
   （`no_extensions` → `no_domain_servers`）⇒ 这道闸门**继续有效**。
 
   ⚠️ 切片 1 之后: 扩展源**不再参与检索**（WeKnora 路 / API 扩展源路 /
@@ -95,8 +95,8 @@ ALLOWED_OPT_OUT_FILES: tuple[str, ...] = (
 #:     ⇒ 它不再起子进程 ⇒ 条目移除;
 #:   · (2026-12-10, 切片 5) test_chat_retrieval_filter.py / test_graph_rag.py /
 #:     test_graph_rag_extra.py —— 这三个文件原来测的是已退休的
-#:     `app/retrieval/graph_rag.py`; 切片 5 把它改写成「内核检索路」版本
-#:     (app.kernel.knowledge / app.retrieval.context_index),
+#:     `app/knowledge/retrieval/graph_rag.py`; 切片 5 把它改写成「内核检索路」版本
+#:     (app.agent.kernel.knowledge / app.knowledge.retrieval.context_index),
 #:     **不再起扩展源子进程** ⇒ 按上面的判据条目移除。
 #:   判据: 清单里**只留当前真实存在、且仍会真起扩展源**的文件。
 #:   留着已删文件 ⇒ 守卫去读不存在的路径 (FileNotFoundError, 报错点离根因很远);

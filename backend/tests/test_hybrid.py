@@ -4,9 +4,9 @@
 （纯 Python 逻辑测试，不依赖 Docker / PG / Neo4j 服务）
 ================================================================
 
-⚠️ 2026-12-10 (切片 5): 原来本文件从 `app/retrieval/graph_rag.py` 导入
+⚠️ 2026-12-10 (切片 5): 原来本文件从 `app/knowledge/retrieval/graph_rag.py` 导入
    `rrf_fuse` —— 那个模块随 Milvus 一起退役 ⇒ 改测**活路径**
-   `app/kernel/knowledge.py::_rrf_fuse`（同一套语义：1/(k+rank) 融合、
+   `app/agent/kernel/knowledge.py::_rrf_fuse`（同一套语义：1/(k+rank) 融合、
    id 去重、首次出现胜出）。
 
    ⭐ 删掉一条用例: 「content 为空的项被跳过」。
@@ -23,8 +23,8 @@ import pytest
 # 让 import 能找到 app 包（从 tests/ 上一级目录）
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.kernel.knowledge import _rrf_fuse  # noqa: E402
-from app.retrieval.bm25 import BM25Index, _tokenize  # noqa: E402
+from app.agent.kernel.knowledge import _rrf_fuse  # noqa: E402
+from app.knowledge.retrieval.bm25 import BM25Index, _tokenize  # noqa: E402
 
 # ============================================================
 # RRF 融合测试

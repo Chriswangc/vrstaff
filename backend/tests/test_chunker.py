@@ -19,7 +19,7 @@ test_chunker.py — 分块策略的行为锚点（PR-2 前置：契约先于实�
 """
 
 import pytest
-from app.ingestion.chunker import CHUNK_OVERLAP, CHUNK_SIZE, chunk_text
+from app.knowledge.ingestion.chunker import CHUNK_OVERLAP, CHUNK_SIZE, chunk_text
 
 # ============================================================
 # T1: 快路径 —— 短于等于 chunk_size 时不切分

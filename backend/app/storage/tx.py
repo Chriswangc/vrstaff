@@ -9,7 +9,7 @@
      → sqlite3 的隐式事务（Python 3.12 前的 autocommit 行为 + 显式 commit()）
        让人很容易写出"忘了 commit"或"两个写操作不在同一事务"。
        而本项目有一条**硬不变量**:
-       "任务事件与状态迁移必须在同一个事务里"（app/tasks/repo.py 的模块 docstring）。
+       "任务事件与状态迁移必须在同一个事务里"（app/agent/tasks/repo.py 的模块 docstring）。
        在 PG 上, autocommit=False 时 psycopg3 仍然只在语句边界隐式开事务,
        事务边界必须由**代码**显式圈出来 ⇒ 这一层就是那个"圈"。
   2. 为什么同时提供 connection()（不开事务块）?

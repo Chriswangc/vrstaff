@@ -1,163 +1,165 @@
 /**
  * ============================================================
- * ontology.spec.ts — 本体模块的浏览器级回归 (2026-12-10)
+ * ontology.spec.ts — 语义页：本体契约保存 / 校验拒绝 / 对齐复核（浏览器级 · S5）
  * ============================================================
  *
- * ⭐ 守的是**用户会怎么读**:
- *   ① 左栏的「本体」入口真能进到本体画布 (入口可达 = 可达性契约的落地)
- *   ② AO 没配 / 不可达 ⇒ 状态条**如实**说「AO 不可达」, 并把后端给的 reason 原样显示
- *   ③ 术语取不到 ⇒ 说「取不到」, **不说**「还没有术语」
- *      (这是「取不到 ≠ 没有」那条纪律在本模块的落点)
- *   ④ 点「详情」开的是**本体详情抽屉** (不是别的抽屉), 标题取自注册表
+ * ⚠️ 契约的**唯一真相源是仓库里的 `packs/equipment_ops/ontology.yaml`**
+ *   （保存成功 = 真的写盘），所以本文件里的每条写用例都在 `afterEach` 里
+ *   把原 YAML 通过契约 API **还原**（版本哈希回到原值）—— 测试不许给
+ *   仓库与后续用例留残留。还原走 `PUT /api/ontology/contract`。
  *
- * ⚠️ 为什么用 `page.route` 造数据而不是依赖真的 AO:
- *   本机 / CI 的 AO 是**旁路服务**, 它在不在、里面有没有术语都不确定
- *   ⇒ 依赖它 = 这条用例的成败取决于环境 ⇒ 「skip ≠ 通过」的温床。
- *   ⇒ 这里把**前端自己的两种口径**都造出来 (取不到 / 真的没有) 来验。
- *
- * ⚠️ 断言纪律:
- *   · 画布断言限定在 `.view-enter` (左栏永远在外面);
- *   · 抽屉走 portal ⇒ 用 `app-drawer-ontology-detail` 这个 testid 限定;
- *   · antd 会给**双汉字**按钮插空格 ⇒ 双汉字用正则匹配。
+ * 覆盖：
+ *   1. 契约浏览：对象 / 关系 / 约束 / 动作 / 状态机 / 对齐（来自契约真值）
+ *   2. ⭐ 保存修订：改 YAML（加一行注释）→ 保存 → 版本哈希变化 + 写盘生效
+ *   3. 非法 YAML → 422 拒绝，原文件与版本保持不变（「拒绝加载不降级」）
+ *   4. ⭐ 对齐复核：置信度与复核态可见；对待复核项点「批准」→ 版本变化
+ *      （整条管线：校验 → 快照旧版 → 原子写 → 刷新缓存）
  */
 
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type APIRequestContext } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
+import { adminToken, apiGet } from './api'
 import { gotoView } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
-test.describe.configure({ timeout: 120_000 })
+test.describe.configure({ timeout: 90_000 })
 
-/** 画布 (antd Content 上的 .view-enter) —— 左栏在它**外面**。 */
-function canvas(page: Page) {
-  return page.locator('.view-enter')
+interface Bundle {
+  version: string
+  yaml: string
+  contract: {
+    objects?: unknown[]
+    relations?: unknown[]
+    constraints?: unknown[]
+    actions?: unknown[]
+    states?: Record<string, unknown>
+    alignments?: { id: string; review?: string; confidence?: number }[]
+  }
 }
 
-/** 让某个端点**失败** (只按 pathname 判 —— glob 会误伤 vite 的源码模块)。 */
-async function failApi(page: Page, pathname: string, status = 503): Promise<string[]> {
-  const hits: string[] = []
-  await page.route(
-    (url) => url.pathname === pathname,
-    async (route) => {
-      hits.push(new URL(route.request().url()).pathname)
-      await route.fulfill({
-        status,
-        contentType: 'application/json',
-        // ⭐ 本体端点的错误体不是 {detail} ⇒ 这里按**真实形状**造,
-        //   让前端解析器走的就是生产路径。
-        body: JSON.stringify({
-          error: 'ontology_not_configured',
-          hint: 'AO_BASE_URL / AO_API_TOKEN 至少缺一个',
-        }),
-      })
-    },
-  )
-  return hits
+const CONTRACT_PATH = '/api/ontology/contract'
+
+async function getBundle(request: APIRequestContext): Promise<Bundle> {
+  return apiGet<Bundle>(request, CONTRACT_PATH)
 }
 
-/** 让某个端点返回一份**自定义载荷** (200)。 */
-async function fulfillApi(page: Page, pathname: string, body: unknown): Promise<void> {
-  await page.route(
-    (url) => url.pathname === pathname,
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(body),
-      })
-    },
-  )
+/** 用契约 API 还原原 YAML（已是原样则不动）。 */
+async function restoreOriginal(request: APIRequestContext, original: string): Promise<void> {
+  const cur = await getBundle(request)
+  if (cur.yaml === original) return
+  const res = await request.put(CONTRACT_PATH, {
+    headers: { Authorization: `Bearer ${adminToken()}` },
+    data: { base_version: cur.version, yaml: original },
+  })
+  if (!res.ok()) {
+    throw new Error(`还原契约失败: ${res.status()} ${await res.text()}`)
+  }
 }
 
-/** 让 admin 的页面挂上应用外壳。 */
-async function openApp(page: Page): Promise<void> {
-  await page.goto('/')
-  await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
-}
+/** 原 YAML（beforeAll 取一次；afterEach 据此还原）。 */
+let originalYaml = ''
 
-test.describe('本体 · 入口与状态条', () => {
-  test('⭐⭐ 左栏的「本体」入口能进到本体画布', async ({ page }) => {
-    await openApp(page)
+test.beforeAll(async ({ request }) => {
+  originalYaml = (await getBundle(request)).yaml
+})
+
+test.afterEach(async ({ request }) => {
+  await restoreOriginal(request, originalYaml)
+})
+
+test.describe('本体契约', () => {
+  test('契约页展示对象 / 约束 / 动作 / 状态机 / 对齐计数（来自契约真值）', async ({ page, request }) => {
+    const bundle = await getBundle(request)
+    const c = bundle.contract
+    await page.goto('/')
     await gotoView(page, 'ontology')
-
-    await expect(canvas(page).getByTestId('ontology-status-bar')).toBeVisible({
-      timeout: 30_000,
+    await expect(page.getByRole('heading', { name: '本体契约 · 对象与约束' })).toBeVisible({
+      timeout: 20_000,
     })
-    // 术语 / 数据源两个页签都在
-    await expect(canvas(page).getByRole('tab', { name: '术语' })).toBeVisible()
-    await expect(canvas(page).getByRole('tab', { name: '数据源' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: `对象 (${c.objects?.length ?? 0})` })).toBeVisible()
+    await expect(page.getByRole('tab', { name: `约束 (${c.constraints?.length ?? 0})` })).toBeVisible()
+    await expect(page.getByRole('tab', { name: `动作 (${c.actions?.length ?? 0})` })).toBeVisible()
+    await expect(
+      page.getByRole('tab', { name: `状态机 (${Object.keys(c.states ?? {}).length})` }),
+    ).toBeVisible()
+    await expect(page.getByRole('tab', { name: `对齐 (${c.alignments?.length ?? 0})` })).toBeVisible()
   })
 
-  test('⭐⭐ AO 没配 / 不可达 ⇒ 状态条如实说「AO 不可达」, 且 reason 原样显示', async ({
-    page,
-  }) => {
-    await openApp(page)
-    await gotoView(page, 'ontology')
+  test('⭐ 保存修订：改 YAML（加注释）→ 版本变化并写盘', async ({ page, request }) => {
+    const before = await getBundle(request)
+    const marker = `# e2e-save-${Date.now()}`
+    const nextYaml = `${before.yaml.trimEnd()}\n${marker}\n`
 
-    const bar = canvas(page).getByTestId('ontology-status-bar')
-    await expect(bar).toBeVisible({ timeout: 30_000 })
-    // ⚠️ 本机没有 AO ⇒ reachable=false ⇒ 界面必须说「AO 不可达」
-    await expect(bar.getByText('AO 不可达')).toBeVisible()
-    await expect(bar.getByText('AO 可达')).toHaveCount(0)
-    // reason 是**后端给的真话** ⇒ 原样显示, 不许被界面改写
-    await expect(canvas(page).getByTestId('ontology-status-reason')).toBeVisible()
+    await page.goto('/')
+    await gotoView(page, 'ontology')
+    await page.getByRole('tab', { name: 'YAML 修订' }).click()
+    const editor = page.getByLabel('本体契约 YAML')
+    await expect(editor).toBeVisible({ timeout: 20_000 })
+    await editor.fill(nextYaml)
+
+    await page.getByRole('button', { name: /保存修订/ }).click()
+    await expect
+      .poll(async () => (await getBundle(request)).version, {
+        timeout: 20_000,
+        intervals: [500],
+        message: '保存后版本哈希没有变化 —— 保存管线没生效',
+      })
+      .not.toBe(before.version)
+
+    const after = await getBundle(request)
+    expect(after.yaml).toContain(marker)
+    expect(after.yaml, '保存后契约对象数变了 —— 注释不该影响契约语义').toBeTruthy()
+    expect(after.contract.objects?.length).toBe(before.contract.objects?.length)
+  })
+
+  test('非法 YAML 被拒绝（页面如实报错，原版本不变）', async ({ page, request }) => {
+    const before = await getBundle(request)
+
+    await page.goto('/')
+    await gotoView(page, 'ontology')
+    await page.getByRole('tab', { name: 'YAML 修订' }).click()
+    const editor = page.getByLabel('本体契约 YAML')
+    await expect(editor).toBeVisible({ timeout: 20_000 })
+    await editor.fill('objects: [unclosed')
+
+    await page.getByRole('button', { name: /保存修订/ }).click()
+    await expect(page.locator('.contract-error-note')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.contract-error-note')).toContainText(/契约|校验|错误|校验未通过/)
+
+    // 原文件没有被动过：版本哈希与 YAML 都是原值
+    const after = await getBundle(request)
+    expect(after.version, '非法契约不该改变版本').toBe(before.version)
+    expect(after.yaml).toBe(before.yaml)
   })
 })
 
-test.describe('本体 · 「取不到」与「没有」必须分开', () => {
-  test('⭐⭐⭐ 术语取不到 ⇒ 说「取不到」, 不说「还没有术语」', async ({ page }) => {
-    const hits = await failApi(page, '/api/ontology/terms')
-    await openApp(page)
-    await gotoView(page, 'ontology')
+test.describe('对齐复核', () => {
+  test('对齐页展示置信度 + 复核态；对待复核项点「批准」→ 版本变化', async ({ page, request }) => {
+    const before = await getBundle(request)
+    const pending = (before.contract.alignments ?? []).find((a) => a.review === 'pending')
+    test.skip(!pending, '契约里没有待复核的对齐映射 —— 跳过（不是通过）')
 
-    const view = canvas(page)
-    await expect(view.getByText('取不到这份数据')).toBeVisible({ timeout: 30_000 })
-    // ⭐⭐ 关键: 那句「还没有术语」是**假话** (真相是"没取到") ⇒ 不许出现
-    await expect(view.getByText('还没有术语。')).toHaveCount(0)
-    // 拦截必须真的命中了 (否则"断言失败"分不清是界面坏了还是拦截没命中)
-    expect(hits.length, '拦截没有命中 /api/ontology/terms ⇒ 这条用例没测到东西').toBeGreaterThan(0)
-  })
-
-  test('⭐⭐ 真的没有术语 ⇒ 「还没有术语」照常出现 (不能把正常也改成取不到)', async ({
-    page,
-  }) => {
-    await fulfillApi(page, '/api/ontology/terms', { terms: [], total: 0 })
-    await openApp(page)
-    await gotoView(page, 'ontology')
-
-    const view = canvas(page)
-    await expect(view.getByText('还没有术语。')).toBeVisible({ timeout: 30_000 })
-    await expect(view.getByText('取不到这份数据')).toHaveCount(0)
-  })
-})
-
-test.describe('本体 · 详情抽屉', () => {
-  test('⭐⭐⭐ 点「详情」开的是本体详情抽屉, 标题取自注册表', async ({ page }) => {
-    await fulfillApi(page, '/api/ontology/terms', {
-      terms: [{ term_id: 't1', name: '订单', description: '订单实体' }],
-      total: 1,
+    await page.goto('/')
+    await gotoView(page, 'alignments')
+    await expect(page.getByRole('heading', { name: '对齐复核' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('tr').filter({ hasText: pending!.id }).first()).toBeVisible({
+      timeout: 20_000,
     })
-    await fulfillApi(page, '/api/ontology/terms/t1', {
-      data: { term_id: 't1', name: '订单', description: '订单实体' },
-    })
-    await openApp(page)
-    await gotoView(page, 'ontology')
 
-    const view = canvas(page)
-    // ⚠️ 必须 **exact**: 描述格是「订单实体」, 子串匹配会同时命中两格 ⇒ strict mode 违规
-    //    （这不是产品缺陷 —— 表格本来就该同时显示名称与描述）
-    const nameCell = view.getByText('订单', { exact: true })
-    await expect(nameCell).toBeVisible({ timeout: 30_000 })
+    // 该行的「批准」按钮
+    const row = page.locator('tr').filter({ hasText: pending!.id }).first()
+    await row.getByRole('button', { name: /批\s*准/ }).click()
 
-    // ⚠️ antd 会给**双汉字**按钮插空格 ⇒ 用正则
-    const row = nameCell.locator('xpath=ancestor::tr')
-    await row.getByText(/详\s*情/).click()
+    await expect
+      .poll(async () => (await getBundle(request)).version, {
+        timeout: 20_000,
+        intervals: [500],
+        message: '点批准后契约版本没有变化 —— 复核没落盘',
+      })
+      .not.toBe(before.version)
 
-    const drawer = page.getByTestId('app-drawer-ontology-detail')
-    await expect(drawer).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.ant-drawer-title')).toHaveText('本体详情')
-    // 抽屉正文里真的有这个术语 (不是只有一个空标题)
-    // ⚠️ 同样用 exact —— 抽屉里名称与描述都在
-    await expect(drawer.getByText('订单', { exact: true })).toBeVisible()
+    const after = await getBundle(request)
+    const reviewed = (after.contract.alignments ?? []).find((a) => a.id === pending!.id)
+    expect(reviewed?.review).toBe('approved')
   })
 })

@@ -19,9 +19,9 @@ kind='tool' 的行数是 0**：工具侧从来没有埋点。
 本模块补上这一半，并遵守四条纪律：
 
   1. **埋点只有一处**：写入点在 `ActionBus.invoke`
-     （app/actions/bus.py）—— 两条 ReAct 路径（普通员工 app/agents/
+     （app/agent/actions/bus.py）—— 两条 ReAct 路径（普通员工 app/agents/
      employees.py / 研究员 app/agents/deep_employee.py）与审批恢复路径
-     （app/actions/resume.py）**全部**经由它
+     （app/agent/actions/resume.py）**全部**经由它
      ⇒ 不在两个 agent 里各写一份（那是最容易漂的做法）。
   2. **只记元数据，不记内容**：工具名 / 耗时 / 成败 / 风险档 /
      「参数与结果的**长度与类型**」/ 是否被预算掐断。

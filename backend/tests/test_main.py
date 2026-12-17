@@ -32,8 +32,8 @@ def test_health_check_all_connected(tmp_path):
     from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=True)
-    with patch("app.kg.queries.get_neo4j_driver"), \
-         patch("app.retrieval.vector_store.get_vector_store", return_value=store), \
+    with patch("app.knowledge.kg.queries.get_neo4j_driver"), \
+         patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store), \
          patch("app.main.settings") as ms:
         # ⭐ 2026-12-16: llm 判据与 utils/llm.py 同源 (LLM_API_KEY 通用,
         #   DEEPSEEK_API_KEY 只在 provider=deepseek 时生效) ⇒ 显式钉住三个字段
@@ -59,8 +59,8 @@ def test_health_check_neo4j_error(tmp_path):
     from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=True)
-    with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-         patch("app.retrieval.vector_store.get_vector_store", return_value=store), \
+    with patch("app.knowledge.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
+         patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store), \
          patch("app.main.settings") as ms:
         ms.DEEPSEEK_API_KEY = "sk-test"
         _pin_runtime_dirs(ms, tmp_path)
@@ -80,8 +80,8 @@ def test_health_check_vector_store_unreachable(tmp_path):
     from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=False)
-    with patch("app.kg.queries.get_neo4j_driver"), \
-         patch("app.retrieval.vector_store.get_vector_store", return_value=store), \
+    with patch("app.knowledge.kg.queries.get_neo4j_driver"), \
+         patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store), \
          patch("app.main.settings") as ms:
         ms.DEEPSEEK_API_KEY = "sk-test"
         _pin_runtime_dirs(ms, tmp_path)
@@ -96,9 +96,9 @@ def test_health_check_vector_store_unreachable(tmp_path):
 def test_health_check_vector_store_throws(tmp_path):
     from app.main import app
 
-    with patch("app.kg.queries.get_neo4j_driver"), \
+    with patch("app.knowledge.kg.queries.get_neo4j_driver"), \
          patch(
-             "app.retrieval.vector_store.get_vector_store",
+             "app.knowledge.retrieval.vector_store.get_vector_store",
              side_effect=Exception("crash"),
          ), \
          patch("app.main.settings") as ms:
@@ -129,8 +129,8 @@ def test_health_live_endpoint_always_200():
     from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore(health_ok=False)
-    with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-         patch("app.retrieval.vector_store.get_vector_store", return_value=store):
+    with patch("app.knowledge.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
+         patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store):
         with TestClient(app) as client:
             r = client.get("/api/health/live")
     assert r.status_code == 200, r.text

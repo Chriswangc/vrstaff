@@ -4,13 +4,21 @@
      没有 localStorage['vrstaff_theme'] 持久化。
      ⭐ 首帧不再闪: 以前切深色的用户要等脚本把 data-theme 写上才不闪白;
        现在只有一档, 样式表一加载就是最终样子 —— 闪的**成因**本身没了。 -->
-<html lang="zh-CN">
+<!-- ⭐ 2026-12-17 S5 design-taste: 页面类型声明 = software (tasteskill 2.5)。
+     data-radius="soft" 是 deal 的圆角档 (start.mjs css --radius soft)。 -->
+<html lang="zh-CN" data-type="software" data-radius="soft">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VRstaff · 企业知识助手</title>
-  <meta name="description" content="知识驱动 · 智能问答 · 权限管控" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%2331363B'/%3E%3Cpath d='M7 6 L7 18 L12 14 L17 18 L17 6' stroke='%23FFFFFF' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <meta name="page-type" content="software" />
+  <meta name="site-kind" content="software" />
+  <meta name="theme-color" content="#F7F9FA" />
+  <title>VRstaff 设备运维工作台</title>
+  <meta
+    name="description"
+    content="面向工业设备运维的值班台：查设备台账与测点曲线、按机理规则判断处置、走审批开出检修工单，答案与动作都留审计。"
+  />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%230D7480'/%3E%3Cpath d='M7 6 L7 18 L12 14 L17 18 L17 6' stroke='%23FFFFFF' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <!-- 字体自托管 (@fontsource-variable, main.tsx 引入) — 离线可跑, 无 CDN 依赖 -->
 </head>
 <body>

@@ -54,8 +54,8 @@ class TestRealDocsParse:
     @pytest.mark.parametrize("name", SAMPLES)
     def test_parse_produces_substantial_text(self, name):
         _exists()
-        from app.ingestion.chunker import chunk_text
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.chunker import chunk_text
+        from app.knowledge.ingestion.parser import parse_document
 
         raw = (DOCS_DIR / name).read_bytes()
         text = parse_document(name, raw)
@@ -75,7 +75,7 @@ class TestRealDocsParse:
         所以对每份文档都断言其**文档编号**能被原样抽回。
         """
         _exists()
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         raw = (DOCS_DIR / name).read_bytes()
         text = parse_document(name, raw)
@@ -90,7 +90,7 @@ class TestRealDocsParse:
         PDF 则按字符拆开抽出 "错: 含 / 误: 义"。两者都不会让生成失败。
         """
         _exists()
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         name = "IT-ISC-001_VPN客户端接入手册_v3.2.pdf"
         text = parse_document(name, (DOCS_DIR / name).read_bytes())
@@ -102,7 +102,7 @@ class TestRealDocsParse:
     def test_data_classification_table_survived_in_markdown(self):
         """同上: 数据分级表(L1-L4)也曾是扁平结构, Markdown 会静默丢表。"""
         _exists()
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         name = "SEC-POL-2026-01_数据分级与信息安全管理规范_v1.0.md"
         text = parse_document(name, (DOCS_DIR / name).read_bytes())
@@ -116,7 +116,7 @@ class TestRealDocsParse:
         "通篇正文 + 文末所有表格", 表格与解释它的正文分家。
         """
         _exists()
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         name = "IT-SLA-2026_工单响应时效与升级路径_v1.0.docx"
         text = parse_document(name, (DOCS_DIR / name).read_bytes())
@@ -131,7 +131,7 @@ class TestIngestPipelineWithRealBytes:
     @pytest.mark.parametrize("name", SAMPLES)
     def test_run_ingest_reaches_done(self, name, tmp_path, monkeypatch):
         _exists()
-        from app.ingestion import ingest
+        from app.knowledge.ingestion import ingest
 
         db = tmp_path / "docs.db"
         conn = sqlite3.connect(db)

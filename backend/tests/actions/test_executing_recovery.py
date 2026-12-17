@@ -34,7 +34,7 @@ ANCIENT = "1999-01-01T00:00:00+00:00"
 
 
 def _task(tmp_db_path, **over):
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     kw = {
@@ -49,7 +49,7 @@ def _task(tmp_db_path, **over):
 
 
 def _action(task_id: str, key: str, status: str = "PENDING_APPROVAL") -> int:
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     return repo.insert_action(
         task_id=task_id,
@@ -72,7 +72,7 @@ def _age_and_claim(action_id: int) -> None:
     这里只需要"一行老 decided_at 的已批审批单"这个物理事实。
     连接走 repo._conn() —— 尊重测试的 tmp 库隔离, 不另开路径。
     """
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     conn = repo._conn()
     try:
@@ -97,8 +97,8 @@ class TestApprovalAtomicity:
         self, tmp_db_path, monkeypatch
     ):
         """建单抛异常 → invoke 返回 FAILED outcome, 不向上抛, 动作行收敛 FAILED。"""
-        from app.actions.bus import ActionBus
-        from app.tasks import repo
+        from app.agent.actions.bus import ActionBus
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
 
@@ -111,8 +111,15 @@ class TestApprovalAtomicity:
             def __call__(self, tool_name, args):
                 return "ok"
 
-        bus = ActionBus(executor=_Noop())
-        from app.actions.bus import ActionRequest
+        from app.agent.validation.action_gate import GateDecision
+
+        bus = ActionBus(
+            executor=_Noop(),
+            gate=lambda aid, args: GateDecision(
+                allowed=True, status="OK", reason="stub", action_id=aid
+            ),
+        )
+        from app.agent.actions.bus import ActionRequest
 
         outcome = bus.invoke(
             ActionRequest(
@@ -122,6 +129,7 @@ class TestApprovalAtomicity:
                 tool_name="create_ticket",
                 args={"amount": 100},
                 declared_risk="EXTERNAL",
+                action_id="create_ticket",
                 requested_by="u1",
                 task_status="EXECUTING",
             )
@@ -137,7 +145,7 @@ class TestApprovalAtomicity:
 
     def test_approval_and_suspend_are_atomic(self, tmp_db_path):
         """建单 + 挂起 + 审计事件同事务: 三者同时成立。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         # 直接以 EXECUTING 建任务: PENDING→EXECUTING 不在转移表里(runner 走
         # 中间态), 这里只需要"任务在 EXECUTING"这个前置事实
@@ -157,7 +165,7 @@ class TestApprovalAtomicity:
 
     def test_suspend_miss_is_not_an_error(self, tmp_db_path):
         """任务不在 EXECUTING(纯数据态演练) → CAS 落空 suspended=False, 不是错误。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)  # 默认 PENDING, 不推 EXECUTING
         aid = _action(tid, "k-miss")
@@ -177,8 +185,8 @@ class TestApprovalAtomicity:
 class TestStuckExecutingRecovery:
     def test_stuck_executing_converges_to_failed(self, tmp_db_path):
         """停滞行(认领久未落终态)被巡检收敛 FAILED, 绝不留在 EXECUTING。"""
-        from app.tasks import repo
-        from app.tasks.harness_patrol import sweep_stuck_executing_actions
+        from app.agent.tasks import repo
+        from app.agent.tasks.harness_patrol import sweep_stuck_executing_actions
 
         tid = _task(tmp_db_path)
         aid = _action(tid, "k-stuck")
@@ -193,8 +201,8 @@ class TestStuckExecutingRecovery:
 
     def test_fresh_executing_action_is_not_swept(self, tmp_db_path):
         """刚认领的动作(合法执行窗口)不得被误伤 —— 慢执行≠卡死。"""
-        from app.tasks import repo
-        from app.tasks.harness_patrol import sweep_stuck_executing_actions
+        from app.agent.tasks import repo
+        from app.agent.tasks.harness_patrol import sweep_stuck_executing_actions
 
         tid = _task(tmp_db_path)
         aid = _action(tid, "k-fresh")
@@ -226,8 +234,8 @@ class TestStuckExecutingRecovery:
         能红证明: 注释掉 run_due_tasks 里的 sweep_stuck_executing_actions 调用
         → 本测试红(停滞行无人收敛)。
         """
-        from app.tasks import repo
-        from app.tasks.harness_patrol import run_due_tasks
+        from app.agent.tasks import repo
+        from app.agent.tasks.harness_patrol import run_due_tasks
 
         tid = _task(tmp_db_path)
         aid = _action(tid, "k-wired")

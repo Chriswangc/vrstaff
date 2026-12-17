@@ -1,18 +1,4 @@
-/* ============================================================
- * styles/views/app.css —— 应用外壳
- *
- * 由 scripts/dev/codemod_inline_styles.mjs 从内联样式迁移而来（2026-10-29 · T18）。
- * 纪律：只放类与结构，色值/间距一律 var(--token)；算不出来的动态值留内联。
- * 相同声明已合并成一条规则（选择器列表）⇒ 改一处生效。
- * ============================================================ */
 
-/* App.tsx */
-.app-view-loading
-{
-  display: flex;
-  justify-content: center;
-  padding-top: 120px;
-}
 
 /* App.tsx */
 .app-skeleton-bar
@@ -35,14 +21,6 @@
 .app-empty-hint
 {
   color: var(--text-secondary);
-}
-
-/* App.tsx */
-.app-empty-link
-{
-  color: var(--brand-text);
-  margin-left: 4px;
-  cursor: pointer;
 }
 
 /* ============================================================
@@ -114,22 +92,6 @@
   max-width: var(--content-max-width);
   margin: 0 auto;
   width: 100%;
-}
-
-.fe-code-cap-280
-{
-  max-height: 280px;
-}
-
-.fe-pad-block
-{
-  padding: var(--space-4) 0;
-}
-
-.fe-mono-xs
-{
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
 }
 
 .anticon.fe-icon-success
@@ -311,48 +273,6 @@
   font-weight: 400;
 }
 
-.fe-avatar-wrap
-{
-  position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-.fe-status-dot
-{
-  border-radius: 50%;
-  flex-shrink: 0;
-  box-sizing: border-box;
-}
-
-.fe-size
-{
-  width: var(--fe-size);
-  height: var(--fe-size);
-}
-
-.ant-tag.fe-tag-plain
-{
-  background: transparent;
-  border-color: var(--border-default);
-  color: var(--text-tertiary);
-}
-
-.ant-tag.fe-tag-plain-2
-{
-  background: transparent;
-  border-color: var(--border-default);
-  color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.ant-tabs.fe-tabs-pad
-{
-  padding: 0 var(--page-padding);
-}
-
 .ant-form.fe-form-gap
 {
   margin-top: 16px;
@@ -424,16 +344,18 @@
 .ant-typography.fe-typo-login-title
 {
   color: var(--text-primary);
-  text-align: center;
-  margin-bottom: 4px;
-  letter-spacing: -0.01em;
+  text-align: left;
+  margin: 0 0 4px;
+  font-size: var(--text-xl);
+  line-height: var(--leading-display);
+  font-weight: var(--weight-display);
 }
 
 .ant-typography.fe-typo-login-text
 {
   color: var(--text-secondary);
   display: block;
-  text-align: center;
+  text-align: left;
   margin-bottom: var(--space-8);
   font-size: var(--text-xs);
 }
@@ -443,16 +365,11 @@
   margin-bottom: 16px;
 }
 
-.ant-form-item.fe-form-item-flush
-{
-  margin-bottom: 0;
-}
-
 .ant-typography.fe-typo-login-note
 {
   color: var(--text-tertiary);
   display: block;
-  text-align: center;
+  text-align: left;
   margin-top: 24px;
   font-size: var(--text-xs);
 }
@@ -631,21 +548,6 @@
   max-height: var(--fe-max-height);
 }
 
-/* 员工状态 chip (忙 / 闲)。 */
-.fe-chip-busy
-{
-  background: var(--success-soft);
-  color: var(--success);
-  border: 1px solid transparent;
-}
-
-.fe-chip-idle
-{
-  background: transparent;
-  color: var(--text-tertiary);
-  border: 1px solid var(--border-default);
-}
-
 /* 图谱图例条目: 透明度 / 删除线 / 光标是运行时值。
    ⚠️ 过渡时长走 --motion-fast (150ms) —— 原内联写的是 0.12s,
    那不在 TEAM.md §3-6 的动效刻度 (150/200/250) 上。 */
@@ -707,19 +609,6 @@
   border-radius: 50%;
   background: var(--fe-tone);
   vertical-align: middle;
-}
-
-/* 头像右下角的状态点。
-   ⚠️ 这里**不**声明 box-shadow —— 忙态的辉光来自 .status-ring-live
-   (tokens.css), 在这里声明会把辉光顶掉 (同特异性, 后导入者赢)。 */
-.fe-avatar-status
-{
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  border-radius: 50%;
-  border: 2px solid var(--bg-subtle);
-  box-sizing: border-box;
 }
 
 /* ============================================================
@@ -808,14 +697,15 @@
   body {
     --page-padding: var(--space-4);
   }
-
-  .app-view-loading {
-    padding-top: var(--space-8);
-  }
 }
 
 @media (max-width: 480px) {
-  .app-view-loading {
-    padding-top: var(--space-6);
+  body {
+    --page-padding: var(--space-3);
   }
+}
+
+/* S5: 设备/审计筛选下拉受控宽度 */
+.ant-select.fe-select-cap {
+  min-width: 120px;
 }

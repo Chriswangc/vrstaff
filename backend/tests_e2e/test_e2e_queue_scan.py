@@ -37,9 +37,15 @@ pytestmark = [
 ]
 
 
+#: 事件源名（只作去重命名空间 `hook:{source}:{event_id}`）—— S6 换域后不再叫 it_ticket。
+HOOK_SOURCE = "equipment_ops"
+#: 受理智能体（equipment_ops 包的主管；必须是包名册里注册过的 id，否则 400）。
+TASK_AGENT = "ops_lead"
+
+
 def _hook_payload(goal: str, event_id: str) -> dict:
     return {
-        "employee_id": "it_support",
+        "employee_id": TASK_AGENT,
         "title": f"E2E webhook 任务 {event_id[:12]}",
         "goal": goal,
         "event_id": event_id,
@@ -55,7 +61,8 @@ class TestQueueScan:
         event_id = f"e2e-{uuid.uuid4().hex}"
 
         first = editor.post(
-            "/api/tasks/hooks/it_ticket", json=_hook_payload("查询 VPN 使用说明", event_id)
+            f"/api/tasks/hooks/{HOOK_SOURCE}",
+            json=_hook_payload("说明 EQ-0001 的日常巡检要点", event_id),
         )
         assert first.status_code == 200, first.text
         first_body = first.json()
@@ -64,7 +71,8 @@ class TestQueueScan:
         assert first_body["dedup_conflict"] is False, first_body
 
         second = editor.post(
-            "/api/tasks/hooks/it_ticket", json=_hook_payload("查询 VPN 使用说明", event_id)
+            f"/api/tasks/hooks/{HOOK_SOURCE}",
+            json=_hook_payload("说明 EQ-0001 的日常巡检要点", event_id),
         )
         assert second.status_code == 200, second.text
         second_body = second.json()
@@ -79,13 +87,15 @@ class TestQueueScan:
         event_id = f"e2e-{uuid.uuid4().hex}"
 
         first = editor.post(
-            "/api/tasks/hooks/it_ticket", json=_hook_payload("查询 A 事项", event_id)
+            f"/api/tasks/hooks/{HOOK_SOURCE}",
+            json=_hook_payload("查询 EQ-0001 当前运行状态", event_id),
         )
         assert first.status_code == 200
         assert first.json()["task_id"], first.json()
 
         second = editor.post(
-            "/api/tasks/hooks/it_ticket", json=_hook_payload("完全不同的 B 事项", event_id)
+            f"/api/tasks/hooks/{HOOK_SOURCE}",
+            json=_hook_payload("完全不同的 B 事项：EQ-0002 的历史报警统计", event_id),
         )
         assert second.status_code == 200
         body = second.json()
@@ -100,8 +110,8 @@ class TestQueueScan:
         editor, _info = make_user("role_editor")
         event_id = f"e2e-{uuid.uuid4().hex}"
         created = editor.post(
-            "/api/tasks/hooks/it_ticket",
-            json=_hook_payload("请查询: 密码连续输错被锁定如何解锁", event_id),
+            f"/api/tasks/hooks/{HOOK_SOURCE}",
+            json=_hook_payload("请查询: EQ-0001 轴承温度过高应如何处置", event_id),
         )
         task_id = created.json()["task_id"]
         assert task_id, created.json()

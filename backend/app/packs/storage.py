@@ -130,7 +130,7 @@ def checkpoint_db_path(data_root: str | Path, pack_id: str) -> Path:
 
     ⚠️ 同上: 只保留符号。checkpointer 现在落在 **PostgreSQL**，
       包隔离靠 thread_id 前缀 `{pack_id}:{conversation_id}`
-      （见 `app/kernel/checkpointer.py`）。
+      （见 `app/agent/kernel/checkpointer.py`）。
     """
     return pack_dir(data_root, pack_id) / "checkpoints.db"
 

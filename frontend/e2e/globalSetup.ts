@@ -193,6 +193,44 @@ function prepareE2eDatabase(): string | null {
 }
 
 /**
+ * ⭐ S5：把设备运维种子灌进**隔离库**（`scripts/seed_equipment_ops.py`）。
+ *
+ * 为什么必须灌：隔离库每轮 `--reset` 重建 + 迁移 ⇒ 只有 schema 与 admin，
+ * 设备台账 / 测点 / 读数 / 报警 / 工单全空 ⇒ 设备页只能看到空态。
+ * 种子脚本是幂等的（参考表 TRUNCATE 重灌、`ops.device_state` 只补缺），
+ * 且通过 `PG_DSN` 指向隔离库（`dbx.connect()` 读 settings，env 覆盖 .env）。
+ *
+ * `days=2`：生产/演示口径是 30 天（≈ 104 万行读数）；浏览器级只要覆盖
+ * 「最近 60 点时序」与最近 3 小时内的超限注入 ⇒ 2 天 ≈ 7 万行，几秒完成。
+ */
+function seedEquipmentOps(pgDsn: string): void {
+  const script = [
+    'import sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'from scripts.seed_equipment_ops import seed_equipment_ops',
+    'counts = seed_equipment_ops(days=2)',
+    'print("equipment=%d readings=%d alarms=%d work_orders=%d" % (',
+    '    counts["eam.equipment"], counts["scada.readings"],',
+    '    counts["scada.alarms"], counts["work_order.work_orders"]))',
+  ].join('\n')
+  try {
+    const out = execFileSync(venvPython(), ['-c', script, BACKEND_ROOT], {
+      cwd: BACKEND_ROOT,
+      encoding: 'utf-8',
+      env: { ...process.env, PYTHONUTF8: '1', PG_DSN: pgDsn },
+      timeout: 180_000,
+    })
+    console.log(`[pw-e2e] 设备运维种子已灌入隔离库: ${out.trim()}`)
+  } catch (err) {
+    // ⚠️ 种子失败不静默：设备页的浏览器级用例会因此红在"空台账"上，
+    //   而真实原因藏在这里 ⇒ 直接抛出来（带 stderr 尾部）。
+    const e = err as { stderr?: string; message?: string }
+    const tail = String(e.stderr ?? e.message ?? '').slice(-1500)
+    throw new Error(`设备运维种子写入隔离库失败:\n${tail}`)
+  }
+}
+
+/**
  * ⭐⭐ 把真实模型目录**挂进**隔离目录 (只读链接), 而不是复制一份。
  *
  * 背景: `config.py::_derive_runtime_paths` 的契约是"根被显式设置 → 根是整棵树
@@ -568,8 +606,11 @@ export default async function globalSetup(): Promise<void> {
           diag_trigger?: string
           ticket_trigger?: string
           kb_trigger?: string
+          dispatch_trigger?: string
         }
         fakeUrl = info.base_url
+        // ⭐ S5：委派专家口令（对话页「主管 → 专家」轨迹用例的条件键）。
+        if (info.dispatch_trigger) process.env.E2E_DISPATCH_TRIGGER = info.dispatch_trigger
         // ⭐ 排障触发口令**从假 LLM 侧取**, 不在用例里复制一份 ——
         //   它是假 LLM 条件剧本的匹配键, 两边各写一份 = 第二真相源,
         //   改一边就静默失配(症状: 追问永远不出现, 极像产品缺陷)。
@@ -634,6 +675,12 @@ export default async function globalSetup(): Promise<void> {
   const e2ePgDsn = prepareE2eDatabase()
   if (e2ePgDsn) {
     console.log('[pw-e2e] 数据库: 隔离库已就绪（库名与生产库不同，凭据不回显）')
+    // ⭐ S5 工业运维工作台：隔离库是 --reset 出来的**空库** ⇒ 设备台账 / 测点读数 /
+    //   报警 / 工单都没有数据（`app/main.py` 只 seed admin）。设备页与审计的浏览器级
+    //   用例需要种子 ⇒ 在起后端之前把设备运维种子灌进**隔离库**（绝不碰生产库）。
+    //   `days=2`（不是生产口径 30 天）：读数表是 24 测点 × 分钟粒度，2 天 ≈ 7 万行
+    //   —— 足够覆盖「最近 60 点时序」与 3 小时前的超限注入，又不拖慢每轮 E2E。
+    seedEquipmentOps(e2ePgDsn)
   } else {
     console.error(
       '[pw-e2e] ⚠️ 隔离库准备失败 —— 后端将连 backend/.env 里的库。\n' +

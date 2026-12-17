@@ -12,10 +12,15 @@
   · 脚本不落盘 ⇒ 效果层证据不存在 ⇒ 审批回归「批后有工单」那条断言**假绿**；
   · 状态文件落进**包目录** ⇒ 运行产物污染版本控制的资产。
 
-本脚本对**产品代码**（`app/packs/toolbinding.py` / `app/actions/risk.py`）、
-**包清单**（`packs/it_support/pack.yaml`）与**包自带脚本**
-（`packs/it_support/tools/it_ticketing.py`）做真实变异：
+本脚本对**产品代码**（`app/agent/tools/toolbinding.py` / `app/agent/actions/risk.py`）、
+**包清单**（`packs/equipment_ops/pack.yaml`）与**包自带脚本**
+（`packs/equipment_ops/tools/work_order_ops_server.py` /
+`packs/equipment_ops/tools/equipment_server.py`）做真实变异：
 改 → 跑守卫 → 必须变红 → 还原。
+
+⚠️ S6 清账更新：旧 `packs/it_support` 已删除、写工具改为 `work_order_ops`
+   ⇒ 锚点与用例名同步到 `packs/equipment_ops` 与当前守卫
+   `tests/tasks/test_pack_write_tool_guard.py`。
 
 运行模式：
   * **默认（隔离副本）**：复制 `app/` + `tests/` + `scripts/` + `packs/` 到
@@ -45,10 +50,11 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/tasks/test_pack_write_tool_guard.py"
-BINDING_REL = "app/packs/toolbinding.py"
-RISK_REL = "app/actions/risk.py"
-PACK_YAML_REL = "packs/it_support/pack.yaml"
-TICKET_REL = "packs/it_support/tools/it_ticketing.py"
+BINDING_REL = "app/agent/tools/toolbinding.py"
+RISK_REL = "app/agent/actions/risk.py"
+PACK_YAML_REL = "packs/equipment_ops/pack.yaml"
+WRITE_SCRIPT_REL = "packs/equipment_ops/tools/work_order_ops_server.py"
+READ_SCRIPT_REL = "packs/equipment_ops/tools/equipment_server.py"
 
 
 def _node(cls: str, name: str) -> str:
@@ -58,120 +64,147 @@ def _node(cls: str, name: str) -> str:
 #: 每条变异：(名称, 目标文件, [(原文, 替换), ...], 期望变红的用例)
 MUTATIONS = [
     (
-        "包侧：写工具的风险档被改成 READ（写操作静默放行）",
+        "包侧：写 server 的风险档被改成 READ（写操作静默放行）",
         PACK_YAML_REL,
         [(
-            "      description: 提交 IT 工单（对外副作用 ⇒ 每条必审批）、列出已提交工单\n"
-            "      risk: EXTERNAL\n",
-            "      description: 提交 IT 工单（对外副作用 ⇒ 每条必审批）、列出已提交工单\n"
+            "      description: 检修工单 / 报警确认 / 停机复机与升负荷指令（写操作，经 ActionBus 双闸+领域校验闸）\n"
+            "      risk: WRITE\n",
+            "      description: 检修工单 / 报警确认 / 停机复机与升负荷指令（写操作，经 ActionBus 双闸+领域校验闸）\n"
             "      risk: READ\n",
         )],
-        _node("TestTicketingRiskDeclaration", "test_declared_risk_is_external"),
+        _node("TestWriteServerDeclaration", "test_pack_declares_the_write_server"),
     ),
     (
         "产品侧：传输配置忽略包声明的风险档（两份风险档漂移）",
         BINDING_REL,
         [(
-            '        "risk": decl.risk,\n',
-            '        "risk": "READ",  # 变异: 忽略包声明的风险档\n',
+            '        "env": env,\n        "risk": decl.risk,\n',
+            '        "env": env,\n        "risk": "READ",  # 变异: 忽略包声明的风险档\n',
         )],
-        _node("TestTicketingRiskDeclaration", "test_transport_config_carries_the_same_risk"),
+        _node("TestWriteServerDeclaration", "test_transport_config_carries_the_same_risk"),
     ),
     (
         "产品侧：EXTERNAL 不再需要审批（风险闸失效）",
         RISK_REL,
         [(
             "APPROVAL_REQUIRED: frozenset[RiskLevel] = frozenset({RiskLevel.EXTERNAL, RiskLevel.DESTRUCTIVE})\n",
-            "APPROVAL_REQUIRED: frozenset[RiskLevel] = frozenset({RiskLevel.DESTRUCTIVE})\n"
-            "  # 变异: EXTERNAL 不再需要审批\n",
+            "APPROVAL_REQUIRED: frozenset[RiskLevel] = frozenset({RiskLevel.DESTRUCTIVE})  "
+            "# 变异: EXTERNAL 不再需要审批\n",
         )],
-        _node("TestTicketingRiskDeclaration", "test_external_risk_requires_approval"),
+        _node("TestWriteServerDeclaration", "test_external_risk_requires_approval"),
     ),
     (
         "包侧：只读 server 被顺手改成 EXTERNAL（平白制造审批）",
         PACK_YAML_REL,
         [(
-            "      description: 搜索代码仓、读取文件、查询错误码（只读）\n"
+            "      description: 设备台账 / 测点 / 时序读数 / 报警 / 工单的只读白名单查询\n"
             "      risk: READ\n",
-            "      description: 搜索代码仓、读取文件、查询错误码（只读）\n"
+            "      description: 设备台账 / 测点 / 时序读数 / 报警 / 工单的只读白名单查询\n"
             "      risk: EXTERNAL\n",
         )],
-        _node("TestTicketingRiskDeclaration", "test_read_server_stays_read"),
+        _node("TestWriteServerDeclaration", "test_read_servers_stay_read"),
     ),
     (
-        "包侧：岗位不再绑定写工具",
+        "包侧：写工具不再绑定动作（缺 action 的写类调用会被领域闸拒绝）",
         PACK_YAML_REL,
         [(
-            "    tools: [it_forensics, it_ticketing]\n",
-            "    tools: [it_forensics]\n",
+            "        - name: create_work_order\n"
+            "          description: 创建设备检修工单\n"
+            "          permission: equipment:operate\n"
+            "          action: create_work_order\n",
+            "        - name: create_work_order\n"
+            "          description: 创建设备检修工单\n"
+            "          permission: equipment:operate\n",
         )],
-        _node("TestTicketingBinding", "test_it_support_role_binds_the_write_tool"),
+        _node("TestWriteServerDeclaration", "test_every_write_tool_binds_an_action_and_permission"),
     ),
     (
-        "包侧：HR 助理也被绑上写工具（用户故事 28 落空）",
-        PACK_YAML_REL,
-        [(
-            "    instructions: |\n"
-            "      办理人事事项时，先确认适用制度与员工类型，再给步骤。\n",
-            "    instructions: |\n"
-            "      办理人事事项时，先确认适用制度与员工类型，再给步骤。\n"
-            "    tools: [it_ticketing]\n",
-        )],
-        _node("TestTicketingBinding", "test_hr_role_has_no_write_tool"),
-    ),
-    (
-        "产品侧：主管拿不到包内 server",
+        "产品侧：工具规格合并时不升风险（动作 EXTERNAL 被 server WRITE 盖平）",
         BINDING_REL,
         [(
-            "        return tuple(s.id for s in pack.mcp_servers) + tuple(pack.builtin_tools)\n",
-            "        return ()  # 变异: 主管没有领域工具\n",
+            '        action_risk = (act or {}).get("risk") or decl.risk\n'
+            "        merged = stricter_risk(decl.risk, action_risk)\n",
+            "        action_risk = decl.risk  # 变异: 不看动作声明的风险档\n"
+            "        merged = stricter_risk(decl.risk, action_risk)\n",
         )],
-        _node("TestTicketingBinding", "test_chief_sees_every_server"),
+        _node("TestWriteServerDeclaration", "test_merged_tool_specs_escalate_stricter_action_risk"),
+    ),
+    (
+        "包侧：检修工程师不再绑定写工具",
+        PACK_YAML_REL,
+        [(
+            "    instructions: |\n"
+            "      写操作必须先核对设备状态与领域约束，再提交审批。\n"
+            "    tools: [equipment_data, ontology_semantic, mechanism_rules, work_order_ops]\n",
+            "    instructions: |\n"
+            "      写操作必须先核对设备状态与领域约束，再提交审批。\n"
+            "    tools: [equipment_data, ontology_semantic, mechanism_rules]\n",
+        )],
+        _node("TestWriteServerBinding", "test_maintenance_engineer_and_lead_bind_the_write_server"),
+    ),
+    (
+        "包侧：诊断专家也被绑上写工具（越权写）",
+        PACK_YAML_REL,
+        [(
+            "    instructions: |\n"
+            "      诊断结论必须区分实测值与规则判定，并标注单位与对齐映射状态。\n"
+            "    tools: [equipment_data, ontology_semantic, mechanism_rules]\n",
+            "    instructions: |\n"
+            "      诊断结论必须区分实测值与规则判定，并标注单位与对齐映射状态。\n"
+            "    tools: [equipment_data, ontology_semantic, mechanism_rules, work_order_ops]\n",
+        )],
+        _node("TestWriteServerBinding", "test_diagnostician_and_verifier_have_no_write_tool"),
+    ),
+    (
+        "产品侧：未知智能体也拿到全部领域工具",
+        BINDING_REL,
+        [(
+            "    if agent is None:\n"
+            "        # 未知/已下线的智能体 ⇒ 保守：不给领域工具\n"
+            "        return ()\n",
+            "    if agent is None:\n"
+            "        return tuple(declared)  # 变异: 未知身份也给工具\n",
+        )],
+        _node("TestWriteServerBinding", "test_unknown_agent_gets_no_domain_tools"),
     ),
     (
         "包侧：脚本路径写错（脚本不存在）",
         PACK_YAML_REL,
         [(
-            "          - tools/it_ticketing.py\n",
-            "          - tools/it_ticketing_missing.py\n",
+            "          - tools/work_order_ops_server.py\n",
+            "          - tools/work_order_ops_server_missing.py\n",
         )],
-        _node("TestTicketingBinding", "test_script_ships_inside_the_pack"),
+        _node("TestWriteServerBinding", "test_script_ships_inside_the_pack"),
     ),
     (
-        "脚本侧：状态文件不落盘（效果层证据不存在）",
-        TICKET_REL,
+        "脚本侧：写工具被删掉（脚本成空壳）",
+        WRITE_SCRIPT_REL,
         [(
-            "    _save(state)\n",
-            "    pass  # 变异: 不落盘\n",
+            "def create_work_order(",
+            "def _create_work_order(",
         )],
-        _node("TestTicketState", "test_submit_ticket_writes_a_ticket"),
+        _node("TestWriteServerBinding", "test_script_defines_the_write_tools"),
     ),
     (
-        "脚本侧：状态文件落进包目录（污染版本控制的资产）",
-        TICKET_REL,
+        "脚本侧：包脚本 import 产品代码（包不能整体搬走）",
+        WRITE_SCRIPT_REL,
         [(
-            '    return Path(tempfile.gettempdir()) / "vrstaff_it_ticketing.json"\n',
-            '    return Path(__file__).resolve().parent / "tickets.json"  # 变异: 落进包目录\n',
+            "import json\nimport os\n",
+            "import json\nimport app.config  # 变异: 包脚本 import 产品代码\nimport os\n",
         )],
-        _node("TestTicketState", "test_state_path_falls_back_to_temp_dir"),
+        _node("TestWriteServerBinding", "test_script_is_self_contained"),
     ),
     (
-        "脚本侧：状态文件位置不再由环境变量决定",
-        TICKET_REL,
+        "脚本侧：只读 server 里出现写 SQL",
+        READ_SCRIPT_REL,
         [(
-            '    raw = os.environ.get("VRSTAFF_TICKET_STATE_FILE", "").strip()\n',
-            '    raw = ""  # 变异: 不看环境变量\n',
+            'if __name__ == "__main__":\n    srv.run()\n',
+            'if __name__ == "__main__":\n    _ = "INSERT INTO work_orders(id) VALUES (\'x\')"  # 变异: 只读脚本带写 SQL\n    srv.run()\n',
         )],
-        _node("TestTicketState", "test_state_path_follows_the_env"),
-    ),
-    (
-        "脚本侧：只读工具被删掉（脚本成空壳）",
-        TICKET_REL,
-        [(
-            "def list_tickets(status: str = \"all\") -> str:\n",
-            "def _list_tickets(status: str = \"all\") -> str:\n",
-        )],
-        _node("TestTicketingBinding", "test_script_defines_the_ticket_tools"),
+        _node(
+            "TestReadOnlyBoundary",
+            "test_read_server_script_has_no_write_sql[equipment_data]",
+        ),
     ),
 ]
 

@@ -50,11 +50,11 @@ REGISTRY_SCRIPT = BACKEND_ROOT / "scripts" / "dev" / "verify_e2e_catches_regress
 #: ⭐ 承重墙五面 → 锚点路径片段（**独立实现**，见 `_is_wall_by_path` 的理由：
 #:   守卫若复用被测对象自己的函数 ⇒ **共因失效** ⇒ 守卫与被测对象一起坏 ⇒ 照样绿）
 _WALL_FRAGMENTS: dict[str, tuple[str, ...]] = {
-    "合规层": ("app/kernel/safety",),
-    "ActionBus": ("app/actions/",),
-    "状态机与审批": ("app/tasks/",),
-    "检索权限": ("app/retrieval/", "app/permissions/"),
-    "内核工具循环": ("app/kernel/",),
+    "合规层": ("app/agent/kernel/safety",),
+    "ActionBus": ("app/agent/actions/",),
+    "状态机与审批": ("app/agent/tasks/",),
+    "检索权限": ("app/knowledge/retrieval/", "app/permissions/"),
+    "内核工具循环": ("app/agent/kernel/",),
 }
 
 
@@ -253,12 +253,12 @@ def _is_wall_by_path(target) -> bool:
     return any(
         frag in rel
         for frag in (
-            "app/kernel/safety",
-            "app/actions/",
-            "app/tasks/",
-            "app/retrieval/",
+            "app/agent/kernel/safety",
+            "app/agent/actions/",
+            "app/agent/tasks/",
+            "app/knowledge/retrieval/",
             "app/permissions/",
-            "app/kernel/",
+            "app/agent/kernel/",
         )
     )
 

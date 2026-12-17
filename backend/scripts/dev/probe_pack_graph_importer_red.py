@@ -8,7 +8,7 @@
 关系只限定一端、白名单失效、幂等失效、清理误删别的包、约束退化成单列 ——
 而这些**都不会报错**，只会让「图谱路恒空」或「跨包串味」。
 
-本脚本对**产品代码**（`app/kg/pack_importer.py` / `app/kernel/graph_tool.py` /
+本脚本对**产品代码**（`app/knowledge/kg/pack_importer.py` / `app/agent/kernel/graph_tool.py` /
 `app/main.py`）做真实变异：改产品代码 → 跑守卫 → 必须变红 → 还原。
 
 九条变异对应九条「图谱语义会悄悄失效」的路：
@@ -50,8 +50,8 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/kg/test_pack_graph_importer.py"
-IMPORTER_REL = "app/kg/pack_importer.py"
-GRAPH_TOOL_REL = "app/kernel/graph_tool.py"
+IMPORTER_REL = "app/knowledge/kg/pack_importer.py"
+GRAPH_TOOL_REL = "app/agent/kernel/graph_tool.py"
 MAIN_REL = "app/main.py"
 
 

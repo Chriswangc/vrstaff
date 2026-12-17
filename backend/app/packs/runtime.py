@@ -70,7 +70,7 @@ def reset_active_pack() -> None:
 
 
 def _default_pack_dir() -> str:
-    """默认包目录（`packs/it_support`，相对仓库根）。"""
+    """默认包目录（来自 `settings.VRSTAFF_DOMAIN_PACK`，缺省 `packs/equipment_ops`）。"""
     from app.config import settings
 
     return settings.VRSTAFF_DOMAIN_PACK

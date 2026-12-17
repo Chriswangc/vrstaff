@@ -9,7 +9,7 @@
   判定层整体搬进教学包 app/learn/l5_typed_judgment/_impl/。
   阈值集中层的新家 = _impl/thresholds.py, 路由函数的新家 =
   _impl/guardrail.py 与 _impl/rag_gate.py —— 断言一条不动, 只换 import 落点。
-  末条守卫 (safety 未解决阈值不许硬编码) 的新家是 **app/kernel/graph.py**
+  末条守卫 (safety 未解决阈值不许硬编码) 的新家是 **app/agent/kernel/graph.py**
   (旧 app/agents/safety.py 随旧编排删除)。
 ================================================================
 """
@@ -224,7 +224,7 @@ def test_unresolved_threshold_reads_config_not_hardcoded():
     from app.config import settings
 
     kernel_src = (
-        Path(__file__).parent.parent / "app" / "kernel" / "graph.py"
+        Path(__file__).parent.parent / "app" / "agent" / "kernel" / "graph.py"
     ).read_text(encoding="utf-8")
     tree = ast.parse(kernel_src)
 

@@ -12,9 +12,9 @@
 修复: 去重键 = **id**（身份的唯一定义）。文档导入路径 id 带 uuid 永不撞;
 seed 的 faq-N 确定性 id 与"先清空再灌"自洽。
 
-⚠️ 2026-12-10 (切片 5): 原用例打的是 `app/retrieval/graph_rag.py::rrf_fuse`
+⚠️ 2026-12-10 (切片 5): 原用例打的是 `app/knowledge/retrieval/graph_rag.py::rrf_fuse`
    —— 那个模块随 Milvus 一起退役 ⇒ 改测**活路径**
-   `app/kernel/knowledge.py::_rrf_fuse`（同一套语义：id 优先、首次出现胜出、
+   `app/agent/kernel/knowledge.py::_rrf_fuse`（同一套语义：id 优先、首次出现胜出、
    分数按 1/(k+rank) 叠加）。
 
    ⭐ 活路径的去重键**只有 id 一级**（旧实现还有"无 id ⇒ 全文摘要"那一级，
@@ -31,7 +31,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.kernel.knowledge import _rrf_fuse  # noqa: E402
+from app.agent.kernel.knowledge import _rrf_fuse  # noqa: E402
 
 #: RRF 常数（标准取 60）—— 与 `knowledge._RRF_K` 同源。
 _K = 60

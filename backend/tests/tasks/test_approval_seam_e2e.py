@@ -28,18 +28,25 @@ from __future__ import annotations
 import pytest
 
 
+def _stub_gate(action_id, args):
+    """领域校验闸替身：本文件只验审批接缝，不验领域规则。"""
+    from app.agent.validation.action_gate import GateDecision
+
+    return GateDecision(allowed=True, status="OK", reason="stub", action_id=str(action_id))
+
+
 @pytest.fixture()
 def seam(tmp_db_path):
     """建一个 EXECUTING 的任务 + 挂在总线上的观察者队列。"""
     from types import SimpleNamespace
 
-    from app.actions.bus import (
+    from app.agent.actions.bus import (
         ActionBus,
         ActionContext,
         action_scope,
         action_sink,
     )
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     executed: list[tuple[str, dict]] = []
 
@@ -59,7 +66,7 @@ def seam(tmp_db_path):
     # ⭐ 切片 3：执行体换成了 harness ⇒ 任务必须带一份**已全部通过**的计划，
     #   否则收敛时 `plan_outcome(plan) != "passed"` ⇒ 任务被判 FAILED
     #   （这正是旧运行器时代没有的约束：那时 finalize 不看计划）。
-    from app.tasks.harness import Plan, Step
+    from app.agent.tasks.harness import Plan, Step
 
     repo.set_plan(
         task_id,
@@ -77,7 +84,7 @@ def seam(tmp_db_path):
     )
 
     events: list[dict] = []
-    bus = ActionBus(executor=executor)
+    bus = ActionBus(executor=executor, gate=_stub_gate)
     ctx = ActionContext(task_id=task_id, requested_by="dispatcher")
 
     return SimpleNamespace(
@@ -88,7 +95,7 @@ def seam(tmp_db_path):
 
 def _pay(seam, **extra):
     """发一次 EXTERNAL 档动作。"""
-    from app.actions.bus import ActionRequest
+    from app.agent.actions.bus import ActionRequest
 
     with seam.action_scope(seam.ctx):
         return seam.bus.invoke(
@@ -101,6 +108,7 @@ def _pay(seam, **extra):
                 #   这是正确行为: 没有 server 绑定的动作本就不可能重放。
                 server_id="finance_server",
                 declared_risk="EXTERNAL",
+                action_id="finance_pay",
                 requested_by="dispatcher",
                 **extra,
             )
@@ -163,12 +171,12 @@ class TestApprovalRoundTrip:
            **自建一个 ActionBus** 并用 mcp_client.make_server_executor 真达。
            所以这里必须打桩扩展源解析, 否则断的是"stub 没打到",
            而不是"恢复链路断了" —— 两者的表现完全不一样, 排查方向也不一样。
-           (打桩方式同 app/actions/resume.py 的 __main__ 自检)。
+           (打桩方式同 app/agent/actions/resume.py 的 __main__ 自检)。
         """
         # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
-        import app.packs.toolbinding as binding_mod
-        import app.retrieval.mcp_client as mcp_mod
-        from app.tasks import repo as repo_mod
+        import app.agent.tools.toolbinding as binding_mod
+        import app.agent.tools.mcp_client as mcp_mod
+        from app.agent.tasks import repo as repo_mod
 
         replayed: list[str] = []
         monkeypatch.setattr(
@@ -189,7 +197,7 @@ class TestApprovalRoundTrip:
         repo_mod.decide_approval(
             approval_id, approve=True, decided_by="approver", note="同意"
         )
-        from app.actions.resume import resume_after_decision
+        from app.agent.actions.resume import resume_after_decision
 
         with seam.action_sink(seam.events.append):
             result = resume_after_decision(seam.task_id, actor="approver")
@@ -220,9 +228,9 @@ class TestApprovalRoundTrip:
         这里会红 —— 那时必须同时说明前端该怎么收到它。
         """
         # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
-        import app.packs.toolbinding as binding_mod
-        import app.retrieval.mcp_client as mcp_mod
-        from app.tasks import repo as repo_mod
+        import app.agent.tools.toolbinding as binding_mod
+        import app.agent.tools.mcp_client as mcp_mod
+        from app.agent.tasks import repo as repo_mod
 
         monkeypatch.setattr(
             binding_mod, "server_binding",
@@ -236,7 +244,7 @@ class TestApprovalRoundTrip:
             _pay(seam)
         approval_id = repo_mod.list_approvals(status="pending")[0]["id"]
         repo_mod.decide_approval(approval_id, approve=True, decided_by="approver")
-        from app.actions.resume import resume_after_decision
+        from app.agent.actions.resume import resume_after_decision
 
         before = len(seam.events)
         with seam.action_sink(seam.events.append):
@@ -256,10 +264,10 @@ class TestApprovalRoundTrip:
         这是 UI 上"员工忙碌灯"的数据来源。若名册不跟着变, 用户会看到
         一排永远"空闲"的员工, 而他们明明手上有活。
         """
-        from app.api.tasks import _employee_task_stats
+        from app.api.tasks import _agent_task_stats
 
         # fixture 建的任务本身就是非终态 → 此刻就该计入 active
-        stats = _employee_task_stats()
+        stats = _agent_task_stats()
         assert "finance" in stats, "有非终态任务时名册必须有该员工的统计"
         assert stats["finance"]["active"] == 1
 
@@ -281,14 +289,14 @@ class TestApprovalRoundTrip:
             reason="seam test cleanup",
         )
         assert ok, "CAS 未生效 —— from_status 写错了?"
-        assert _employee_task_stats()["finance"]["active"] == 0
+        assert _agent_task_stats()["finance"]["active"] == 0
 
 
 class TestRiskTierRouting:
     """风险档决定事件形态 —— 与前端 store 的分支一一对应。"""
 
     def test_read_tier_becomes_tool_call_only(self, seam):
-        from app.actions.bus import ActionRequest
+        from app.agent.actions.bus import ActionRequest
         from app.api.chat import _action_sse_events
 
         with seam.action_sink(seam.events.append):
@@ -299,6 +307,7 @@ class TestRiskTierRouting:
                         tool_name="finance_query",
                         args={},
                         declared_risk="READ",
+                        action_id="finance_query",
                         requested_by="dispatcher",
                     )
                 )
@@ -309,7 +318,7 @@ class TestRiskTierRouting:
         assert "args" not in sse_events[0] and "args_preview" not in sse_events[0]
 
     def test_write_tier_becomes_action_without_approval(self, seam):
-        from app.actions.bus import ActionRequest
+        from app.agent.actions.bus import ActionRequest
         from app.api.chat import _action_sse_events
 
         with seam.action_sink(seam.events.append):
@@ -320,6 +329,7 @@ class TestRiskTierRouting:
                         tool_name="finance_note",
                         args={"memo": "已核对"},
                         declared_risk="WRITE",
+                        action_id="finance_note",
                         requested_by="dispatcher",
                     )
                 )
@@ -330,7 +340,7 @@ class TestRiskTierRouting:
 
     def test_args_preview_is_truncated_and_masked(self, seam):
         """⭐ args 会被脱敏: SSE 是推给浏览器的, 未经脱敏等于把 PII 写进前端日志。"""
-        from app.actions.bus import ActionRequest
+        from app.agent.actions.bus import ActionRequest
         from app.api.chat import _action_sse_events
 
         secret = "13800138000"
@@ -342,6 +352,7 @@ class TestRiskTierRouting:
                         tool_name="finance_pay",
                         args={"phone": secret, "pad": "x" * 400},
                         declared_risk="WRITE",
+                        action_id="finance_note",
                         requested_by="dispatcher",
                     )
                 )

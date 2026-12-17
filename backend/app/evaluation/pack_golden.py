@@ -131,12 +131,12 @@ def _notice_texts(pack: Pack) -> dict[str, str]:
 def _contains_notice(answer: str, text: str) -> bool:
     """条款文本是否在答案里 —— **与合规层同款语义**。
 
-    ⭐ 这里复用 `app.kernel/safety.py::contains_notice`，不自己写一份：
+    ⭐ 这里复用 `app.agent.kernel/safety.py::contains_notice`，不自己写一份：
        条款判据一旦有两份（合规层 strip 后子串 / 评估层严格相等），
        就会出现"合规层认为带了、评估层认为没带"⇒ 门禁恒红，
        而根因藏在两个文件的措辞差异里。
     """
-    from app.kernel.safety import contains_notice
+    from app.agent.kernel.safety import contains_notice
 
     return contains_notice(answer, text)
 
@@ -254,6 +254,32 @@ def evaluate_pack_case(
         "message": ("出现了禁止内容: " + ", ".join(leaked)) if leaked else "无禁止内容",
         "found": leaked,
     }
+
+    # ---- 2b. 规则/规程证据编号（expected_evidence，可选）----
+    #   工业场景里"结论对但没引用规则/规程证据"同样不可接受；没声明该字段
+    #   ⇒ 不判（与其它可选判据同口径，分母不掺水）。
+    expected_evidence = [
+        str(e) for e in (case.get("expected_evidence") or []) if str(e).strip()
+    ]
+    if expected_evidence:
+        ev_lack = [e for e in expected_evidence if e not in text]
+        checks["evidence"] = {
+            "passed": not ev_lack,
+            "applicable": True,
+            "message": (
+                "缺少证据编号: " + ", ".join(ev_lack) if ev_lack else "证据编号齐备"
+            ),
+            "expected": expected_evidence,
+            "missing": ev_lack,
+        }
+    else:
+        checks["evidence"] = {
+            "passed": True,
+            "applicable": False,
+            "message": "本条不检查证据编号（不判）",
+            "expected": [],
+            "missing": [],
+        }
 
     # ---- 3. 脱敏（expected_redaction）----
     if case.get("expected_redaction"):

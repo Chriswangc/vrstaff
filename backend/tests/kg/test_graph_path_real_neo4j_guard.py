@@ -45,8 +45,8 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.kernel.graph_tool import load_kg_schema  # noqa: E402
-from app.kg.pack_importer import (  # noqa: E402
+from app.agent.kernel.graph_tool import load_kg_schema  # noqa: E402
+from app.knowledge.kg.pack_importer import (  # noqa: E402
     _ensure_constraints,
     import_pack_graph,
     load_pack_seed,

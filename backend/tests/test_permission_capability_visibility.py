@@ -414,11 +414,11 @@ def _frontend_label_keys(block_name: str, rel_path: str) -> set[str]:
 
 class TestFrontendApprovalLabelsCoverBackendVocabulary:
     def test_t5_approval_labels_cover_every_backend_approval_status(self):
-        """⭐⭐ 前端审批状态中文表必须覆盖后端 app/tasks/repo.py::APPROVAL_STATUSES。
+        """⭐⭐ 前端审批状态中文表必须覆盖后端 app/agent/tasks/repo.py::APPROVAL_STATUSES。
 
         少一个, 那个状态就会以**英文原文**漏到界面上(通知抽屉的「状态」列)。
         """
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         backend_statuses = set(repo.APPROVAL_STATUSES)
         assert backend_statuses, "后端审批状态常量不该是空的"
@@ -443,7 +443,7 @@ class TestFrontendApprovalLabelsCoverBackendVocabulary:
         """
         import ast
 
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         assert set(repo.APPROVAL_STATUSES) == {
             repo.APPROVAL_PENDING,

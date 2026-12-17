@@ -50,7 +50,7 @@ def preview_client(tmp_db_path):
 
     pwd = "admin123456"
     with patch("app.api.documents.run_ingest"), \
-         patch("app.ingestion.ingest.run_ingest"):
+         patch("app.knowledge.ingestion.ingest.run_ingest"):
         client = TestClient(app)
         admin_api._ensure_tables()
         user = get_user_by_username("admin")
@@ -86,7 +86,7 @@ def _upload(client, headers, name, content, ctype="text/plain"):
 
 def _mark_ready(doc_id):
     """把文档从 processing 改成 ok (预览前先脱离导入中状态)."""
-    from app.ingestion.ingest import _update_doc
+    from app.knowledge.ingestion.ingest import _update_doc
     _update_doc(doc_id, status="ok", doc_status="published")
 
 
@@ -113,7 +113,7 @@ class TestOriginalFilePersistence:
 
     def test_file_path_recorded_in_db(self, preview_client):
         """documents 表记录 file_path, 供预览端点定位."""
-        from app.ingestion.ingest import get_document
+        from app.knowledge.ingestion.ingest import get_document
         client, headers = preview_client
         doc_id = _upload(client, headers, "rec.md", b"x")
         doc = get_document(doc_id)
@@ -299,7 +299,7 @@ class TestPreviewPermissions:
         403 会让攻击者用状态码枚举"哪些文档存在", 404 则不可区分;
         这与既有 GET /{doc_id} 的语义必须一致, 不能新端点开了个口子。
         """
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
         client, headers = preview_client
         doc_id = _upload(client, headers, "secret.md", b"classified")
         _mark_ready(doc_id)
@@ -311,7 +311,7 @@ class TestPreviewPermissions:
         assert "classified" not in r.text
 
     def test_confidential_preview_denied_with_404(self, preview_client):
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
         client, headers = preview_client
         doc_id = _upload(client, headers, "secret2.md", b"classified")
         _mark_ready(doc_id)
@@ -323,7 +323,7 @@ class TestPreviewPermissions:
     def test_permission_denied_looks_identical_to_missing(self, preview_client):
         """⭐ 越权访问与文档不存在必须返回**完全相同**的响应,
         否则状态码/文案差异就成了存在性预言机。"""
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
         client, headers = preview_client
         doc_id = _upload(client, headers, "hidden.md", b"data")
         _mark_ready(doc_id)
@@ -348,7 +348,7 @@ class TestPathTraversalDefense:
         from pathlib import Path
 
         from app.config import settings
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
 
         secret = Path(settings.UPLOAD_DIR).parent.parent / "secret_outside.txt"
         secret.write_text("TOP SECRET", encoding="utf-8")
@@ -363,7 +363,7 @@ class TestPathTraversalDefense:
         assert "TOP SECRET" not in r.text
 
     def test_parent_traversal_relative_path_rejected(self, preview_client):
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
         client, headers = preview_client
         doc_id = _upload(client, headers, "t2.md", b"data")
         _mark_ready(doc_id)
@@ -381,7 +381,7 @@ class TestLegacyDocuments:
     def test_legacy_doc_returns_actionable_message(self, preview_client):
         """⭐ 存量文档导入时没存过原件。必须**如实说明原因和补救办法**,
         不能空白、不能伪造内容 (约定 #14: 不吭声 = 把故障伪装成正常)。"""
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
         client, headers = preview_client
         doc_id = _upload(client, headers, "old.md", b"data")
         _mark_ready(doc_id)
@@ -394,7 +394,7 @@ class TestLegacyDocuments:
         assert "重新上传" in detail
 
     def test_legacy_doc_preview_also_404(self, preview_client):
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
         client, headers = preview_client
         doc_id = _upload(client, headers, "old2.md", b"data")
         _mark_ready(doc_id)
@@ -426,10 +426,10 @@ class TestWriteFailureDegradation:
     def test_disk_write_failure_still_imports(self, preview_client):
         """原件存不下 (磁盘满/目录不可写) 不能让整条导入链路失败 ——
         预览是增强能力, 不能反噬主功能。但必须 logger.warning。"""
-        from app.ingestion.ingest import get_document
+        from app.knowledge.ingestion.ingest import get_document
         client, headers = preview_client
         # ⚠️ patch 目标必须是 **调用方** 的模块属性:
-        #   api/documents.py 写的是 `from app.ingestion.ingest import
+        #   api/documents.py 写的是 `from app.knowledge.ingestion.ingest import
         #   save_original_file`, 名字已绑到 documents 模块上。
         #   patch 源模块对它无效 (原实现就是这么跑通的, 断言却失败)。
         with patch("app.api.documents.save_original_file", return_value=""):
@@ -465,14 +465,14 @@ class TestDocxXssDefense:
         """⭐ 段落里的 <script> 必须被转义 ——
         否则用户上传的文档就能在打开预览时执行脚本,
         读到 localStorage 里的 JWT。"""
-        from app.ingestion.docx_to_html import docx_to_html
+        from app.knowledge.ingestion.docx_to_html import docx_to_html
         raw = self._docx_with("<script>alert('xss')</script>")
         out = docx_to_html(raw)
         assert "<script>" not in out
         assert "&lt;script&gt;" in out
 
     def test_img_onerror_is_escaped(self):
-        from app.ingestion.docx_to_html import docx_to_html
+        from app.knowledge.ingestion.docx_to_html import docx_to_html
         raw = self._docx_with('<img src=x onerror="alert(1)">')
         out = docx_to_html(raw)
         assert "<img" not in out
@@ -486,7 +486,7 @@ class TestDocxXssDefense:
         文档正文里出现 "<iframe src=evil>" 时, 转义后的 `&lt;iframe src=evil&gt;`
         里同样含有 "src=" 字样 —— 那是**被转义的文本内容**, 浏览器当纯文本渲染,
         搜字面量会误判成漏网。真正要保证的是 `<iframe` 这种标签开口不存在。"""
-        from app.ingestion.docx_to_html import docx_to_html
+        from app.knowledge.ingestion.docx_to_html import docx_to_html
         raw = self._docx_with("<iframe src=evil></iframe>")
         out = docx_to_html(raw)
         assert "<iframe" not in out          # 标签开口不存在
@@ -498,13 +498,13 @@ class TestDocxXssDefense:
                                    "table", "tr", "td", "em"}, f"非白名单标签 {tag}"
 
     def test_heading_style_maps_to_tag(self):
-        from app.ingestion.docx_to_html import docx_to_html
+        from app.knowledge.ingestion.docx_to_html import docx_to_html
         raw = self._docx_with("普通段落")
         out = docx_to_html(raw)
         assert "<p>" in out
 
     def test_empty_doc_returns_placeholder_not_empty(self):
-        from app.ingestion.docx_to_html import docx_to_html
+        from app.knowledge.ingestion.docx_to_html import docx_to_html
         from docx import Document as DocxDocument
         buf = io.BytesIO()
         DocxDocument().save(buf)

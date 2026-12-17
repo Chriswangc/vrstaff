@@ -28,7 +28,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.tasks.watchdog import (  # noqa: E402
+from app.agent.tasks.watchdog import (  # noqa: E402
     ACTOR,
     SPECULATIVE_TITLE_PREFIX,
     evaluate_watchdog,
@@ -43,8 +43,8 @@ NOW = datetime.now(UTC)
 @pytest.fixture(autouse=True)
 def _iso(tmp_db_path):
     from app import settings_store
-    from app.tasks import queue as task_queue
-    from app.tasks import repo
+    from app.agent.tasks import queue as task_queue
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
@@ -183,7 +183,7 @@ def test_stall_threshold_boundary_both_sides():
 # ---------------------------------------------------------------- W2/W3 执行层
 def test_sweep_kills_stalled_and_spawns_retry_child():
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     tid = _mk_task(repo, status="EXECUTING")
@@ -209,7 +209,7 @@ def test_sweep_kills_stalled_and_spawns_retry_child():
 
 def test_sweep_dead_letters_at_chain_limit():
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     # 三代失败谱系: 祖父 FAILED → 父 FAILED → 子 EXECUTING(停滞)
@@ -228,7 +228,7 @@ def test_sweep_dead_letters_at_chain_limit():
 
 def test_failure_chain_walks_parent_line():
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     grand = _mk_task(repo, status="FAILED", title="c0")
@@ -245,7 +245,7 @@ def test_inflight_tasks_are_skipped():
     # ⭐ 切片 3：并发护栏集合从旧的 `runner` 迁到 `harness_run`
     #   （旧单步执行路径已删除 ⇒ 看门狗必须看**同一份**护栏，
     #    看另一份就等于看不见正在跑的任务 ⇒ 会误判卡死）。
-    from app.tasks import harness_run, repo
+    from app.agent.tasks import harness_run, repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     tid = _mk_task(repo, status="EXECUTING")
@@ -261,7 +261,7 @@ def test_inflight_tasks_are_skipped():
 
 def test_terminal_never_revived():
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     tid = _mk_task(repo, status="DONE")
@@ -274,7 +274,7 @@ def test_terminal_never_revived():
 # ---------------------------------------------------------------- W5 逃生舱
 def test_switch_off_means_zero_behavior():
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     assert settings_store.is_switch_enabled("super_agent.watchdog") is False
     tid = _mk_task(repo, status="EXECUTING")
@@ -288,7 +288,7 @@ def test_switch_off_means_zero_behavior():
 # ---------------------------------------------------------------- W6 投机超时
 def test_speculative_expired_cancelled_via_watchdog_scan():
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     settings_store.set_switch("super_agent.speculative", True)
     old_tid = repo.create_task(
@@ -335,7 +335,7 @@ def test_speculative_sweep_off_by_default():
     保留的性质由 `test_speculative_expired_cancelled_via_watchdog_scan` 守：
     超时的投机任务仍会被取消（存量数据不随代码删除而消失）。
     """
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     tid = repo.create_task(
         title=f"{SPECULATIVE_TITLE_PREFIX} 旧投机",

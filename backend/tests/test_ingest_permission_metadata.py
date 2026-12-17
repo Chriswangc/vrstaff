@@ -41,7 +41,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
-from app.chunking.base import Chunk
+from app.knowledge.chunking.base import Chunk
 
 # 与 ingest.py:82-96 的补列默认值一致（存量数据缺列是常态，不能抛）
 _PERMISSION_FIELDS = (
@@ -64,7 +64,7 @@ def ingest_env(tmp_db_path):
 
     _rebuild_bm25 一并替身掉：它会去读真实向量库，且本文件不测 BM25。
     """
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     store = MagicMock()
     session = MagicMock()
@@ -277,7 +277,7 @@ def test_ingest_writes_permission_attrs_to_neo4j_document_node(ingest_env):
 
 def NodeLabel_is_document(cypher: str) -> bool:
     """判断 Cypher 是否在 MERGE Document 节点（NodeLabel.DOCUMENT = "Document"）"""
-    from app.kg.schema import NodeLabel
+    from app.knowledge.kg.schema import NodeLabel
 
     return f":{NodeLabel.DOCUMENT}" in cypher
 

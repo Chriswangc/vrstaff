@@ -32,8 +32,8 @@
 import json
 
 import pytest
-from app.retrieval.bm25 import BM25Index
-from app.retrieval.source_names import derive_source_name
+from app.knowledge.retrieval.bm25 import BM25Index
+from app.knowledge.retrieval.source_names import derive_source_name
 
 
 class TestDeriveSourceName:
@@ -155,7 +155,7 @@ class TestPersistenceRoundTrip:
             encoding="utf-8",
         )
 
-        with caplog.at_level(logging.WARNING, logger="app.retrieval.bm25"):
+        with caplog.at_level(logging.WARNING, logger="app.knowledge.retrieval.bm25"):
             loaded = BM25Index.load(str(path))
 
         assert loaded.ids == ["faq-0"], "format 2 必须仍能检索"
@@ -221,7 +221,7 @@ class TestBothPathsAgreeOnName:
 
     def test_recall_bm25_surfaces_stored_name(self, monkeypatch):
         """
-        ⭐ 端到端过一层活路径 `app/kernel/knowledge.py::_recall_bm25`:
+        ⭐ 端到端过一层活路径 `app/agent/kernel/knowledge.py::_recall_bm25`:
         确认读取侧真的把索引里的 name 放进了条目标题,
         而不是又回落成 "" (这正是修复前的样子)。
 
@@ -229,7 +229,7 @@ class TestBothPathsAgreeOnName:
         的返回值（键名是 `doc_name`）—— 活路径的键名是 `title`
         （同一个值，字段名随检索层重构而变）。
         """
-        from app.kernel.knowledge import _recall_bm25
+        from app.agent.kernel.knowledge import _recall_bm25
 
         class _FakeBM25:
             ids = ["faq-0"]
@@ -243,7 +243,7 @@ class TestBothPathsAgreeOnName:
                     "name": "ERR-SYS5001 怎么处理",
                 }]
 
-        import app.retrieval.bm25 as bm
+        import app.knowledge.retrieval.bm25 as bm
 
         original = bm.get_bm25
         try:
@@ -262,7 +262,7 @@ class TestBothPathsAgreeOnName:
         钉住边界: 展示名补上了, 但 FAQ **依然**不属于文档库 ——
         doc_id 必须留空, 否则前端会去 documents 表里跳一个不存在的文档。
         """
-        from app.kernel.knowledge import _recall_bm25
+        from app.agent.kernel.knowledge import _recall_bm25
 
         class _FakeBM25:
             ids = ["faq-0"]
@@ -274,7 +274,7 @@ class TestBothPathsAgreeOnName:
                     "name": "某个 FAQ 标题",
                 }]
 
-        import app.retrieval.bm25 as bm
+        import app.knowledge.retrieval.bm25 as bm
 
         original = bm.get_bm25
         try:

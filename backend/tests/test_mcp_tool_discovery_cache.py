@@ -54,7 +54,7 @@ class TestToolListCache:
         没有缓存的话, 每次"发现"花的时间和直接调一样多(实测都是 ~1.2s) ——
         工具发现就没有意义了。缓存是这套方案成立的前提。
         """
-        from app.retrieval import mcp_client
+        from app.agent.tools import mcp_client
 
         calls = {"n": 0}
 
@@ -73,7 +73,7 @@ class TestToolListCache:
         assert a == b
 
     def test_clear_cache_forces_rediscovery(self, monkeypatch):
-        from app.retrieval import mcp_client
+        from app.agent.tools import mcp_client
 
         calls = {"n": 0}
 
@@ -96,7 +96,7 @@ class TestToolListCache:
         不共享的话: 每一轮对话注册中心拉一遍子进程, 工具调用前再拉一遍
         = 次数翻倍, 比改之前还多。
         """
-        from app.retrieval import mcp_client
+        from app.agent.tools import mcp_client
 
         calls = {"n": 0}
 
@@ -162,7 +162,7 @@ def test_pack_rows_carry_no_discovery_results():
     """
     from app.api.extensions import pack_server_rows
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import server_configs
+    from app.agent.tools.toolbinding import server_configs
 
     rows = pack_server_rows()
     assert rows, "包里至少声明了一个 server 才谈得上这条性质"

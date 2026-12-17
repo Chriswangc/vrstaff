@@ -1,0 +1,11 @@
+{
+ "page": "dist/index.html",
+ "url": null,
+ "root": "dist",
+ "kind": "software",
+ "category": "设备运维工作台",
+ "primary": "登录进入工作台",
+ "rounds": 3,
+ "start": "2026-12-16T22:17:23.643Z",
+ "by": "gate.mjs --start"
+}

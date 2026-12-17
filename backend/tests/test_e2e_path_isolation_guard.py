@@ -446,12 +446,12 @@ def test_e2e_injected_paths_land_under_the_isolated_root(tmp_path):
     from app.config import Settings
 
     root = tmp_path / "e2e_server"
-    (root / "packs" / "it_support").mkdir(parents=True)
+    (root / "packs" / "equipment_ops").mkdir(parents=True)
     injected = {
         "VRSTAFF_DATA_DIR": str(root),
         "UPLOAD_DIR": str(root / "uploads"),
         # ⭐ BM25 索引按包分（规约决策 47）：<root>/packs/<pack_id>/bm25_index.pkl
-        "BM25_INDEX_PATH": str(root / "packs" / "it_support" / "bm25_index.pkl"),
+        "BM25_INDEX_PATH": str(root / "packs" / "equipment_ops" / "bm25_index.pkl"),
         "WORKSPACE_DIR": str(root / "workspace"),
         "MODELS_DIR": str(root / "models"),
     }

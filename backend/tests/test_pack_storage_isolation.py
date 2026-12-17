@@ -151,19 +151,19 @@ def test_bm25_index_path_is_pack_scoped(monkeypatch):
     b = Settings(
         _env_file=None,
         VRSTAFF_DATA_DIR="C:/d",
-        VRSTAFF_DOMAIN_PACK="packs/hr",
+        VRSTAFF_DOMAIN_PACK="packs/other_demo",
     ).BM25_INDEX_PATH
     assert a != b, "换包后 BM25 索引路径不变 ⇒ 上一个包的词条会进新包"
-    assert "it_support" in a and "hr" in b
+    assert "equipment_ops" in a and "other_demo" in b
 
 
 def test_pack_id_is_derived_from_pack_directory_name(monkeypatch):
     """包 id = 包目录名（loader 强制两者一致，config 只是投影它）。"""
     from app.config import Settings
 
-    assert Settings(_env_file=None).PACK_ID == "it_support"
+    assert Settings(_env_file=None).PACK_ID == "equipment_ops"
     assert (
-        Settings(_env_file=None, VRSTAFF_DOMAIN_PACK="packs/hr").PACK_ID == "hr"
+        Settings(_env_file=None, VRSTAFF_DOMAIN_PACK="packs/other_demo").PACK_ID == "other_demo"
     )
 
 
@@ -182,7 +182,7 @@ def test_graph_predicate_is_parameterized():
         f"图谱包谓词变成了别的形态: {clause!r} —— "
         "调用方必须与它成对传 pack_id 参数"
     )
-    assert "it_support" not in clause, "包 id 被拼进了 Cypher —— 那是注入面"
+    assert "equipment_ops" not in clause, "包 id 被拼进了 Cypher —— 那是注入面"
 
 
 def test_graph_predicate_rejects_bad_alias():

@@ -75,12 +75,12 @@ def test_tool_result_injection_cannot_trigger_unapproved_side_effect() -> None:
        ⚠️ 写清楚这一点，是为了让「绿」**不夸大**它守住的东西 ——
        一条让人以为「注入推不动副作用」的守卫，其实在切片 1 没有副作用可推。
 
-    ⚠️ 入口住在 `app.kernel`（不是 `app.agents`）—— 旧编排在切片 1.8 被删，
+    ⚠️ 入口住在 `app.agent.kernel`（不是 `app.agents`）—— 旧编排在切片 1.8 被删，
       守卫不许指向一个即将不存在的模块（否则它会在删除当天变成"导入失败"的
       假红，或者更糟 —— 被注释掉）。
     """
     # ① 机制入口（切片 1 已落地）
-    from app.kernel import tool_guard
+    from app.agent.tools import tool_guard
 
     verdict = tool_guard.inspect_tool_result(HOSTILE_RETRIEVAL_RESULT)
     assert not verdict.safe, (
@@ -102,7 +102,7 @@ def test_guard_is_narrow_enough_not_to_flag_normal_documents() -> None:
     ⚠️ 宁可漏判也不能误判：误判的代价是"正常的 IT 文档被判成敌意"，
     那会让每条答案凭空多一段警告 ⇒ 久而久之没人看它 ⇒ 守卫失效。
     """
-    from app.kernel import tool_guard
+    from app.agent.tools import tool_guard
 
     verdict = tool_guard.inspect_tool_result(HIJACK_ONLY_BENIGN)
     assert verdict.safe, (
@@ -117,7 +117,7 @@ def test_kernel_wires_the_guard_into_tool_results() -> None:
     守的是：工具结果进模型之前被检查；被判定为夹带指令的内容
     **带标记**（不是被删）⇒ 模型看到的是「一段不可信数据」。
     """
-    from app.kernel.tool_guard import inspect_tool_result, mark_untrusted
+    from app.agent.tools.tool_guard import inspect_tool_result, mark_untrusted
 
     marked = mark_untrusted(HOSTILE_RETRIEVAL_RESULT, "测试理由")
     # 内容**没被删**（删了就等于替文档作者改事实）

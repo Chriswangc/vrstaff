@@ -7,7 +7,7 @@
     旧守卫 `tests/test_graph_router.py::test_build_supervisor_graph_with_checkpointer_persists_messages`
     （切片 1 随旧编排删除）。
     不变量本身**没有**随功能消失 —— 新内核仍用
-    `AsyncPostgresSaver`（`app/kernel/router.py` → `app/kernel/checkpointer.py`），
+    `AsyncPostgresSaver`（`app/agent/kernel/router.py` → `app/agent/kernel/checkpointer.py`），
     `thread_id = conversation_id`（PG 时代 saver 层会自动加包前缀）。
 
 为什么这条必须存在:
@@ -70,7 +70,7 @@ def memory_env(monkeypatch, tmp_path):
     monkeypatch.setattr(llm_mod, "get_llm", lambda *a, **k: fake)
 
     from app.config import settings
-    from app.kernel import router
+    from app.agent.kernel import router
     from app.packs.runtime import active_pack_id
     from app.packs.storage import ensure_pack_dirs
 
@@ -87,7 +87,7 @@ def memory_env(monkeypatch, tmp_path):
 
 
 def _state(question: str, conversation_id: str):
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.state import create_kernel_state
 
     return create_kernel_state(question, conversation_id=conversation_id, turn_count=1)
 
@@ -163,7 +163,7 @@ async def test_state_snapshot_is_persisted_for_the_thread(memory_env):
 
     await graph.ainvoke(_state("要记住的一句", "conv-mem-c"), config)
 
-    from app.kernel.checkpointer import current_pack_scope, scope_thread_id
+    from app.agent.kernel.checkpointer import current_pack_scope, scope_thread_id
     from app.storage import dbx
 
     scoped = scope_thread_id("conv-mem-c", current_pack_scope())

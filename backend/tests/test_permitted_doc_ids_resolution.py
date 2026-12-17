@@ -77,7 +77,7 @@ class TestNeverReturnsNone:
             rf, "compute_permitted_doc_ids", lambda docs, user: ["d1", "d2"]
         )
 
-        import app.ingestion.ingest as ing
+        import app.knowledge.ingestion.ingest as ing
         monkeypatch.setattr(ing, "list_documents", lambda: [{"id": "d1"}])
 
         got = await _resolve_permitted_doc_ids(_User())
@@ -87,7 +87,7 @@ class TestNeverReturnsNone:
     async def test_failure_path_is_list(self, monkeypatch, caplog):
         import logging
 
-        import app.ingestion.ingest as ing
+        import app.knowledge.ingestion.ingest as ing
 
         # 第一次调用（正常路径）抛 → 进入降级; 降级里的再调用成功
         calls = {"n": 0}
@@ -120,7 +120,7 @@ class TestDegradationIsConservative:
 
     @pytest.mark.asyncio
     async def test_failure_only_keeps_public_published(self, monkeypatch):
-        import app.ingestion.ingest as ing
+        import app.knowledge.ingestion.ingest as ing
 
         calls = {"n": 0}
 
@@ -163,7 +163,7 @@ class TestDegradationIsConservative:
         那是缺省站在宽松那一侧: 一行读不出状态的文档, 恰在权限层出故障的时候
         被当成「已发布的公开文档」。兜底的承诺是向下收窄, 不是替脏数据做善意解读。
         """
-        import app.ingestion.ingest as ing
+        import app.knowledge.ingestion.ingest as ing
 
         calls = {"n": 0}
 
@@ -190,7 +190,7 @@ class TestFailureIsObservable:
     async def test_failure_logs_error_not_print(self, monkeypatch, caplog):
         import logging
 
-        import app.ingestion.ingest as ing
+        import app.knowledge.ingestion.ingest as ing
 
         calls = {"n": 0}
 
@@ -223,7 +223,7 @@ class TestNoEventLoopBlocking:
     async def test_runs_scan_off_loop(self, monkeypatch):
         import threading
 
-        import app.ingestion.ingest as ing
+        import app.knowledge.ingestion.ingest as ing
         import app.permissions.retrieval_filter as rf
         import app.permissions.row_adapter as ra
 
@@ -315,8 +315,8 @@ class TestFallbackRuleIsSharedAndConservative:
         搬到 **`tasks/task_context.py::permitted_doc_ids_for`** ——
         harness 的工作者、审批恢复都从那里取检索范围。
         """
-        import app.ingestion.ingest as ing
-        from app.tasks import task_context
+        import app.knowledge.ingestion.ingest as ing
+        from app.agent.tasks import task_context
 
         calls = {"n": 0}
 
@@ -336,7 +336,7 @@ class TestFallbackRuleIsSharedAndConservative:
         """两处调用方都不许再留内联的宽松判据 (字段的宽松默认值是它的指纹)。"""
         import inspect
 
-        from app.tasks import task_context
+        from app.agent.tasks import task_context
 
         for fn in (
             chat_mod._resolve_permitted_doc_ids,

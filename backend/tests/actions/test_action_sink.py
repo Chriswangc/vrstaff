@@ -3,7 +3,7 @@
 模块名: tests/actions/test_action_sink.py
 作用: 动作事件 sink 的守卫测试(前端重构 P3)
 级别: L0 单元测试
-对应: app/actions/bus.py 的 _SINK / action_sink / _emit
+对应: app/agent/actions/bus.py 的 _SINK / action_sink / _emit
 ================================================================
 
 ⭐ 这个文件守的是一道承重墙上开的**观察者**口子。总线是所有副作用的
@@ -20,7 +20,7 @@
    而隔离是靠**环境变量**注入的（切片 5.5 起是 PG_DSN 指向测试库 +
    UPLOAD_DIR 指向临时目录）—— 新 import 的 app.config 会重新读环境变量。
    若在模块顶层 import, 绑定的是**重置前**那套模块图 —— 于是
-   bus.py 里模块级的 `from app.tasks import repo` 指向一个还没被换库的
+   bus.py 里模块级的 `from app.agent.tasks import repo` 指向一个还没被换库的
    旧实例, 报 "no such table: task_actions"。
 
    这不是"测试写得笨", 是 conftest 守卫的设计约束: **app.* 一律在
@@ -38,15 +38,15 @@ def h(tmp_db_path):
     from types import SimpleNamespace
 
     # ⚠️ 必须在 fixture 体内 import(理由见文件头)
-    from app.actions import bus as bus_mod
-    from app.actions.bus import (
+    from app.agent.actions import bus as bus_mod
+    from app.agent.actions.bus import (
         ActionBus,
         ActionContext,
         ActionRequest,
         action_scope,
         action_sink,
     )
-    from app.tasks import repo as repo_mod
+    from app.agent.tasks import repo as repo_mod
 
     calls: list[tuple[str, dict]] = []
 
@@ -64,8 +64,13 @@ def h(tmp_db_path):
             task_id, from_status=src, to_status=dst, actor="test", reason="setup"
         )
 
+    def _stub_gate(action_id: str, args: dict):
+        from app.agent.validation.action_gate import GateDecision
+
+        return GateDecision(allowed=True, status="OK", reason="stub", action_id=action_id)
+
     return SimpleNamespace(
-        bus=ActionBus(executor=executor),
+        bus=ActionBus(executor=executor, gate=_stub_gate),
         bus_mod=bus_mod,
         ActionRequest=ActionRequest,
         action_scope=action_scope,
@@ -78,6 +83,7 @@ def h(tmp_db_path):
 
 
 def _invoke(h, *, tool="probe_tool", args=None, risk="READ", **extra):
+    extra.setdefault("action_id", tool)
     with h.action_scope(h.ctx):
         return h.bus.invoke(
             h.ActionRequest(
@@ -153,7 +159,7 @@ class TestSinkFailureIsContained:
         assert h.repo.get_task(h.task_id)["status"] == "WAITING_APPROVAL"
 
     def test_failure_is_logged_not_raised(self, h, caplog):
-        with caplog.at_level("WARNING", logger="app.actions.bus"):
+        with caplog.at_level("WARNING", logger="app.agent.actions.bus"):
             with h.action_sink(self._boom):
                 _invoke(h, risk="READ")
         assert any("sink" in r.message for r in caplog.records)

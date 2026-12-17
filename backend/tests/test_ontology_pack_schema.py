@@ -26,7 +26,7 @@ import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_ROOT.parent
-IT_PACK = REPO_ROOT / "packs" / "it_support"
+IT_PACK = REPO_ROOT / "packs" / "equipment_ops"
 
 
 def _write_pack(tmp_path: Path, *, ontology_block: str, pack_id: str = "fixture_pack") -> Path:
@@ -51,14 +51,14 @@ def _write_pack(tmp_path: Path, *, ontology_block: str, pack_id: str = "fixture_
 
 
 def test_it_support_pack_declares_ontology() -> None:
-    """正式 IT 包声明了本体, 且默认连接非空。"""
+    """正式包（equipment_ops）通过 ontology.contract 声明 L2 契约。"""
     from app.packs.loader import load_pack
     from app.packs.models import Pack
 
     pack = load_pack(IT_PACK)
-    assert isinstance(pack, Pack), f"IT 包加载失败: {pack}"
-    assert pack.ontology.enabled is True
-    assert pack.ontology.connection, "启用本体却没给默认连接 ⇒ 界面无法区分「空」与「没配」"
+    assert isinstance(pack, Pack), f"包加载失败: {pack}"
+    assert pack.ontology.contract == "ontology.yaml"
+    assert (IT_PACK / pack.ontology.contract).is_file()
 
 
 def test_it_support_binds_the_ontology_server_to_the_it_desk() -> None:
@@ -73,70 +73,43 @@ def test_it_support_binds_the_ontology_server_to_the_it_desk() -> None:
     pack = load_pack(IT_PACK)
     assert isinstance(pack, Pack), f"IT 包加载失败: {pack}"
     ids = {s.id for s in pack.mcp_servers}
-    assert "ao_semantic" in ids, f"包里没有本体 server: {sorted(ids)}"
+    assert "ontology_semantic" in ids, f"包里没有本体语义 server: {sorted(ids)}"
     assert "ontology" not in ids, (
         "server id 不能叫 `ontology` —— 它会成为领域字面量, "
         "让 app/api/ontology.py 里的 tags=['ontology'] 红"
     )
-    server = next(s for s in pack.mcp_servers if s.id == "ao_semantic")
+    server = next(s for s in pack.mcp_servers if s.id == "ontology_semantic")
     assert server.risk == "READ", "本体工具必须是 READ 档（只读语义层, 不执行 SQL）"
-    assert "ao_semantic" in {e for emp in pack.employees for e in emp.tools}, (
-        "本体工具没有绑给任何岗位 ⇒ 岗位问不到本体"
+    assert any("ontology_semantic" in a.tools for a in pack.agents), (
+        "本体工具没有绑给任何智能体 ⇒ 智能体问不到本体"
     )
 
 
-def test_pack_without_ontology_section_is_disabled(tmp_path: Path) -> None:
-    """不声明 `ontology` 的包默认关闭（最小包不该被本体拖住）。"""
+def test_pack_without_ontology_section_has_no_contract(tmp_path: Path) -> None:
+    """不声明 `ontology` 的包默认无契约（最小包不被本体拖住）。"""
     from app.packs.loader import load_pack
     from app.packs.models import Pack
 
     root = _write_pack(tmp_path, ontology_block="")
     pack = load_pack(root)
     assert isinstance(pack, Pack), f"夹具包加载失败: {pack}"
-    assert pack.ontology.enabled is False
-    assert pack.ontology.connection == ""
+    assert pack.ontology.contract == ""
 
 
-# ============================================================
-# 语义校验
-# ============================================================
-
-
-def test_enabled_without_connection_is_rejected(tmp_path: Path) -> None:
-    """`enabled: true` 却没给 `connection` ⇒ 加载期拦下。"""
+def test_contract_path_escaping_pack_root_is_rejected(tmp_path: Path) -> None:
+    """契约路径必须是包根内相对路径（`..` / 绝对路径 ⇒ 拒绝加载）。"""
     from app.packs.loader import load_pack
     from app.packs.models import PackErrors
 
-    root = _write_pack(tmp_path, ontology_block="ontology:\n  enabled: true\n")
-    result = load_pack(root)
-    assert isinstance(result, PackErrors), f"该被拒却通过了: {result}"
-    fields = {e.field for e in result.field_errors}
-    assert "ontology.connection" in fields, f"错误没指到具体字段: {fields}"
-
-
-def test_whitespace_only_connection_is_rejected(tmp_path: Path) -> None:
-    """只给空白的 `connection` 等同于没给 ⇒ 同样拦下。"""
-    from app.packs.loader import load_pack
-    from app.packs.models import PackErrors
-
-    root = _write_pack(
-        tmp_path,
-        ontology_block="ontology:\n  enabled: true\n  connection: '   '\n",
-    )
-    result = load_pack(root)
-    assert isinstance(result, PackErrors), f"该被拒却通过了: {result}"
-    assert "ontology.connection" in {e.field for e in result.field_errors}
-
-
-def test_enabled_false_without_connection_is_fine(tmp_path: Path) -> None:
-    """`enabled: false` 时不给 `connection` 是合法的。"""
-    from app.packs.loader import load_pack
-    from app.packs.models import Pack
-
-    root = _write_pack(tmp_path, ontology_block="ontology:\n  enabled: false\n")
-    pack = load_pack(root)
-    assert isinstance(pack, Pack), f"不该被拒: {pack}"
-    assert pack.ontology.enabled is False
+    for bad in ("../outside.yaml", "/etc/passwd"):
+        root = _write_pack(
+            tmp_path,
+            ontology_block=f"ontology:\n  contract: {bad}\n",
+            pack_id="fixture_bad",
+        )
+        result = load_pack(root)
+        assert isinstance(result, PackErrors), f"非法契约路径被放行: {bad}"
+        assert "ontology.contract" in {e.field for e in result.field_errors}, result
 
 
 def test_unknown_ontology_field_is_rejected(tmp_path: Path) -> None:
@@ -146,22 +119,22 @@ def test_unknown_ontology_field_is_rejected(tmp_path: Path) -> None:
 
     root = _write_pack(
         tmp_path,
-        ontology_block="ontology:\n  enabled: true\n  connection: x\n  typo_key: 1\n",
+        ontology_block="ontology:\n  contract: ontology.yaml\n  typo_key: 1\n",
     )
     result = load_pack(root)
     assert isinstance(result, PackErrors), f"多余字段被静默忽略了: {result}"
     assert any("typo_key" in e.field for e in result.field_errors), result
 
 
-def test_missing_enabled_is_rejected(tmp_path: Path) -> None:
-    """`ontology` 段必须显式给 `enabled`（缺省 = 猜, 猜错没人知道）。"""
+def test_contract_field_is_parsed(tmp_path: Path) -> None:
+    """`ontology.contract` 必须被 loader 读进模型（S2 起运行时真相源）。"""
     from app.packs.loader import load_pack
-    from app.packs.models import PackErrors
+    from app.packs.models import Pack
 
-    root = _write_pack(tmp_path, ontology_block="ontology:\n  connection: x\n")
-    result = load_pack(root)
-    assert isinstance(result, PackErrors), f"缺 enabled 却通过了: {result}"
-    assert any("enabled" in e.field for e in result.field_errors), result
+    root = _write_pack(tmp_path, ontology_block="ontology:\n  contract: ontology.yaml\n")
+    pack = load_pack(root)
+    assert isinstance(pack, Pack), f"夹具包加载失败: {pack}"
+    assert pack.ontology.contract == "ontology.yaml"
 
 
 # ============================================================
@@ -192,11 +165,11 @@ def test_ontology_server_script_does_not_write_or_run_sql() -> None:
 
 
 def test_ontology_server_script_never_echoes_the_token() -> None:
-    """脚本不得把 token 拼进返回值 / 日志。"""
+    """S2 起随包本体工具运行期只读本地契约：不含 AO 凭据，也不发网络请求。"""
     source = (IT_PACK / "tools" / "ontology_server.py").read_text(encoding="utf-8")
-    # token 只允许出现在: 读取环境变量、放进 x-api-key 头
-    assert 'request.add_header("x-api-key", token)' in source
-    assert "token}" not in source, "token 被拼进了某个输出字符串"
+    assert "AO_API_TOKEN" not in source, "运行期工具不应持有 AO 凭据"
+    assert "x-api-key" not in source, "运行期工具不应带 AO 鉴权头"
+    assert "urllib" not in source and "httpx" not in source and "requests" not in source
     assert "print(token" not in source
 
 

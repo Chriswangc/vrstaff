@@ -930,9 +930,17 @@ class TraceCallbackHandler(BaseCallbackHandler):
     处置见 on_chain_start 的注释。
     """
 
-    def __init__(self, thread_id: str = "", run_id: str | None = None):
+    def __init__(
+        self,
+        thread_id: str = "",
+        run_id: str | None = None,
+        span_meta: dict | None = None,
+    ):
         self.thread_id = thread_id
         self.run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
+        # ⭐ 子智能体委派：agent_id / parent_agent / delegation_depth 等标签
+        #   合入本 handler 写的每一条 span meta（供 trace 父子关系回查）。
+        self.span_meta: dict = dict(span_meta or {})
         self._open: dict[Any, tuple[str, str, float]] = {}  # run_id -> (kind, name, t0)
         # ⭐ v2: 嵌套副本的 run_id (明确不写 span)
         self._skip: set[Any] = set()
@@ -1112,6 +1120,8 @@ class TraceCallbackHandler(BaseCallbackHandler):
             #   历史行没有这个标记 → 聚合时能把"去重前"与"去重后"分开看,
             #   不必假装老数据也是准的。
             meta = {**(meta or {}), "span_version": SPAN_VERSION}
+        if self.span_meta:
+            meta = {**self.span_meta, **(meta or {})}
         self._write_span(
             run_id, status,
             kind=kind, name=name, t0=t0,

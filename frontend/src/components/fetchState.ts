@@ -172,14 +172,6 @@ export interface FetchStateConsumer {
 }
 
 export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
-  { file: 'components/EmployeeWorkspace.tsx', label: '员工工作台 · 任务页签 / 动作账本', kind: 'error' },
-  { file: 'components/EmployeesRoster.tsx', label: '员工名册 · 卡片阵', kind: 'error' },
-  {
-    file: 'components/ChiefHome.tsx',
-    label: '主管 · 首页 · 团队速览',
-    kind: 'error',
-  },
-  { file: 'components/OfficeEmployeeDrawer.tsx', label: '办公室 · 员工详情抽屉', kind: 'degraded' },
   { file: 'components/pages/OrchestrationPage.tsx', label: '编排页 · 动作账本审计流水', kind: 'error' },
   { file: 'components/WorkforceView.tsx', label: '任务台 · 任务表', kind: 'error' },
   { file: 'components/ExtensionManager.tsx', label: '设置区 · 扩展源列表', kind: 'error' },
@@ -190,13 +182,6 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
   { file: 'components/TeamManager.tsx', label: '管理台 · 团队表', kind: 'error' },
   { file: 'components/pages/ObservabilityPage.tsx', label: '观测页 · trace 汇总', kind: 'degraded' },
   {
-    // ⭐ 自定义工作流模式: 编排页「工作流」页签的列表 ——
-    //   列表取不到 ⇒ 必须明说「取不到」, 不能说成「还没有工作流」。
-    file: 'components/pages/WorkflowsPanel.tsx',
-    label: '编排页 · 工作流列表',
-    kind: 'error',
-  },
-  {
     // ⭐ 2026-11-23 批次 P2-5: 「最近运行」列表 —— 后端 degraded 时返回
     //   `{traces: [], degraded: true}` ⇒ 与「一次都没跑过」在数据上完全一样 ⇒
     //   必须明说「取不到」(批次 8-T 同款纪律)。
@@ -206,44 +191,19 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
   },
   { file: 'components/LlmCostPanel.tsx', label: '观测页 · FinOps 成本面板', kind: 'degraded' },
   { file: 'components/DashboardView.tsx', label: '概览大盘 · 图谱统计', kind: 'degraded' },
+  // ⭐ 2026-12-16 S5 工业运维工作台新页面: 统一走 fetchPhase + FetchNotice
+  //   (「取不到」与「没有」分开; 未配置/无状态记录不是空列表)。
+  { file: 'components/pages/DevicesPage.tsx', label: '设备台账 · 设备表', kind: 'error' },
+  { file: 'components/DeviceDetailBody.tsx', label: '设备详情抽屉 · 测点/告警/工单/巡检', kind: 'error' },
+  { file: 'components/pages/OntologyContractPage.tsx', label: '本体契约页 · 契约正文', kind: 'error' },
+  { file: 'components/pages/AlignmentsPage.tsx', label: '对齐复核页 · 对齐映射', kind: 'error' },
+  { file: 'components/pages/MechanismPage.tsx', label: '机理规则页 · 机理配置', kind: 'error' },
+  { file: 'components/AuditLedgerPanel.tsx', label: '审计与观测 · 动作账本 / 复核事件', kind: 'error' },
+
   { file: 'components/MessageDock.tsx', label: '通知 FAB · 忙碌员工读屏文案', kind: 'error' },
   {
     file: 'components/NotificationDrawer.tsx',
     label: '通知抽屉 · 员工动态区段',
-    kind: 'error',
-  },
-  {
-    // Super-agent 批次 6: 自主运行面板三块数据源各自独立 degraded
-    file: 'components/AutonomyPanel.tsx',
-    label: '观测页 · 自主运行面板',
-    kind: 'degraded',
-  },
-  {
-    // Super-agent 批次 6: 管理页开关区(请求失败显示「取不到」, 不渲染假空表)
-    file: 'components/AutonomySwitches.tsx',
-    label: '管理页 · 自主运行开关区',
-    kind: 'error',
-  },
-  {
-    // ⭐ 2026-12-10 本体模块: 本体是 AO 的**旁路服务** ⇒ 「AO 没配 / 不可达」
-    //   是常态, 不是异常 ⇒ 这三处必须明说「取不到」, 不许说成「没有术语」。
-    file: 'components/OntologyView.tsx',
-    label: '本体 · 术语表与状态条',
-    kind: 'error',
-  },
-  {
-    file: 'components/OntologyGraph.tsx',
-    label: '本体 · 语义图',
-    kind: 'error',
-  },
-  {
-    file: 'components/OntologyDataSource.tsx',
-    label: '本体 · 数据源（连接 / 快照 / 分区）',
-    kind: 'error',
-  },
-  {
-    file: 'components/OntologyDetailBody.tsx',
-    label: '本体详情抽屉 · 术语正文',
     kind: 'error',
   },
 ]
@@ -283,6 +243,14 @@ export const FETCH_STATE_EXEMPT_EMPTY_FILES: FetchStateExemption[] = [
   //   与 FetchNotice 同款豁免理由: 渲染出口, 不是断言点。
   { file: 'components/PageEmpty.tsx', reason: '真空态渲染出口 —— 判定在各消费点, 不在此处' },
   {
+    // ⭐ 2026-12-16 S5: AO 初稿导入页的 `emptyText: '—'` 是 diff 表的**列级占位**
+    //   (不是对数据集合的断言), 且草案由按钮触发、不自动取数; 失败有独立
+    //   ContractApiError 分支 (503/502 显示 error/hint/upstream_status)。
+    file: 'components/pages/DraftImportPage.tsx',
+    reason:
+      'AO 初稿导入由按钮触发 (无列表取数); 失败走独立错误分支 (ContractApiError); 表只在拿到 result 后渲染, emptyText 是列级占位非数据断言',
+  },
+  {
     // ⭐⭐⭐ 2026-12-09: 「计划步骤」卡（任务台 + 员工工作台共用一份组件）。
     //   它声明了空态（`emptyText: '没有步骤'`）⇒ 必须登记, 否则反向守卫红。
     //   ⭐ 为什么**豁免**而不是登记为消费点:
@@ -303,10 +271,8 @@ export const FETCH_STATE_EXEMPT_EMPTY_FILES: FetchStateExemption[] = [
   //   以前它只把「待我审批」的失败挡住了(8-F 已做对), 但「员工动态」区段
   //   在**名册**取不到时仍然说「名册轮询里没有员工在推进任务」
   //   ⇒ 把「取不到」演成了「没有」⇒ 现在它走共享判定, 不再需要豁免。
-  { file: 'components/OfficeEmployeeDrawer.tsx', reason: '已登记为消费点' },
   { file: 'components/ThinkingProcess.tsx', reason: '空态是「等待执行」—— 不是数据断言' },
   { file: 'components/TraceRunDrawer.tsx', reason: 'error 分支在前, 表只在有 span 时渲染' },
-  { file: 'components/VirtualOffice.tsx', reason: '概览失败有独立错误分支, 空态被挡住 (办公室页已做对)' },
   { file: 'components/Sidebar.tsx', reason: '会话 store 故意 local-first: 后端不可用时用本地数据, 空列表是真的空' },
 ]
 
@@ -345,24 +311,9 @@ export const FETCH_STATE_LENGTH_GATED_FILES: FetchStateLengthGate[] = [
     reason: '领域推荐词区: profile 取不到就不渲染 —— D6 认可「少一块引导好过说错话」(stores/profile.ts)',
   },
   {
-    file: 'components/ChiefHome.tsx',
-    occurrences: 1,
-    reason: '常见问题区: 同 ChatWindow。⭐ 团队区**已经改走 fetchPhase** —— 取不到时明说「取不到」+ 给重试, 不再是隐式空态',
-  },
-  {
     file: 'components/DocumentPermissionModal.tsx',
     occurrences: 2,
     reason: '权限名单子集 (visibleTo / hiddenFrom): 门控的是**子集**不是主数据',
-  },
-  {
-    file: 'components/EmployeeActivityBar.tsx',
-    occurrences: 1,
-    reason: '动作流水来自**前端流式事件**(不是独立接口) ⇒ "没有动作"就是真的没有, 不存在"取不到"这个状态',
-  },
-  {
-    file: 'components/EmployeesRoster.tsx',
-    occurrences: 1,
-    reason: '主管卡的「可转交」名单子集 —— 名册本身取不到时整页走 FetchNotice(已登记为消费点)',
   },
   {
     file: 'components/GraphView.tsx',
@@ -370,25 +321,22 @@ export const FETCH_STATE_LENGTH_GATED_FILES: FetchStateLengthGate[] = [
     reason: '节点详情里的邻居子集; GraphView 的失败态本身就是 <Empty description={error}> (已在豁免表)',
   },
   {
-    file: 'components/OfficeEmployeeDrawer.tsx',
-    occurrences: 2,
-    reason: '「可转交」/「职责」子集; 抽屉正文有 degraded 提示 (已登记为消费点 + 豁免表)',
-  },
-  {
     file: 'components/TraceRail.tsx',
     occurrences: 1,
     reason: '引用来源子集 —— ⚠️ 它把"后端没下发 sources"说成了"没有引用来源" ⇒ 登记为**欠账**(8-Y 不在 chat 族范围内, 只登记不修)',
   },
   {
-    // ⭐ 2026-11-19 批次 UX-v4 D组: 巡检「阻塞条」按 blockers 条数门控。
-    //   ⇒ 空 = **前置满足**(不是取不到); 巡检源降级时本段已走 FetchNotice +
-    //   布尔字段显示「取不到」⇒ 不是沉默的失败。
-    // ⚠️ 合并裁定（技术总监 2026-11-20 00:50）: UX-v4 主批与 UX-v4-B3 契约支
-    //   **各登记了同一条**(components/AutonomyPanel.tsx, occurrences: 1) ⇒ 只留一条,
-    //   取契约支的措辞（多了"降级时走 FetchNotice ⇒ 不沉默"这一句）。
-    //   两条指向同一个组件的同一段门控, 不是两处不同消费点 ⇒ 不是"跨文件共享"。
-    file: 'components/AutonomyPanel.tsx',
+    // ⭐ 2026-12-16 S5: 取代 EmployeeActivityBar —— 动作流水与 agent 轨迹都来自
+    //   **前端流式事件**(不是独立接口) ⇒ "没有动作"就是真的没有, 不存在"取不到"。
+    file: 'components/AgentActivityBar.tsx',
     occurrences: 1,
-    reason: '巡检阻塞条: blockers 为空 = 前置满足(不是"取不到"); 巡检源降级时该段走 FetchNotice + 布尔字段显示「取不到」⇒ 不沉默',
+    reason: '动作流水来自前端流式事件 (不是独立接口) ⇒ 没有动作就是真的没有, 不存在"取不到"这个状态',
+  },
+  {
+    // ⭐ 2026-12-16 S5: 拓扑子节点箭头是拓扑条内的分隔符 (子集渲染);
+    //   抽屉主数据取不到时已走 FetchNotice(已登记为消费点), 不沉默。
+    file: 'components/DeviceDetailBody.tsx',
+    occurrences: 1,
+    reason: '拓扑子节点箭头是拓扑条内的分隔符 (子集渲染); 抽屉主数据失败走 FetchNotice (已登记为消费点)',
   },
 ]

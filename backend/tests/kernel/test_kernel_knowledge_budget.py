@@ -31,7 +31,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 def _api():
-    from app.kernel import knowledge
+    from app.agent.kernel import knowledge
 
     return knowledge
 

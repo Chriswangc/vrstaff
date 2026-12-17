@@ -58,7 +58,6 @@ import {
 } from '../stores/workforce'
 import { useAuthStore } from '../stores/auth'
 // ⭐ 自定义工作流（工作流模式）—— 建任务时可选一套步骤清单。
-import { useWorkflowsStore } from '../stores/workflows'
 // 403 与其它错误必须能分开: "你没权限" 与 "服务端挂了" 是两句话 (8-O 的规矩)。
 import { isForbiddenError } from '../api/client'
 // ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
@@ -122,20 +121,9 @@ export default function WorkforceView({
 }) {
   const { message } = AntApp.useApp()
   const store = useWorkforceStore()
-  const workflowStore = useWorkflowsStore()
   const [tab, setTab] = useState<string>(initialTab)
   const [newOpen, setNewOpen] = useState(false)
   const [form] = Form.useForm()
-
-  // ⭐ 可选的工作流（只列**启用中**的 —— 停用的不该被新任务选中）
-  const activeWorkflows = workflowStore.workflows.filter((w) => w.active)
-
-  // ⚠️ 只在**打开新建弹窗时**取工作流列表 —— 平时不打扰, 也不白取。
-  useEffect(() => {
-    if (!newOpen) return
-    void workflowStore.load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [newOpen])
 
   // ⭐⭐ 批次 8-T: 任务台取不到任务时, antd Table 会渲染**默认的「暂无数据」**
   //   —— 那是在说"确实没有任务", 而真相是请求挂了。
@@ -732,30 +720,6 @@ export default function WorkforceView({
               placeholder="选择受理员工"
             />
           </Form.Item>
-          {/* ⭐ 自定义工作流（可选）—— 选了它, 任务就按这套步骤跑,
-              不再由模型现编计划（后端跳过初始化器）。 */}
-          <Form.Item name="workflow_id" label="工作流（可选）">
-            <Select
-              allowClear
-              placeholder="不指定 —— 由模型自动拆步骤"
-              options={activeWorkflows.map((w) => ({
-                value: w.workflow_id,
-                label: `${w.name}（${w.steps?.length ?? 0} 步）`,
-              }))}
-              onChange={(v) => {
-                // ⭐ 定义里的默认员工 ⇒ 员工栏**空着时**才预填（用户仍可改）
-                const w = activeWorkflows.find((x) => x.workflow_id === v)
-                if (w?.default_employee_id && !form.getFieldValue('employee_id')) {
-                  form.setFieldsValue({ employee_id: w.default_employee_id })
-                }
-              }}
-            />
-          </Form.Item>
-          {workflowStore.error && (
-            <div className="workforce-wf-hint">
-              工作流列表取不到（{workflowStore.error}）—— 仍可按自动计划派单。
-            </div>
-          )}
           <Form.Item name="goal" label="目标">
             <Input.TextArea rows={2} placeholder="做完什么算完成" />
           </Form.Item>

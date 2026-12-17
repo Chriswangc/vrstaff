@@ -67,7 +67,7 @@ pytestmark = [
 @pytest.fixture
 def store():
     """向量存储实例 + 确定性 embedding + 事后清理。"""
-    from app.retrieval import vector_store as vs
+    from app.knowledge.retrieval import vector_store as vs
 
     original_texts = vs.embedding_client.embed_texts if hasattr(vs, "embedding_client") else None
     # embedding_client 是**函数内 import** ⇒ 直接替换它模块上的方法

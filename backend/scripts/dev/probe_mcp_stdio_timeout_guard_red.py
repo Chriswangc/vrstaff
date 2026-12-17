@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[2]
-TARGET = BACKEND / "app" / "retrieval" / "mcp_client.py"
+TARGET = BACKEND / "app" / "agent" / "tools" / "mcp_client.py"
 GUARD = "tests/test_mcp_stdio_timeout.py"
 
 #: (编号, 说明, 旧串, 新串) —— 每条都必须在 TARGET 里**唯一**出现

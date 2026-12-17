@@ -65,7 +65,7 @@ from app.packs.loader import Pack, available_packs, load_pack  # noqa: E402
 SENTINEL_FILES: tuple[str, ...] = (
     "app/config.py",
     "app/api/chat.py",
-    "app/kernel/graph.py",
+    "app/agent/kernel/graph.py",
     "app/packs/loader.py",
 )
 
@@ -99,8 +99,8 @@ def _pack_literals() -> frozenset[str]:
             )
         literals.add(pack.id)
         literals.add(pack.name)
-        for employee in pack.employees:
-            literals.update({employee.id, employee.name, employee.title})
+        for agent in pack.agents:
+            literals.update({agent.id, agent.name, agent.title})
         for server in pack.mcp_servers:
             literals.update({server.id, server.name})
     return frozenset(value for value in literals if value)
@@ -230,10 +230,11 @@ def test_literal_list_is_derived_from_the_packs() -> None:
         data = yaml.safe_load(pack_dir.joinpath("pack.yaml").read_text(encoding="utf-8"))
         expected.add(str(data["id"]))
         expected.add(str(data["name"]))
-        for employee in data.get("employees") or []:
-            expected.add(str(employee["id"]))
-            expected.add(str(employee["name"]))
-            expected.add(str(employee.get("title") or ""))
+        # ⭐ S4：名册字段从 `employees` 升级为 `agents`（id/name/title）
+        for agent in data.get("agents") or []:
+            expected.add(str(agent["id"]))
+            expected.add(str(agent["name"]))
+            expected.add(str(agent.get("title") or ""))
         for server in (data.get("tools") or {}).get("mcp_servers") or []:
             expected.add(str(server["id"]))
             expected.add(str(server.get("name") or ""))
@@ -254,10 +255,12 @@ def test_scanner_detects_a_planted_literal() -> None:
       **因为环境干净而红**（假红）⇒ 判据必须与现场数据无关。
     """
     literals = _pack_literals()
-    sample = 'EMPLOYEE_ID = "hr_assistant"\nTITLE = "工单专员"\n'
+    assert literals, "从包算出来的清单为空 ⇒ 下面的合成样本注定扫不到"
+    probe_literal = sorted(literals)[0]
+    sample = f'EXAMPLE = "{probe_literal}"\n'
     found = _literals_in_source(sample, literals)
     assert found, "扫描器对合成样本都扫不出东西 ⇒ 扫描口径坏了 ⇒ 守卫会永远绿"
-    assert "hr_assistant" in found, f"合成样本里的包字面量没被报出来: {found}"
+    assert probe_literal in found, f"合成样本里的包字面量没被报出来: {found}"
 
 
 def test_scanner_ignores_comments() -> None:

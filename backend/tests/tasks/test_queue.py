@@ -40,7 +40,7 @@ def _queue(tmp_db_path):
     using_db 切一次, 反而会在切之前建表, 把表建到别的库去 ——
     症状是 "no such table"。
     """
-    from app.tasks import queue as q
+    from app.agent.tasks import queue as q
 
     q.ensure_schema()
     return q
@@ -68,7 +68,7 @@ class TestUsingDbIsReallyGlobal:
         同一个库**" —— queue 与 repo 拿到的连接必须指向**同一个库**, 否则队列
         与任务就是两个世界的两套数据(那才是这条守卫真正想防的分裂脑)。
         """
-        from app.tasks import queue, repo
+        from app.agent.tasks import queue, repo
 
         conn = queue._conn()
         try:
@@ -86,7 +86,7 @@ class TestUsingDbIsReallyGlobal:
 
     def test_queue_never_touches_production_db(self, tmp_db_path):
         """实探: queue 打开的必须是**测试库**, 不是生产库。"""
-        from app.tasks import queue
+        from app.agent.tasks import queue
 
         conn = queue._conn()
         try:
@@ -121,7 +121,7 @@ class TestEnqueueDeduplication:
         静默返回旧任务会让上游以为"投递成功", 而实际系统里跑的是另一个
         意图 —— 这类谎报在集成里最难查, 因为两边都显示绿灯。
         """
-        from app.tasks.queue import QueueConflict
+        from app.agent.tasks.queue import QueueConflict
 
         q = _queue(tmp_db_path)
         q.enqueue(title="A", employee_id="hr_assistant", source="event", dedup_key="k1")
@@ -155,7 +155,7 @@ class TestEnqueueDeduplication:
         for a, b in (("PENDING", "PLANNING"), ("PLANNING", "PLANNED"),
                      ("PLANNED", "EXECUTING"), ("EXECUTING", "VERIFYING"),
                      ("VERIFYING", "DONE")):
-            from app.tasks import repo
+            from app.agent.tasks import repo
             repo.compare_and_set_status(first.task_id, from_status=a, to_status=b)
         # 下一周: 同 key 但该是新任务
         second = q.enqueue(title="同步", employee_id="hr", source="schedule",
@@ -170,7 +170,7 @@ class TestEnqueueDeduplication:
 class TestWorkerConsumption:
     def test_worker_picks_queued_task(self, tmp_db_path):
         """Q4: 串行消费, 一次一个。"""
-        from app.tasks import queue as q
+        from app.agent.tasks import queue as q
 
         q.ensure_schema()
         q.enqueue(title="A", employee_id="hr", source="event", dedup_key="k1")
@@ -182,7 +182,7 @@ class TestWorkerConsumption:
 
     def test_claim_is_exclusive(self, tmp_db_path):
         """两个 worker 不该领到同一个任务。"""
-        from app.tasks import queue as q
+        from app.agent.tasks import queue as q
 
         q.ensure_schema()
         q.enqueue(title="A", employee_id="hr", source="event", dedup_key="k1")
@@ -194,7 +194,7 @@ class TestWorkerConsumption:
         )
 
     def test_empty_queue_returns_none(self, tmp_db_path):
-        from app.tasks import queue as q
+        from app.agent.tasks import queue as q
 
         q.ensure_schema()
         assert q.claim_next() is None
@@ -205,7 +205,7 @@ class TestWorkerConsumption:
         这与 ActionBus 的幂等是**两层**：ActionBus 防"同一任务内同一动作重复",
         这里防"同一任务被处理两次"。少一层, 崩溃恢复就会重发动作。
         """
-        from app.tasks import queue as q
+        from app.agent.tasks import queue as q
 
         q.ensure_schema()
         q.enqueue(title="A", employee_id="hr", source="event", dedup_key="k1")
@@ -224,8 +224,8 @@ class TestWorkerConsumption:
 class TestSchedulerScan:
     def test_same_due_task_is_enqueued_once_per_round(self, tmp_db_path):
         """Q6: 一轮巡检里, 同一到期任务只入队一次。"""
-        from app.tasks import queue as q
-        from app.tasks import repo
+        from app.agent.tasks import queue as q
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         q.ensure_schema()
@@ -246,8 +246,8 @@ class TestSchedulerScan:
         )
 
     def test_not_due_is_skipped(self, tmp_db_path):
-        from app.tasks import queue as q
-        from app.tasks import repo
+        from app.agent.tasks import queue as q
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         q.ensure_schema()

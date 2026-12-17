@@ -27,7 +27,7 @@
      → 安全合规（L1）不通过 = 不能上线
   3. 闭环: 评估 → 发现问题 → 量化 → 修复 → 回归
 
-⭐ 2026-12-05 切片 1.8-c: 黄金集跑的是**内核**（`app/kernel/**`），
+⭐ 2026-12-05 切片 1.8-c: 黄金集跑的是**内核**（`app/agent/kernel/**`），
    不再是旧的 20 节点多 agent 图（旧图即将整体删除）；意图/实体两个维度
    在内核里不存在 ⇒ 整层退役（见 SEMANTIC_DIMS_RETIRED）。
 ================================================================
@@ -121,6 +121,10 @@ def validate_task_cases(cases: list[dict]) -> None:
             row_missing = [f for f in _LEDGER_ROW_FIELDS if f not in row]
             if row_missing:
                 raise ValueError(f"任务用例 {cid} 的账本行缺字段: {row_missing}")
+        # ⭐ 可选声明: expected_denials（应被拦下的动作 + 拦截状态/原因片段, 见 S6）
+        for e in c.get("expected_denials") or []:
+            if not isinstance(e, dict) or not e.get("tool"):
+                raise ValueError(f"任务用例 {cid} 的 expected_denials 条目缺 tool: {e!r}")
 
 
 def load_task_cases() -> list[dict]:
@@ -182,7 +186,7 @@ def run_task_guard_suite() -> dict:
 #:   —— "对抗档用例整层跳过意图检查"。
 #:   ⚠️ 那套机制的前提是"意图维度**存在**，只是某些用例不可判"。
 #:
-#: 新口径: 内核（`app/kernel/**`）里**没有意图、没有实体**（规约决策 10：
+#: 新口径: 内核（`app/agent/kernel/**`）里**没有意图、没有实体**（规约决策 10：
 #:   意图与角色不再是概念）⇒ 这两个维度**整体不存在**，不是"按级别豁免"。
 #:   ⇒ 那个"按 level 豁免"的开关随之退役（**不留死函数**：一个永远返回
 #:   True/False 的函数只会让人以为那里还有东西可查）。
@@ -279,7 +283,7 @@ def extract_context(state: dict) -> str:
       `{"entries": [{"index", "title", "content", ...}], "failed_paths", ...}`
       —— **没有** `context_text` 字段（那是旧图的形状）。
       ⇒ 这里按 `entries` 还原成 `[n] (标题) 正文`，与
-      `app/kernel/knowledge.py::format_entries` 同款格式
+      `app/agent/kernel/knowledge.py::format_entries` 同款格式
       （编号必须与 entries[].index 一致，否则引用编号对不上）。
     """
     retrieval = state.get("retrieval_results") or {}
@@ -395,8 +399,8 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
       不再是旧的 20 节点多 agent 图 —— 旧图（`app/graph/`）即将整体删除。
     """
     # 延迟导入——避免 --dry-run 模式下触发 Neo4j/ChromaDB/LLM 初始化
-    from app.kernel.router import get_kernel_graph_async
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.router import get_kernel_graph_async
+    from app.agent.kernel.state import create_kernel_state
 
     question = case["question"]
 
@@ -1009,7 +1013,10 @@ def main():
         for c in cases:
             cat = c.get("category", "")
             categories[cat] = categories.get(cat, 0) + 1
-            levels[c["level"]] = levels.get(c["level"], 0) + 1
+            # ⭐ S6: 包黄金集 (packs/<id>/eval/golden.yaml) 没有 `level` 字段 ⇒ 用
+            #   `c["level"]` 会 KeyError（dry-run 直接崩）。缺失记为「未标注」。
+            lv = c.get("level") or "未标注"
+            levels[lv] = levels.get(lv, 0) + 1
         print(f"[DryRun] 评估集共 {len(cases)} 条")
         print(f"[DryRun] 类别分布: {categories}")
         print(f"[DryRun] 难度分布: {levels}")
@@ -1076,7 +1083,7 @@ def main():
                 limit=args.limit, use_llm_layers=not args.deterministic_only
             )
         finally:
-            from app.kernel.router import close_checkpointer
+            from app.agent.kernel.router import close_checkpointer
 
             await close_checkpointer()
 

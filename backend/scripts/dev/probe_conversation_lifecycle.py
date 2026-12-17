@@ -269,8 +269,8 @@ async def _probe_checkpoint_residue(conv_id: str) -> dict:
     """Q3: 删除会话后, checkpoint 里的 interrupt 还在不在?"""
     from typing import TypedDict
 
-    from app.kernel.checkpointer import scope_thread_id
-    from app.kernel.router import get_checkpointer
+    from app.agent.kernel.checkpointer import scope_thread_id
+    from app.agent.kernel.router import get_checkpointer
     from langgraph.graph import END, START, StateGraph
     from langgraph.types import interrupt
 
@@ -286,7 +286,7 @@ async def _probe_checkpoint_residue(conv_id: str) -> dict:
     g.add_edge(START, "ask")
     g.add_edge("ask", END)
 
-    # ⭐ 用**产品自己的** checkpointer（app/kernel/router.py）——
+    # ⭐ 用**产品自己的** checkpointer（app/agent/kernel/router.py）——
     #   它带包前缀（{pack_id}:{thread_id}）⇒ 探针看到的与线上完全一致。
     saver = await get_checkpointer()
     graph = g.compile(checkpointer=saver)
@@ -352,7 +352,7 @@ async def _probe_truncate_regenerate(conv_id: str) -> dict:
     # checkpoint 侧: 旧轮次还在不在图状态里(跨轮记忆载体)
     from typing import Annotated, TypedDict
 
-    from app.kernel.router import get_checkpointer
+    from app.agent.kernel.router import get_checkpointer
     from langgraph.graph import END, START, StateGraph
     from langgraph.graph.message import add_messages
 
@@ -385,7 +385,7 @@ async def _close_checkpointer() -> None:
       （不是 aiosqlite 的后台线程）⇒ 池不关的话进程也可能挂着不退。
     """
     try:
-        from app.kernel.router import close_checkpointer
+        from app.agent.kernel.router import close_checkpointer
         from app.storage.pool import close_async_pool, close_pools
 
         await close_checkpointer()

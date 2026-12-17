@@ -241,70 +241,20 @@
      "弱底 + 发丝边 + 极淡投影"的控件同款。
    ============================================================ */
 
-.module-switch {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-1);
-  flex: 1 1 auto;
+/* 单模块（运维工作台）头部：工作台名 + 折叠钮。
+   ⭐ 2026-12-16 S5: 双模块切换器 (.module-switch-*) 随虚拟员工模块退役 ——
+   头部只剩一枚标签文字 + 折叠钮。 */
+.module-rail-brand {
   min-width: 0;
-  padding: var(--space-1);
-  border-radius: var(--radius-md);
-  background: var(--bg-hover);
-}
-
-.module-switch-item {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  /* ⭐ 等宽: 两个模块字数不同(知识库 3 字 / 虚拟员工 4 字),
-     不等宽会让轨道歪掉, 且切换时视觉重心在跳。 */
-  flex: 1 1 0;
-  min-width: 0;
-  height: 26px;
-  padding: 0 var(--space-2);
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background-color var(--motion-base) var(--vibrancy-ease), color var(--motion-base) var(--vibrancy-ease);
-}
-
-.module-switch-item:hover {
-  background: var(--bg-active);
+  white-space: nowrap;
+  font-size: var(--text-base);
+  font-weight: 500;
   color: var(--text-primary);
 }
 
-/* 模块名文字。
-   ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-c): 这个类此前**有类名无规则** ——
-   文字靠继承按钮的 font-size/color, 而轨道在窄屏/折叠态很窄,
-   "知识库"与"虚拟员工"字数不同 ⇒ 谁先被截断是**运气**。
-   ⇒ 规则写明: 文字可以省略号, 但**图标永远保留**(先丢字不丢图标)。 */
-.module-switch-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 激活态: 白底浮起 (分段控件的通用语言) */
-.module-switch-item-active {
-  background: var(--bg-canvas);
-  color: var(--brand-text);
-  font-weight: 500;
-  box-shadow: var(--shadow-xs);
-}
-
-/* 折叠态 (64px 图标条): 头部一行塞不下"两个分段 + 折叠钮"
-   ⇒ 头部转竖排: 分段行在上, 折叠钮在下; 分段本身保持**横排**
-   (用户要的是水平排布, 折叠态也遵守)。 */
+/* 折叠态 (64px 图标条): 头部转竖排 (标签文字收起, 折叠钮居中)。 */
 .module-rail.ant-layout-sider-collapsed .module-rail-head {
   flex-direction: column;
   align-items: center;
@@ -318,18 +268,8 @@
   margin-left: 0;
 }
 
-.module-rail.ant-layout-sider-collapsed .module-switch {
-  width: 100%;
-  gap: var(--space-1);
-  /* ⚠️ 轨道底**保留**: 左栏本身是白的(--bg-canvas), 去掉轨道的话
-     激活段 = 白底 + 极淡投影, 当前在哪个模块几乎看不出来。
-     灰色轨道 + 白色激活段才读得出"选中的是哪一个"。 */
-  padding: var(--space-1);
-}
-
-.module-rail.ant-layout-sider-collapsed .module-switch-item {
-  padding: 0;
-  height: 24px;
+.module-rail.ant-layout-sider-collapsed .module-rail-brand {
+  display: none;
 }
 
 /* ============================================================
@@ -549,7 +489,7 @@
   border: 0;
 }
 
-/* 生成中的呼吸点 (与 StatusDot running 同语义, 尺寸更小) */
+/* 生成中的呼吸点 (S6: 旧 StatusDot 组件已删, 这是唯一的呼吸点样式) */
 .msgdock-live-dot {
   width: 8px;
   height: 8px;
@@ -772,4 +712,9 @@
   .module-rail.ant-layout-sider {
     background: var(--bg-active);
   }
+}
+
+/* S5: 顶栏外壳宽度铺满 */
+.topnav-shell {
+  width: 100%;
 }

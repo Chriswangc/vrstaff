@@ -3,7 +3,7 @@
 脚本名: scripts/dev/seed_demo_tasks.py
 作用: 给「虚拟办公室」种一批**演示任务**, 让四态同时在场
 级别: 开发工具 (一次性脚本, 不进测试套件, 不进生产启动路径)
-对应实现: app/tasks/office.py (四态判据) / app/tasks/repo.py (写入)
+对应实现: app/agent/tasks/office.py (四态判据) / app/agent/tasks/repo.py (写入)
 
 运行方式:
   python scripts/dev/seed_demo_tasks.py           # 种 (幂等: 先清后种)
@@ -80,7 +80,7 @@ if _ARGS.target_dir:
     #   （库在 PG_DSN 里）⇒ 想不碰真库必须改 PG_DSN, 改根只搬得动文件。
     os.environ["VRSTAFF_DATA_DIR"] = _ARGS.target_dir
 
-from app.tasks import repo  # noqa: E402
+from app.agent.tasks import repo  # noqa: E402
 
 #: demo 数据的来源标签。⚠️ 只能改这一处 —— 清理逻辑与守卫都认它。
 DEMO_SOURCE = "demo"
@@ -270,7 +270,7 @@ def main() -> int:
     seed()
 
     _step(9, "完成 —— 工作态分布")
-    from app.tasks.office import derive_work_state
+    from app.agent.tasks.office import derive_work_state
 
     for emp in ("it_support", "hr_assistant"):
         tasks = repo.list_active_tasks(employee_id=emp, limit=50)

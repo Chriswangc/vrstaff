@@ -1,248 +1,143 @@
 /**
- * moduleRail.test.tsx — 应用左栏守卫 (知识库 / 虚拟员工双模块可切换)
+ * moduleRail.test.tsx — 应用左栏守卫 (S5 单模块「运维工作台」)
  *
- * 守的是左栏的契约 (2026-12-15 布局调整后):
- *   1. 顶部两个模块入口 (知识库 / 虚拟员工), 切换回调带正确的 module id;
- *   2. **分组随模块整体替换** —— 知识库只有「会话（对话管理）」分组
- *      (内嵌 Sidebar: 新建会话 / 搜索 / 历史列表), **不出现**「标准 RAG 知识库」
- *      这个导航项；虚拟员工出「工位 / 编排 / 审批 / 观测」;
- *   3. 工位组内: 办公室场景(组首) / 主管 / 名册员工位 / 全部员工;
- *   4. 点击员工位 → onOpenEmployee(员工 id) (由 App 原子切画布 + 带上人);
- *   5. 底部只有一枚「设置」入口 (两模块共享), 只对知识库侧页面/设置页高亮;
- *   6. 折叠态只出图标, 不出文字。
+ * 守的是左栏契约:
+ *   1. 单模块头部「运维工作台」—— 双模块切换器已退役;
+ *   2. 分组固定六组: 会话(列表) / 运行 / 资产 / 知识(列表) / 语义 / 系统;
+ *   3. 画布条目 testid 齐全, 点击 → onNavigate(view);
+ *   4. docs / graph 不在静态画布条目里 (它们由文档列表分组开右抽屉);
+ *   5. 底部唯一「设置」入口, 设置区高亮;
+ *   6. 折叠态只出图标 (aria-label 仍可访问); 窄屏覆盖层带遮罩可点收。
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import ModuleRail from '../src/shell/ModuleRail'
-import { useWorkforceStore } from '../src/stores/workforce'
 import { useAuthStore } from '../src/stores/auth'
 import { useDrawerStore } from '../src/stores/drawer'
-import type { EmployeeItem } from '../src/api/tasks'
-import type { Module, View } from '../src/views'
+import { useConversationStore } from '../src/stores/conversation'
+import type { View } from '../src/views'
 
-function employee(over: Partial<EmployeeItem> = {}): EmployeeItem {
-  return {
-    employee_id: 'it_support',
-    display_name: 'IT 服务台',
-    title: 'IT 服务台',
-    node: 'it_support_employee',
-    handoff_targets: [],
-    description: '',
-    avatar: 'it_support',
-    status: 'busy',
-    capabilities: [],
-    duties: [],
-    ...over,
-  } as EmployeeItem
-}
+vi.mock('../src/api/documents', () => ({
+  getDocuments: vi.fn(async () => ({ documents: [] })),
+  uploadDocument: vi.fn(),
+  deleteDocument: vi.fn(),
+  updateDocumentPermissions: vi.fn(),
+  fetchDocumentFile: vi.fn(),
+  fetchDocumentPreview: vi.fn(),
+}))
 
 function renderRail(over: Partial<React.ComponentProps<typeof ModuleRail>> = {}) {
   const props: React.ComponentProps<typeof ModuleRail> = {
-    module: 'knowledge',
     view: 'chat',
-    activeEmployeeId: null,
     collapsed: false,
     onCollapsedChange: () => {},
-    onModuleChange: () => {},
     onNavigate: () => {},
-    onOpenEmployee: () => {},
     ...over,
   }
   return { props, ...render(<ModuleRail {...props} />) }
 }
 
 beforeEach(() => {
-  useWorkforceStore.setState({ employees: [] })
   useDrawerStore.setState({ kind: null, payload: {} })
   useAuthStore.setState({ user: { id: 'u1', username: 'u1', roles: ['viewer'] } as any })
+  useConversationStore.setState({ conversations: [], activeConversationId: null })
 })
 
-describe('ModuleRail · 模块切换器', () => {
-  it('⭐ 顶部两个模块入口 (知识库 / 虚拟员工) 并列可切换', () => {
-    renderRail({ module: 'knowledge' })
-    expect(screen.getByTestId('module-switch-knowledge')).toBeTruthy()
-    expect(screen.getByTestId('module-switch-workforce')).toBeTruthy()
+describe('ModuleRail · 单模块与分组', () => {
+  it('⭐ 头部是「运维工作台」, 没有双模块切换器', () => {
+    const { container } = renderRail()
+    expect(container.querySelector('.module-rail-brand')?.textContent).toBe('运维工作台')
+    expect(screen.queryByTestId('module-switch-knowledge')).toBeNull()
+    expect(screen.queryByTestId('module-switch-workforce')).toBeNull()
   })
 
-  it('⭐ 点击另一个模块 → onModuleChange 收到正确的 module id', () => {
-    const seen: Module[] = []
-    renderRail({ module: 'knowledge', onModuleChange: (m) => seen.push(m) })
-    fireEvent.click(screen.getByTestId('module-switch-workforce'))
-    expect(seen).toEqual(['workforce'])
-  })
-
-  it('⭐⭐ 分组随模块**整体替换** (不是两套入口并排)', () => {
-    const { container, unmount } = renderRail({ module: 'knowledge' })
-    // 知识库模式: 只有「会话」分组（对话管理），不再出现「标准 RAG 知识库」导航项
-    expect(screen.getByTestId('rail-group-会话')).toBeTruthy()
-    expect(screen.getByTestId('sidebar-embedded')).toBeTruthy()
-    expect(screen.queryByTestId('rail-view-chat')).toBeNull()
-    expect(container.textContent ?? '').not.toContain('标准 RAG 知识库')
-    expect(screen.queryByTestId('rail-group-工位')).toBeNull()
-    expect(screen.queryByTestId('rail-view-orchestration')).toBeNull()
-    expect(screen.queryByTestId('rail-group-文档')).toBeNull()
-    unmount()
-
-    renderRail({ module: 'workforce' })
-    // 虚拟员工模式: 自己的导航分组都在, 知识库的入口不出现
-    expect(screen.getByTestId('rail-group-工位')).toBeTruthy()
-    expect(screen.getByTestId('rail-group-编排')).toBeTruthy()
-    expect(screen.getByTestId('rail-group-审批')).toBeTruthy()
-    expect(screen.getByTestId('rail-group-观测')).toBeTruthy()
-    expect(screen.queryByTestId('rail-view-chat')).toBeNull()
-    expect(screen.queryByTestId('rail-group-会话')).toBeNull()
-    expect(screen.queryByTestId('sidebar-embedded')).toBeNull()
-  })
-})
-
-describe('ModuleRail · 对话管理（会话分组，恢复 master 原形态）', () => {
-  it('⭐⭐ 左栏「会话」分组内嵌 Sidebar: 新建会话 + 搜索历史会话 + 历史列表', () => {
-    renderRail({ module: 'knowledge', view: 'chat' })
-    expect(screen.getByTestId('rail-group-会话')).toBeTruthy()
+  it('⭐⭐ 左栏六组都在: 会话 / 运行 / 资产 / 知识 / 语义 / 系统', () => {
+    renderRail()
+    for (const title of ['会话', '运行', '资产', '知识', '语义', '系统']) {
+      expect(screen.getByTestId(`rail-group-${title}`), `缺分组 ${title}`).toBeTruthy()
+    }
+    // 多条目组有标题; 单条目组 (资产/系统) 隐藏组标题
     expect(screen.getByTestId('rail-group-title-会话')).toBeTruthy()
-    const sidebar = screen.getByTestId('sidebar-embedded')
-    expect(sidebar).toBeTruthy()
+    expect(screen.getByTestId('rail-group-title-运行')).toBeTruthy()
+    expect(screen.getByTestId('rail-group-title-语义')).toBeTruthy()
+    expect(screen.queryByTestId('rail-group-title-资产')).toBeNull()
+    expect(screen.queryByTestId('rail-group-title-系统')).toBeNull()
+  })
+
+  it('⭐⭐ 画布条目 testid 齐全, 点击 → onNavigate', () => {
+    const seen: View[] = []
+    renderRail({ onNavigate: (v) => seen.push(v) })
+    const views: View[] = [
+      'chat',
+      'tasks',
+      'approvals',
+      'devices',
+      'ontology',
+      'alignments',
+      'mechanism',
+      'draft-import',
+      'observability',
+    ]
+    for (const v of views) {
+      const el = screen.getByTestId(`rail-view-${v}`)
+      expect(el, `缺条目 rail-view-${v}`).toBeTruthy()
+      fireEvent.click(el)
+    }
+    expect(seen).toEqual(views)
+  })
+
+  it('⭐ docs / graph 不是静态画布条目 (由文档列表分组开右抽屉)', () => {
+    renderRail()
+    expect(screen.queryByTestId('rail-view-docs')).toBeNull()
+    expect(screen.queryByTestId('rail-view-graph')).toBeNull()
+    expect(screen.getByTestId('rail-graph')).toBeTruthy()
+  })
+
+  it('⭐ 会话列表内嵌 Sidebar (新建会话 + 搜索), 沉浸滚动类在左栏主体上', () => {
+    const { container } = renderRail()
+    expect(screen.getByTestId('rail-group-title-会话')).toBeTruthy()
+    expect(screen.getByTestId('sidebar-embedded')).toBeTruthy()
     expect(screen.getByRole('button', { name: /新建会话/ })).toBeTruthy()
     expect(screen.getByPlaceholderText('搜索历史会话')).toBeTruthy()
+    expect(container.querySelector('.module-rail-body-immersive')).toBeTruthy()
   })
 
-  it('⭐ 沉浸滚动类只挂在带会话列表的左栏（知识库），虚拟员工左栏不受影响', () => {
-    const kb = renderRail({ module: 'knowledge' })
-    expect(
-      kb.container.querySelector('.module-rail-body-immersive'),
-      '知识库左栏主体应带沉浸滚动类（隐藏滚动条）',
-    ).toBeTruthy()
-    kb.unmount()
-
-    const wf = renderRail({ module: 'workforce' })
-    expect(
-      wf.container.querySelector('.module-rail-body-immersive'),
-      '虚拟员工左栏不应被隐藏滚动条（本次只改会话区域）',
-    ).toBeNull()
-    wf.unmount()
-  })
-
-  it('⭐⭐ 在非对话画布上点「新建会话」→ onNavigate(chat) 切回默认主画布', () => {
+  it('⭐⭐ 在非对话画布上点「新建会话」→ onNavigate(chat)', () => {
     const seen: View[] = []
-    renderRail({ module: 'knowledge', view: 'settings', onNavigate: (v) => seen.push(v) })
+    renderRail({ view: 'settings', onNavigate: (v) => seen.push(v) })
     fireEvent.click(screen.getByRole('button', { name: /新建会话/ }))
     expect(seen).toEqual(['chat'])
   })
 })
 
-describe('ModuleRail · 工位组', () => {
-  beforeEach(() => {
-    useWorkforceStore.setState({
-      employees: [employee(), employee({ employee_id: 'finance', display_name: '财务专员', status: 'idle' })],
-    })
-  })
-
-  it('⭐ 组首是「办公室场景」, 下面是主管 / 名册员工位 / 全部员工', () => {
-    renderRail({ module: 'workforce', view: 'office' })
-    expect(screen.getByTestId('rail-office')).toBeTruthy()
-    expect(screen.getByTestId('rail-chief')).toBeTruthy()
-    expect(screen.getByTestId('rail-employee-it_support')).toBeTruthy()
-    expect(screen.getByTestId('rail-employee-finance')).toBeTruthy()
-    expect(screen.getByTestId('rail-employees')).toBeTruthy()
-  })
-
-  it('⭐ 点击员工位 → onOpenEmployee(员工 id)', () => {
-    const seen: string[] = []
-    renderRail({ module: 'workforce', view: 'office', onOpenEmployee: (id) => seen.push(id) })
-    fireEvent.click(screen.getByTestId('rail-employee-it_support'))
-    expect(seen).toEqual(['it_support'])
-  })
-
-  it('点击主管位 / 办公室场景 → onNavigate 收到正确的 view', () => {
+describe('ModuleRail · 设置入口与折叠', () => {
+  it('⭐ 底部唯一设置入口; 点它 → onNavigate(settings); 设置区高亮', () => {
     const seen: View[] = []
-    renderRail({ module: 'workforce', view: 'office', onNavigate: (v) => seen.push(v) })
-    fireEvent.click(screen.getByTestId('rail-chief'))
-    fireEvent.click(screen.getByTestId('rail-office'))
-    expect(seen).toEqual(['chief', 'office'])
-  })
-})
-
-describe('ModuleRail · 底部设置入口', () => {
-  it('⭐ 两模块都只有一枚「设置」入口, 点它 → onNavigate 收到 settings', () => {
-    const seen: View[] = []
-    const { unmount } = renderRail({ module: 'knowledge', view: 'chat', onNavigate: (v) => seen.push(v) })
-    fireEvent.click(screen.getByTestId('rail-settings'))
-    expect(seen).toEqual(['settings'])
-    unmount()
-
-    renderRail({ module: 'workforce', view: 'office', onNavigate: (v) => seen.push(v) })
-    expect(screen.getByTestId('rail-settings')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('rail-settings'))
-    expect(seen).toEqual(['settings', 'settings'])
-  })
-
-  it('⭐ 设置入口只对设置区域高亮: chat / 虚拟员工页不高亮, 设置页/本体/拓展高亮', () => {
-    const active = () =>
-      screen.getByTestId('rail-settings').getAttribute('aria-current') === 'page'
-
-    const { unmount: u1 } = renderRail({ module: 'knowledge', view: 'chat' })
-    expect(active()).toBe(false)
-    u1()
-
-    const { unmount: u2 } = renderRail({ module: 'knowledge', view: 'settings' })
-    expect(active()).toBe(true)
-    u2()
-
-    const { unmount: u3 } = renderRail({ module: 'knowledge', view: 'ontology' })
-    expect(active()).toBe(true)
-    u3()
-
-    const { unmount: u4 } = renderRail({ module: 'workforce', view: 'office' })
-    expect(active()).toBe(false)
-    u4()
-
-    const { unmount: u5 } = renderRail({ module: 'workforce', view: 'orchestration' })
-    expect(active()).toBe(false)
-    u5()
-
-    renderRail({ module: 'workforce', view: 'extensions' })
-    expect(active()).toBe(true)
-  })
-
-  it('⭐ 旧设置区多入口已退场 (检索配置/拓展/管理收进设置页, 不在左栏)', () => {
-    renderRail({ module: 'knowledge', view: 'chat' })
-    expect(screen.queryByTestId('rail-settings-config')).toBeNull()
-    expect(screen.queryByTestId('rail-settings-extensions')).toBeNull()
-    expect(screen.queryByTestId('rail-settings-admin')).toBeNull()
-  })
-})
-
-describe('ModuleRail · 折叠态', () => {
-  beforeEach(() => {
-    useWorkforceStore.setState({ employees: [employee()] })
-  })
-
-  it('折叠时只出图标, 不出文字标签 (虚拟员工)', () => {
-    renderRail({ module: 'workforce', view: 'office', collapsed: true })
-    expect(screen.getByTestId('rail-office-collapsed')).toBeTruthy()
-    expect(screen.queryByTestId('rail-office')).toBeNull()
-    // 分组**标题**退场 (分组本身仍在 —— 它只是不出标题)
-    expect(screen.queryByTestId('rail-group-title-工位')).toBeNull()
-    expect(screen.getByTestId('rail-group-工位')).toBeTruthy()
-  })
-
-  it('折叠时对话管理与设置入口只剩图标, 但 aria-label 仍可访问', () => {
-    const expanded: boolean[] = []
-    renderRail({
-      module: 'knowledge',
-      view: 'chat',
-      collapsed: true,
-      onCollapsedChange: (c) => expanded.push(c),
-    })
-    const conv = screen.getByTestId('rail-conversations-collapsed')
+    const { container } = renderRail({ view: 'extensions', onNavigate: (v) => seen.push(v) })
     const settings = screen.getByTestId('rail-settings')
-    expect(conv.getAttribute('aria-label')).toBe('会话')
-    expect(settings.getAttribute('aria-label')).toBe('设置')
-    expect(conv.querySelector('.rail-item-label')).toBeNull()
-    expect(settings.querySelector('.rail-item-label')).toBeNull()
-    // 点折叠态的对话管理图标 ⇒ 展开左栏
-    fireEvent.click(conv)
-    expect(expanded).toEqual([false])
+    fireEvent.click(settings)
+    expect(seen).toEqual(['settings'])
+    expect(settings.getAttribute('aria-current')).toBe('page')
+    expect(container.querySelectorAll('.module-rail-foot .rail-item').length).toBe(1)
+  })
+
+  it('⭐ 折叠态只出图标, aria-label 仍可访问', () => {
+    renderRail({ collapsed: true })
+    const devices = screen.getByTestId('rail-view-devices')
+    expect(devices.getAttribute('aria-label')).toBe('设备台账')
+    expect(devices.textContent ?? '').not.toContain('设备台账')
+    expect(screen.queryByTestId('rail-group-title-运行')).toBeNull()
+  })
+
+  it('⭐⭐ 窄屏覆盖层: 展开时出遮罩, 点遮罩 → onOverlayClose', () => {
+    let closed = 0
+    const first = renderRail({ overlay: true, overlayOpen: true, onOverlayClose: () => { closed += 1 } })
+    fireEvent.click(screen.getByTestId('module-rail-scrim'))
+    expect(closed).toBe(1)
+    first.unmount()
+
+    renderRail({ overlay: true, overlayOpen: false })
+    expect(screen.queryByTestId('module-rail-scrim')).toBeNull()
   })
 })

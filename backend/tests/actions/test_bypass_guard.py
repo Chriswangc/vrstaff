@@ -40,7 +40,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
-MCP_CLIENT_REL = "retrieval/mcp_client.py"
+MCP_CLIENT_REL = "agent/tools/mcp_client.py"
 
 # mcp_client.py 里**不碰网络**的纯函数。名单之外的顶层函数一律视为传输层 ——
 # 这样将来新增一个传输函数会被自动算进来, 不会因为"没登记"而被当成安全。
@@ -320,7 +320,7 @@ class TestGuardCanGoRed:
         canary.write_text(
             "import functools\n"
             "from langchain_core.tools import StructuredTool\n"
-            "from app.retrieval.mcp_client import call_mcp_tool\n"
+            "from app.agent.tools.mcp_client import call_mcp_tool\n"
             "\n"
             "def _do(config, name, **kw):\n"
             "    return call_mcp_tool(config, name, kw)\n"

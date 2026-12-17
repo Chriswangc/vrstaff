@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 def test_generate_cypher_basic():
-    from app.retrieval.text2cypher import generate_cypher
+    from app.knowledge.retrieval.text2cypher import generate_cypher
     llm = MagicMock()
     llm.invoke.return_value.content = "MATCH (n:Product) RETURN n LIMIT 10"
     out = generate_cypher(llm, "查询所有产品", "Schema info here")
@@ -20,7 +20,7 @@ def test_generate_cypher_basic():
 
 
 def test_generate_cypher_strips_markdown():
-    from app.retrieval.text2cypher import generate_cypher
+    from app.knowledge.retrieval.text2cypher import generate_cypher
     llm = MagicMock()
     llm.invoke.return_value.content = "\x60\x60\x60cypher\nMATCH (n:FAQ) RETURN n\n\x60\x60\x60"
     out = generate_cypher(llm, "FAQ", "Schema")
@@ -30,7 +30,7 @@ def test_generate_cypher_strips_markdown():
 
 
 def test_generate_cypher_none_response():
-    from app.retrieval.text2cypher import generate_cypher
+    from app.knowledge.retrieval.text2cypher import generate_cypher
     llm = MagicMock()
     llm.invoke.return_value.content = "NONE"
     out = generate_cypher(llm, "随机问题", "Schema")
@@ -38,55 +38,55 @@ def test_generate_cypher_none_response():
 
 
 def test_validate_valid_cypher():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("MATCH (n:Product) RETURN n LIMIT 10")
     assert ok is True
     assert err == ""
 
 
 def test_validate_unauthorized_label():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("MATCH (n:EvilNode) RETURN n")
     assert ok is False
     assert "未授权" in err or "EvilNode" in err
 
 
 def test_validate_unauthorized_relation():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("MATCH (a)-[r:HACKED]->(b) RETURN a,b")
     assert ok is False
 
 
 def test_validate_forbidden_create():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("CREATE (n:Product {name: 'x'}) RETURN n")
     assert ok is False
     assert "CREATE" in err
 
 
 def test_validate_forbidden_delete():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("MATCH (n:Product) DELETE n")
     assert ok is False
     assert "DELETE" in err
 
 
 def test_validate_must_start_with_match():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("RETURN 1")
     assert ok is False
     assert "MATCH" in err
 
 
 def test_validate_must_have_return():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("MATCH (n:Product)")
     assert ok is False
     assert "RETURN" in err
 
 
 def test_validate_too_long():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     long_cypher = "MATCH (n:Product) " + "x" * 1100 + " RETURN n"
     ok, err = validate_cypher(long_cypher)
     assert ok is False
@@ -94,13 +94,13 @@ def test_validate_too_long():
 
 
 def test_validate_known_funcs_allowed():
-    from app.retrieval.text2cypher import validate_cypher
+    from app.knowledge.retrieval.text2cypher import validate_cypher
     ok, err = validate_cypher("MATCH (n:Product) RETURN toLower(n.name), count(n) LIMIT 10")
     assert ok is True, err
 
 
 def test_execute_readonly_cypher_success():
-    from app.retrieval.text2cypher import execute_readonly_cypher
+    from app.knowledge.retrieval.text2cypher import execute_readonly_cypher
     driver = MagicMock()
     record = MagicMock()
     # record 必须可 dict() 化
@@ -117,7 +117,7 @@ def test_execute_readonly_cypher_success():
 
 
 def test_execute_readonly_cypher_invalid_raises():
-    from app.retrieval.text2cypher import execute_readonly_cypher
+    from app.knowledge.retrieval.text2cypher import execute_readonly_cypher
     driver = MagicMock()
     with pytest.raises(ValueError) as exc:
         execute_readonly_cypher(driver, "RETURN 1")
@@ -127,7 +127,7 @@ def test_execute_readonly_cypher_invalid_raises():
 
 
 def test_execute_readonly_cypher_with_params():
-    from app.retrieval.text2cypher import execute_readonly_cypher
+    from app.knowledge.retrieval.text2cypher import execute_readonly_cypher
     driver = MagicMock()
     sess = MagicMock()
     sess.run.return_value = []

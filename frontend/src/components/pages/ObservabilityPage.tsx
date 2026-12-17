@@ -21,10 +21,9 @@ import CodePane from '../CodePane'
 import DemoBadge from '../DemoBadge'
 import SemanticTag from '../SemanticTag'
 import PageEmpty from '../PageEmpty'
-import AutonomyPanel from '../AutonomyPanel'
 import RecentRunsPanel from '../RecentRunsPanel'
+import { ActionsLedgerPanel, VerificationsPanel } from '../AuditLedgerPanel'
 import { getTracesSummary, getTraceRun, type TracesSummary, type TraceSpan } from '../../api/traces'
-import { CANVAS_TAB_VIEWS } from '../../views'
 // ⭐ 批次 8-T: 「取不到」与「没有/零」是两件事 —— 判定收在共享层 (规则只写一处)。
 import { fetchPhase } from '../fetchState'
 import FetchNotice from '../FetchNotice'
@@ -33,15 +32,16 @@ import { cssVars } from '../../theme/cssVars'
 const DashboardView = lazy(() => import('../DashboardView'))
 
 /**
- * ⭐ 页签值取自 views.ts::CANVAS_TAB_VIEWS —— 深链 view id 与页签 value
- *   **同源**。两处各写一份字面量, 页签一改名深链就静默失效
- *   (表现: 跳过去了但页签没激活)。
+ * ⭐ 2026-12-16 S5: 自主运行面板退役（随 S4 删除 `api/autonomy.py`）;
+ *   新增「动作账本」「复核事件」两页签（数据源 `/api/audit/*`）。
+ *   `dashboard` 仍是运行大盘页签值（App 通过此页签进入大盤, 不再是独立 view）。
  */
 type ObsTab =
   | 'trace'
-  | typeof CANVAS_TAB_VIEWS.observability
+  | 'dashboard'
+  | 'actions'
+  | 'verifications'
   | 'finops'
-  | 'autonomy'
   | 'golden'
   | 'guards'
 
@@ -65,8 +65,9 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
           onChange={(v) => setTab(v as ObsTab)}
           options={[
             { value: 'trace', label: 'Trace 链路' },
-            { value: CANVAS_TAB_VIEWS.observability, label: '运行大盘' },
-            { value: 'autonomy', label: '自主运行' },
+            { value: 'dashboard', label: '运行大盘' },
+            { value: 'actions', label: '动作账本' },
+            { value: 'verifications', label: '复核事件' },
             { value: 'finops', label: 'FinOps 账单' },
             { value: 'golden', label: '黄金评测集' },
             { value: 'guards', label: '守卫报表' },
@@ -83,9 +84,9 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
         </div>
       )}
 
-      <div className="workforce-obs-body fe-overflow" style={cssVars({ '--fe-overflow': tab === 'trace' || tab === 'finops' ? 'auto' : 'hidden' })}>
+      <div className="workforce-obs-body fe-overflow" style={cssVars({ '--fe-overflow': tab === 'trace' || tab === 'finops' || tab === 'actions' || tab === 'verifications' ? 'auto' : 'hidden' })}>
         {tab === 'trace' && <TracePanel />}
-        {tab === CANVAS_TAB_VIEWS.observability && (
+        {tab === 'dashboard' && (
           <Suspense fallback={<div className="skeleton workforce-obs-dashboard-skeleton" />}>
             <DashboardView />
           </Suspense>
@@ -95,7 +96,8 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
             <LlmCostPanel />
           </div>
         )}
-        {tab === 'autonomy' && <AutonomyPanel />}
+        {tab === 'actions' && <ActionsLedgerPanel />}
+        {tab === 'verifications' && <VerificationsPanel />}
         {tab === 'golden' && <GoldenSetPanel />}
         {tab === 'guards' && <GuardsPanel />}
       </div>
@@ -343,7 +345,7 @@ export const GOLDEN_SNAPSHOT = {
   metrics: [
     // ⭐ `key` 是**稳定语义键** —— 断言靠它定位, 不靠中文文案
     //   (AGENTS.md: 不写死业务文案)。改 label 不会让守卫假红。
-    { key: 'total', label: '用例总数', value: '48' },
+    { key: 'total', label: '用例总数', value: '14' },
     { key: 'threshold', label: '意图门禁', value: '≥95% (只算非对抗档)' },
   ],
   cases: [
@@ -416,7 +418,7 @@ export const GUARD_SNAPSHOT = [
   'PASS  tokenContrast.test.ts      --brand-text 在各表面 ≥ 4.5:1',
   'PASS  tokensGenSync.test.ts      生成物的每个值与 tokens.css 逐字一致 (不陈旧)',
   'PASS  viewsRegistry.test.ts      VIEWS 覆盖全部 View(不多不少)',
-  'PASS  moduleDeepLink.test.ts     设置区视图不切模块 (两模块共享的底部设置区)',
+  'PASS  moduleDeepLink.test.ts     tasks / devices / ontology 等是画布视图 —— 画布 = 自身, 不开抽屉',
   'PASS  themeToggle.test.tsx       顶栏不再有主题切换钮 —— 单主题 (SPEC §4.2)',
   'PASS  demoBadgeGuard.test.tsx    渲染出可断言的角标 (data-testid)',
   'PASS  messageDock.test.tsx       点击 FAB → 打开通知抽屉 (kind=notification)',

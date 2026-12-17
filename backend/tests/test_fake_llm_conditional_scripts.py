@@ -38,6 +38,7 @@ from scripts.dev.fake_llm_server import (
     DIAG_TRIGGER_TOKEN,
     HARNESS_TICKET_TOKEN,
     KERNEL_ASK_TOKEN,
+    KERNEL_DISPATCH_TOKEN,
     KERNEL_DOC_TOKEN,
     KERNEL_GRAPH_TOKEN,
     KERNEL_TRANSFER_TOKEN,
@@ -51,12 +52,13 @@ _KERNEL_TOOLS = [
     {"type": "function", "function": {"name": n}} for n in sorted(kernel_tool_names())
 ]
 
-#: 内核的 5 个条件口令 → 对应的条件剧本工具名
+#: 内核的条件口令 → 对应的条件剧本工具名（S4 起加多智能体委派 dispatch_to_agent）
 _KERNEL_CONDITIONAL_SCRIPTS = (
     (KERNEL_ASK_TOKEN, "ask_user"),
     (KERNEL_TRANSFER_TOKEN, "transfer_to_human"),
     (KERNEL_GRAPH_TOKEN, "graph_query"),
     (KERNEL_DOC_TOKEN, "document_read"),
+    (KERNEL_DISPATCH_TOKEN, "dispatch_to_agent"),
 )
 
 #: 所有口令(含旧的排障口令 —— 口令纪律对**任何**口令都成立)
@@ -68,8 +70,9 @@ _ALL_TOKENS = (
 #: 任务路径（harness 工作者）bind 的工具名 —— 只用来判断「哪条剧本属于任务路径」
 _HARNESS_TOOL_NAME = "finish_step"
 
-#: IT 包的工单工具名（包自带写工具，EXTERNAL 档 —— 审批链的载体）
-_TICKET_TOOL_NAME = "mcp_it_ticketing_submit_ticket"
+#: 工业包的检修工单工具名（随包写工具，EXTERNAL 档 —— 审批链的载体）
+#: ⚠️ S4：旧 IT 包的 `mcp_it_ticketing_submit_ticket` 已随旧包退场删除。
+_TICKET_TOOL_NAME = "mcp_work_order_ops_create_work_order"
 
 _NORMAL_Q = "报销流程是怎样的?"
 

@@ -35,7 +35,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from app.api import chat as chat_mod
-from app.retrieval.context_index import numbered_entries
+from app.knowledge.retrieval.context_index import numbered_entries
 
 
 def _merged(n: int, empty_at: int | None = None) -> list[dict]:

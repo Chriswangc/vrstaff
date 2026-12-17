@@ -47,11 +47,21 @@ DATA_TABLES: tuple[str, ...] = (
     "task_approvals",
     "task_queue",
     "agent_traces",
-    "org_facts",
-    "workflows",
     "app_settings",
     "extension_probes",
     "scenarios",
+    # ⭐ S1 工业数据层（eam/scada/work_order/ops 四个 schema）——
+    #   非 public schema ⇒ 用 `schema.table` 限定名登记（见 _existing_tables）。
+    #   ⚠️ `scada.readings` 是分区表：TRUNCATE 父表会自动清所有分区。
+    "eam.equipment",
+    "eam.measurement_points",
+    "eam.device_key_map",
+    "scada.readings",
+    "scada.alarms",
+    "work_order.work_orders",
+    "work_order.inspection_records",
+    "ops.device_state",
+    "ops.verification_events",
     # 参考数据（清完会重新种回去）
     "roles",
     "permissions",
@@ -116,7 +126,13 @@ def truncate_data_tables() -> bool:
 
 
 def _existing_tables(conn) -> set[str]:
+    """当前库里存在的表名集合（public 用裸名，其它 schema 用 `schema.table`）。"""
     rows = conn.execute(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
+        "SELECT table_schema, table_name FROM information_schema.tables "
+        "WHERE table_schema IN ('public', 'eam', 'scada', 'work_order', 'ops')"
     ).fetchall()
-    return {str(r[0]) for r in rows}
+    out: set[str] = set()
+    for schema, name in rows:
+        schema_s, name_s = str(schema), str(name)
+        out.add(name_s if schema_s == "public" else f"{schema_s}.{name_s}")
+    return out

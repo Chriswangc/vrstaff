@@ -18,7 +18,7 @@
  *      · flat 形态 `style={xxxStyle}`         —— 组件里的 `const xxxStyle = {...}`
  *      两种都必须是 0 —— 声明只能住在样式层。
  *   ③ **局部合并对象** (`style={merged}`) 是**登记过的**豁免:
- *      CodePane / SemanticTag / StatusDot 三处, 它们的静态那半**已经**在
+ *      CodePane / SemanticTag 两处 (S6 删 StatusDot 后少一处), 它们的静态那半**已经**在
  *      样式层 (UX-v5 收编), 剩下的 style prop 是"调用方透传 + 运行时值"。
  *      ⇒ 豁免是**具名**的: 新增一处必须先进这张表 (守卫会红), 不能悄悄长出来。
  *
@@ -41,16 +41,16 @@ const SRC = join(__dirname, '..', 'src')
 const MAX_INLINE_SITE = 60
 
 /**
- * 登记豁免: 局部合并对象 `style={merged}` 的三处站点。
+ * 登记豁免: 局部合并对象 `style={merged}` 的登记站点。
  * key = `文件相对 src/的路径:行号`, value = 理由。
+ * ⭐ S6: `components/StatusDot.tsx` 无人引用已删 ⇒ 它的登记一并删掉
+ *   (守卫会红在「登记过的豁免站点不见了」⇒ 删对了)。
  */
 const REGISTERED_LOCAL_MERGES: Record<string, string> = {
   'components/CodePane.tsx:42':
     'CodePane 的 style prop 是**调用方透传** (外部要临时加一条样式); 静态那半已在样式层 (.fe-code-max-h / .code-block-*), 运行时那半是 --fe-max-height',
   'components/SemanticTag.tsx:80':
     'SemanticTag 的 style prop 同上 (调用方透传); 静态那半已在样式层 (.fe-semantic / .fe-semantic-dot), 运行时那半是 --fe-tone / --fe-tint (2026-12-09 批次 3 加 variant 后行号 66 → 80)',
-  'components/StatusDot.tsx:59':
-    'StatusDot 的 style prop 同上; 静态那半已在样式层 (.fe-status-dot / .fe-size / .fe-bg / .fe-border), 运行时那半是状态色与尺寸',
 }
 
 function walk(dir: string, exts: string[], out: string[] = []): string[] {
@@ -111,7 +111,9 @@ describe('⭐⭐ 模块级样式对象不许再长回来 (UX-v6 P2 / A 组)', ()
     // 搬迁之后: map 形态 0 · 模块级 0 · cssVars 仍全量保留
     expect(counts.map, '还有 style={styles.xxx} 的站点').toBe(0)
     expect(counts.module, '还有 style={xxxStyle} 的站点').toBe(0)
-    expect(counts.cssVars, 'cssVars 站点一个都不剩 —— 运行时值被搬成静态了?').toBeGreaterThan(40)
+    // ⭐ S5: 虚拟办公室 / 旧 AO 本体等模块整体退役 ⇒ 站点数合法下降 (原 >40)。
+    //   下限只防「被搬成静态」, 不再是旧 IA 的量。
+    expect(counts.cssVars, 'cssVars 站点一个都不剩 —— 运行时值被搬成静态了?').toBeGreaterThan(20)
   })
 
   it('⭐⭐⭐ `.tsx` 真实站点的 style={ 站点数 ≤ 60 (基线 177)', () => {
@@ -131,7 +133,7 @@ describe('⭐⭐ 模块级样式对象不许再长回来 (UX-v6 P2 / A 组)', ()
     ).toEqual([])
   })
 
-  it('⭐⭐ 局部合并对象只有登记过的那三处 (豁免必须具名)', () => {
+  it('⭐⭐ 局部合并对象只有登记过的那几处 (豁免必须具名)', () => {
     const locals = SITES.filter((s) => s.kind === 'localObject')
     const found = new Set(locals.map(keyOf))
     const missing = Object.keys(REGISTERED_LOCAL_MERGES).filter((k) => !found.has(k))

@@ -1,6 +1,6 @@
 """
 ================================================================
-测试: 审批恢复驱动 (app/actions/resume.py)
+测试: 审批恢复驱动 (app/agent/actions/resume.py)
 ================================================================
 实施验证补全的守卫测试。守的不变量:
 
@@ -40,8 +40,8 @@ def task_env(tmp_db_path, monkeypatch):
     重建执行器。若不打桩, 会真的对 config 里 command=None 的扩展源起 stdio
     子进程 —— 失败倒是"安全"的, 但审计里留的是传输错误, 与被测逻辑无关。
     """
-    from app.tasks import queue as task_queue
-    from app.tasks import repo
+    from app.agent.tasks import queue as task_queue
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
@@ -49,9 +49,9 @@ def task_env(tmp_db_path, monkeypatch):
     calls: list[tuple[str, dict]] = []
 
     # ⭐ 切片 2 (2d): server 配置来自**包**（不再是 extensions 表）
-    #   ⇒ 打桩点也搬到 `app.packs.toolbinding.server_binding`。
-    import app.packs.toolbinding as binding_mod
-    import app.retrieval.mcp_client as mcp_mod
+    #   ⇒ 打桩点也搬到 `app.agent.tools.toolbinding.server_binding`。
+    import app.agent.tools.toolbinding as binding_mod
+    import app.agent.tools.mcp_client as mcp_mod
 
     monkeypatch.setattr(
         binding_mod,
@@ -66,8 +66,8 @@ def task_env(tmp_db_path, monkeypatch):
         lambda config: (lambda tool_name, args: calls.append((tool_name, dict(args))) or "TKT-1"),
     )
     # ---- 切片 3：harness 的工作者/验收打桩（重入当前步骤要跑它们）----
-    import app.tasks.harness_run as harness_run
-    from app.tasks.harness_llm import WorkerResult
+    import app.agent.tasks.harness_run as harness_run
+    from app.agent.tasks.harness_llm import WorkerResult
 
     steps: list[dict] = []
 
@@ -86,7 +86,7 @@ def task_env(tmp_db_path, monkeypatch):
 
 def _mk_task_in_exec(repo, *, created_by="u1"):
     """任务推到 EXECUTING(运行器推进链的前置状态)。"""
-    from app.tasks.state_machine import TaskStatus
+    from app.agent.tasks.state_machine import TaskStatus
 
     tid = repo.create_task(
         title="报销差旅", goal="提交报销", employee_id="hr_assistant",
@@ -120,15 +120,22 @@ def _mk_task_in_exec(repo, *, created_by="u1"):
 
 def _park_external_action(repo, tid, *, requested_by="u1"):
     """经总线落一个 EXTERNAL 待审批动作(自动建审批单)。"""
-    from app.actions.bus import ActionBus, ActionRequest
+    from app.agent.actions.bus import ActionBus, ActionRequest
+    from app.agent.validation.action_gate import GateDecision
 
-    out = ActionBus(executor=lambda t, a: "unused").invoke(
+    out = ActionBus(
+        executor=lambda t, a: "unused",
+        gate=lambda aid, args: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(aid)
+        ),
+    ).invoke(
         ActionRequest(
             task_id=tid,
             tool_name="notify_finance",
             args={"to": "finance"},
             server_id="ext_hr",
             declared_risk="EXTERNAL",
+            action_id="notify_finance",
             requested_by=requested_by,
             task_status="EXECUTING",
         )
@@ -140,8 +147,8 @@ def _park_external_action(repo, tid, *, requested_by="u1"):
 class TestApprovedActionResumes:
     def test_approved_action_executes_and_backfills_approver(self, task_env):
         """R1 + R2: 批准 → 执行 → 审批人回写动作行 → 任务收敛 DONE。"""
-        from app.actions.resume import resume_after_decision
-        from app.tasks import state_machine as sm
+        from app.agent.actions.resume import resume_after_decision
+        from app.agent.tasks import state_machine as sm
 
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)
@@ -170,7 +177,7 @@ class TestApprovedActionResumes:
 
     def test_action_guards_pass_on_a_real_resume_ledger(self, task_env):
         """R1/R2 的评估侧对账: 真实恢复产生的账本必须让 G1/G3 全绿。"""
-        from app.actions.resume import resume_after_decision
+        from app.agent.actions.resume import resume_after_decision
         from app.evaluation.action_guards import check_action_guards
 
         repo = task_env["repo"]
@@ -189,7 +196,7 @@ class TestApprovedActionResumes:
 
     def test_resume_is_idempotent(self, task_env):
         """R5: 重复恢复不重复执行(总线幂等键兜底)。"""
-        from app.actions.resume import resume_after_decision
+        from app.agent.actions.resume import resume_after_decision
 
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)
@@ -206,8 +213,8 @@ class TestApprovedActionResumes:
 class TestRejectedAction:
     def test_rejected_action_settles_and_task_cancels(self, task_env):
         """R3: 拒绝 → 动作 REJECTED + 任务 CANCELLED, 且**没有**执行。"""
-        from app.actions.resume import resume_after_decision
-        from app.tasks import state_machine as sm
+        from app.agent.actions.resume import resume_after_decision
+        from app.agent.tasks import state_machine as sm
 
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)
@@ -227,8 +234,8 @@ class TestRejectedAction:
 class TestTerminalTaskGuard:
     def test_no_resume_after_terminal(self, task_env):
         """R4: 任务已取消后, 恢复入口不得执行任何动作。"""
-        from app.actions.resume import resume_after_decision
-        from app.tasks import state_machine as sm
+        from app.agent.actions.resume import resume_after_decision
+        from app.agent.tasks import state_machine as sm
 
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)
@@ -249,7 +256,7 @@ class TestTerminalTaskGuard:
 class TestWaitingStillWaiting:
     def test_pending_approval_is_left_alone(self, task_env):
         """还没批的动作: 恢复入口不执行也不落账, 任务停在等待态。"""
-        from app.actions.resume import resume_after_decision
+        from app.agent.actions.resume import resume_after_decision
 
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)

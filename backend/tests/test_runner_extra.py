@@ -183,10 +183,10 @@ def test_load_golden_set():
     from app.packs.loader import assert_valid_pack, load_pack
 
     repo_root = Path(__file__).resolve().parents[2]
-    pack = assert_valid_pack(load_pack(str(repo_root / "packs" / "it_support")))
+    pack = assert_valid_pack(load_pack(str(repo_root / "packs" / "equipment_ops")))
     out = runner.load_golden_set(pack)
-    assert len(out) == 48
-    assert out[0]["id"] == "G001"
+    assert len(out) == 14
+    assert out[0]["id"] == "EQ-G-001"
 
 
 def test_load_golden_set_rejects_a_pack_without_cases():

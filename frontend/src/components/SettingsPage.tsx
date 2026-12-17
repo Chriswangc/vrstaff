@@ -50,7 +50,7 @@ export default function SettingsPage({ onNavigate }: Props) {
         <header className="settings-page-head">
           <h2 className="settings-page-title">{viewTitle('settings')}</h2>
           <p className="settings-page-subtitle">
-            知识库模式下的其余功能入口都在这里，按分组折叠展开；功能与原来一致。会话（对话管理）在左侧栏「会话」分组，虚拟员工请从左上角切换到「虚拟员工」模块。
+            系统与检索等设置入口都在这里，按分组折叠展开。会话（对话管理）在左侧栏「会话」分组，设备与知识资产在左栏「资产」分组。
           </p>
         </header>
 

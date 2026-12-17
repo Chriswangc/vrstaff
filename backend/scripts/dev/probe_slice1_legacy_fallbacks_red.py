@@ -52,9 +52,9 @@ MUTATIONS = [
     # ---------- ① 扩展源闸门：清单里的文件必须带局部闸门 ----------
     (
         "局部闸门被摘掉（该文件重新真起 MCP stdio 子进程）",
-        "tests/test_graph_rag_extra.py",
+        "tests/agents/test_employee_retrieval_results_guard.py",
         [(
-            "    with no_extensions():\n        yield\n",
+            "    with no_domain_servers():\n        yield\n",
             "    yield  # 变异: 局部闸门被摘掉\n",
         )],
         "tests/test_extension_gate_guard.py",
@@ -62,40 +62,30 @@ MUTATIONS = [
     ),
     # ---------- ② 图谱路权限过滤（改写后剩下的那条必须仍有牙齿） ----------
     (
-        "图谱路不再过滤无权节点（机密内容直接进 prompt）",
-        "app/retrieval/graph_rag.py",
+        "图谱实体不再按来源过滤（机密文档的实体节点直接可见）",
+        "app/permissions/retrieval_filter.py",
         [(
-            "            visible = filter_visible_nodes(\n"
-            "                raw_nodes,\n"
-            "                list(permitted_set) if permitted_set is not None else None,\n"
-            "                user_id or \"\",\n"
-            "            )\n",
-            "            visible = list(raw_nodes)  # 变异: 跳过权限过滤\n",
+            "    permitted_set = set(permitted_doc_ids)\n"
+            "    return any(d in permitted_set for d in _as_id_list(node.get(\"source_doc_ids\")))\n",
+            "    return True  # 变异: 导入实体不再按来源过滤\n",
         )],
         "tests/test_graph_path_permissions.py",
-        "test_graph_rag_imports_and_calls_filter",
+        "test_node_from_unauthorized_doc_is_hidden",
     ),
-    # ---------- ③ 来源标签（写侧四种来源逐一有标签） ----------
+    # ---------- ③ 来源标签（当前两条召回路 vector/bm25 都必须有非空标签） ----------
+    # ⚠️ 旧守卫 `test_build_context_text_labels_every_current_source` /
+    #    `test_build_context_text_all_sources` 已随 graph_rag 退役改写为
+    #    `tests/test_graph_rag_extra.py::test_live_recall_paths_have_labels`
+    #    （语义：召回路标签必须非空；"多一条死标签"那条判据已无守卫 ⇒ 该变异退役）。
     (
-        "来源标签被改（用户无法区分这条来自哪路）",
-        "app/retrieval/context_index.py",
+        "来源标签被清空（用户无法区分这条来自哪路）",
+        "app/knowledge/retrieval/context_index.py",
         [(
             '    "vector": "向量检索",\n',
-            '    "vector": "向量",\n',
-        )],
-        "tests/test_graph_rag.py",
-        "test_build_context_text_labels_every_current_source",
-    ),
-    # ---------- ④ 标签表不多不少（已删路径的死标签不得留在表里） ----------
-    (
-        "标签表里多了一条已删路径的死标签（让人以为还有第五路）",
-        "app/retrieval/context_index.py",
-        [(
-            '    "graph": "知识图谱",\n',
-            '    "graph": "知识图谱",\n    "weknora": "外部知识库",\n',
+            '    "vector": "",\n',
         )],
         "tests/test_graph_rag_extra.py",
-        "test_build_context_text_all_sources",
+        "test_live_recall_paths_have_labels",
     ),
     # ---------- ⑤ 结构化输出：method 不许硬编码 json_schema ----------
     (
@@ -174,7 +164,7 @@ MUTATIONS = [
     # ---------- ⑦ SSRF：MCP 的两个 SSE 入口必须先校验 URL ----------
     (
         "MCP 的 SSE 入口跳过 URL 校验（内网/元数据地址可被打到）",
-        "app/retrieval/mcp_client.py",
+        "app/agent/tools/mcp_client.py",
         [(
             "        _validate_url(url)\n",
             "        _validate_url(url) if False else url  # 变异: 跳过 SSRF 校验\n",
@@ -184,7 +174,7 @@ MUTATIONS = [
     ),
     (
         "MCP 的 SSE 入口先建客户端再校验（请求可能已经发出去）",
-        "app/retrieval/mcp_client.py",
+        "app/agent/tools/mcp_client.py",
         [(
             "        _validate_url(url)\n"
             "        headers = config.get('headers', {})\n",
@@ -197,7 +187,7 @@ MUTATIONS = [
     ),
     (
         "MCP 的**动作** SSE 入口跳过 URL 校验（call_mcp_tool 侧没人守）",
-        "app/retrieval/mcp_client.py",
+        "app/agent/tools/mcp_client.py",
         [(
             "        _validate_url(url)\n"
             "        headers = config.get('headers', {})\n"
@@ -216,7 +206,7 @@ MUTATIONS = [
         #   `vector_store.py`（pgvector）—— 契约从「output_fields 点名」
         #   改成「行式 + 共享列清单 _SELECT_COLUMNS」。
         #   ⇒ 变异打在**列清单**上：把 document 列去掉 ⇒ 召回只剩 id。
-        "app/retrieval/vector_store.py",
+        "app/knowledge/retrieval/vector_store.py",
         [(
             '    "id, document, doc_id, doc_name, chunk_index, author_id, team_id, "\n',
             '    "id, doc_id, doc_name, chunk_index, author_id, team_id, "\n',

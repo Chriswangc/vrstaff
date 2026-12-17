@@ -18,7 +18,7 @@
 本守卫钉住:
     1. `KernelState` 的键数 ≤ 22（规约说"约 20"）。
     2. 旧图的 32 键里，**被删掉**的那些确实不在新状态里。
-    3. `app/kernel/**` 里判定为 state 更新的 dict，键**全部已声明**。
+    3. `app/agent/kernel/**` 里判定为 state 更新的 dict，键**全部已声明**。
     4. 防空转：扫描必须真的扫到若干处 state 更新。
 ================================================================
 """
@@ -34,10 +34,12 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 _APP_DIR = BACKEND_ROOT / "app"
-_KERNEL_DIR = _APP_DIR / "kernel"
+_KERNEL_DIR = _APP_DIR / "agent" / "kernel"
 
-#: 状态键数上限（规约决策 77：「约 20」）。
-MAX_STATE_KEYS = 22
+#: 状态键数上限（规约决策 77：「约 20」；S4 多智能体新增 6 个键：
+#: agent_id / delegation_depth / delegation_count / user_permissions /
+#: delegations / finish_result，同时移除了 current_employee / transfer_count）。
+MAX_STATE_KEYS = 28
 
 #: 旧图（32 键）里**被删掉**的键 —— 它们不该出现在新状态里。
 REMOVED_KEYS = [
@@ -60,7 +62,7 @@ REMOVED_KEYS = [
 
 
 def _api():
-    from app.kernel import state
+    from app.agent.kernel import state
 
     return state
 
@@ -185,7 +187,10 @@ def test_initial_state_resets_one_shot_fields():
     """一次性事件每轮必须清空（否则上一轮的残留漏进这一轮）。"""
     state = _api()
     st = state.create_kernel_state("你好")
-    assert st["transfer_count"] == 0
+    assert st["delegation_depth"] == 0
+    assert st["delegation_count"] == 0
+    assert st["delegations"] == []
+    assert st["finish_result"] == {}
     assert st["pending_question"] == {}
     assert st["tool_calls_count"] == 0
     assert st["history_summary"] == ""

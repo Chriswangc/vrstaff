@@ -141,7 +141,7 @@ def _prepare_env(data_dir: Path, *, real: bool) -> None:
     #   ⇒ 保留这三行是因为「评测档不加载 4.4GB 常驻模型」是**刻意的成本选择**
     #     （48 条跑很久，模型常驻会拖慢每一条），**不是**因为模型不存在。
     #   ⇒ 「向量路同构」的评测档**尚未实现**：向量阶段会 `clear_collection`
-    #     **共享**的 `{pack_id}__documents` 集合（`app/kernel/importer.py`）
+    #     **共享**的 `{pack_id}__documents` 集合（`app/agent/kernel/importer.py`）
     #     ⇒ 那是对共享数据的**破坏性重建** ⇒ 要跑这一档必须先给评测一个
     #     **隔离的向量库**；否则宁可**不跑**（当前档明确标注「词法路口径」
     #     ⇒ 不作「与生产同构」的结论）。
@@ -237,7 +237,7 @@ def _start_fake_llm():
         ),
     ]
     # ⚠️ `text_replies=[]` ⇒ 不走 `default_text_replies()` ⇒ 不会 import
-    #   `app.ingestion.extractor` ⇒ **不会在 env 设好之前拉起 app.config**。
+    #   `app.knowledge.ingestion.extractor` ⇒ **不会在 env 设好之前拉起 app.config**。
     server = FakeLLMServer(scripts=scripts, text_replies=[]).start()
     os.environ["LLM_BASE_URL"] = server.base_url
     return server
@@ -268,7 +268,7 @@ async def _run(
 
         # ⭐ **先把包文档灌进词法索引**（规约决策 47 的启动期那一步）：
         #   不灌 ⇒ 检索恒空 ⇒ 每条用例都要反复换词再检索 ⇒ 打满工具步上限。
-        from app.kernel.importer import import_pack_documents
+        from app.agent.kernel.importer import import_pack_documents
         from app.packs.runtime import get_active_pack
 
         pack = get_active_pack()
@@ -281,7 +281,7 @@ async def _run(
             offset=offset,
             results_out=raw_results,
         )
-        from app.kernel.router import close_checkpointer
+        from app.agent.kernel.router import close_checkpointer
 
         await close_checkpointer()
         # ⭐ **逐条结果**也要进产物 —— 只有汇总百分比的话，

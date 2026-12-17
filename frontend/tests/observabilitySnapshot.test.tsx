@@ -69,7 +69,7 @@ const GOLDEN_YAML = join(
   '..',
   '..',
   'packs',
-  'it_support',
+  'equipment_ops',
   'eval',
   'golden.yaml',
 )

@@ -1,6 +1,6 @@
 """
 ================================================================
-测试: 重排预算（活路径 = app/kernel/knowledge.py::_rerank）
+测试: 重排预算（活路径 = app/agent/kernel/knowledge.py::_rerank）
 ================================================================
 背景:
   旧的 `hybrid_retrieve` 对 RRF 融合后的全部 20 个候选跑 CPU cross-encoder
@@ -29,7 +29,7 @@ import pytest
 @pytest.fixture
 def wired(monkeypatch):
     """把重排替身接到活路径上（真重排会加载数百 MB 权重，绝不能真跑）。"""
-    import app.retrieval.reranker as rr
+    import app.knowledge.retrieval.reranker as rr
 
     seen: dict = {}
 
@@ -62,7 +62,7 @@ def test_rerank_budget_equals_the_result_budget(wired, top_k):
     为什么: 候选有 20 条、结果只要 5 条 ⇒ 拿 20 当预算就是白烧 4 倍算力，
     而这段算力**全部计入 TTFT**（答案 LLM 开始之前）。
     """
-    from app.kernel.knowledge import _rerank
+    from app.agent.kernel.knowledge import _rerank
 
     out = _rerank("q", _candidates(15), top_k)
 
@@ -80,7 +80,7 @@ def test_search_documents_passes_its_result_budget(wired, monkeypatch):
 
     ⭐ 这条守的是"预算真的从入口传到重排"（中间任何一环改用别的数都会红）。
     """
-    from app.kernel.knowledge import search_documents
+    from app.agent.kernel.knowledge import search_documents
 
     from tests._retrieval_doubles import bm25_hit, make_row, wire_retrieval
 

@@ -182,7 +182,7 @@ def test_t5_every_pass_row_on_the_panel_is_parsed():
 def test_t6_reverse_broken_golden_total_is_caught():
     """反向: 把「用例总数」改成一个错的数 ⇒ 必须报 `golden_total`。"""
     broken = _replace_once(
-        _page_src(), "label: '用例总数', value: '48'", "label: '用例总数', value: '49'"
+        _page_src(), "label: '用例总数', value: '14'", "label: '用例总数', value: '15'"
     )
     vs = rp.snapshot_claim_violations(
         _claims(broken), golden_total=_golden_truth(), guard_titles=None

@@ -26,7 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.tasks.harness import (  # noqa: E402
+from app.agent.tasks.harness import (  # noqa: E402
     ACCEPT_FAILED,
     ACCEPT_PASS,
     ACCEPT_RETRY,

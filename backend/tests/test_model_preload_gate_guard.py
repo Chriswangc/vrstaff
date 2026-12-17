@@ -399,7 +399,7 @@ def test_no_request_path_bypasses_the_gate():
     调它 = 闸门形同虚设(而且没人会知道)。请求路径必须走
     `request_embedder()` / `request_reranker()`。
 
-    变红方式: 把 app/retrieval/reranker.py 改成调 `embedding_client._get_reranker()`。
+    变红方式: 把 app/knowledge/retrieval/reranker.py 改成调 `embedding_client._get_reranker()`。
     """
     offenders: list[str] = []
     allowed = {APP_ROOT / "utils" / "embedding_client.py"}

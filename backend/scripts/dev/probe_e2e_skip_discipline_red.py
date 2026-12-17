@@ -48,7 +48,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 FRONTEND_ROOT = REPO_ROOT / "frontend"
 
 GUARD_REL = "tests/e2eSkipDiscipline.test.ts"
-VICTIM_REL = "e2e/taskflow.spec.ts"
+#: S5 重构后旧 44 个 spec 全删 ⇒ 受害者换成新关键路径 spec（含同一锚点行）。
+VICTIM_REL = "e2e/chat.spec.ts"
 
 #: 每条变异：(名称, 目标文件, [(原文, 替换), ...])
 MUTATIONS: list[tuple[str, str, list[tuple[str, str]]]] = [

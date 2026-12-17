@@ -41,13 +41,8 @@ export const VIEW_OF = {
  * ⭐ 每条都必须**同名实**: 新名对应的是同一个 DOM 元素、同一份声明。
  */
 export const RENAMES = [
-  // ─────────── B1 · app.css (4) ───────────
-  { b: 1, old: 'app-block--d-flex-jc-center-pt-120', new: 'app-view-loading' },
   { b: 1, old: 'app-block-ai--d-flex-ai-center-jc-center-h-full', new: 'app-empty-state' },
   { b: 1, old: 'app-text--c-secondary', new: 'app-empty-hint' },
-  { b: 1, old: 'app-box--c-brand-text-ml-4-cur-pointer', new: 'app-empty-link' },
-
-  // ─────────── B1 · admin.css (43) ───────────
   { b: 1, old: 'code-text--ff-font-mono-fw-500', new: 'admin-code-title' },
   { b: 1, old: 'code-block-ml--ml-auto-d-inline-flex-g-8-ai-center', new: 'admin-code-extra' },
   { b: 1, old: 'code-row--d-flex-g-10', new: 'admin-code-line' },
@@ -87,8 +82,6 @@ export const RENAMES = [
   { b: 1, old: 'umenu-text--fs-xs-c-muted', new: 'admin-user-menu-role-hint' },
   { b: 1, old: 'umenu-block--mt-4-d-flex-g-4', new: 'admin-user-menu-roles' },
   { b: 1, old: 'umenu-block-maw--maw-120-ov-hidden-tov-ellipsis-ws-nowrap', new: 'admin-user-menu-name' },
-
-  // ─────────── B2 · knowledge.css (33) ───────────
   { b: 2, old: 'docdetail-col--d-flex-fd-col-g-space-4', new: 'knowledge-doc-detail' },
   { b: 2, old: 'docdetail-col-g--d-flex-fd-col-g-8', new: 'knowledge-doc-detail-meta' },
   { b: 2, old: 'docdetail-text--fs-sm-c-secondary', new: 'knowledge-doc-detail-meta-text' },
@@ -122,8 +115,6 @@ export const RENAMES = [
   { b: 2, old: 'rcfg-box-bdt--bdt-1px-solid-var-border-subtle-pt-10', new: 'knowledge-retrieval-permission-section' },
   { b: 2, old: 'rcfg-block--d-flex-ai-center-g-4-fw2-wrap-mb-8', new: 'knowledge-retrieval-permission-roles' },
   { b: 2, old: 'rcfg-block-d-2--d-inline-flex-ai-center-g-6-fs-sm-c-secondary-mr-12', new: 'knowledge-retrieval-permission-role-item' },
-
-  // ─────────── B3 · chat.css ① (1-40) ───────────
   { b: 3, old: 'chat-box--ml-auto-fs-xs-c-muted', new: 'chat-disclaimer-note' },
   { b: 3, old: 'chat-text--c-brand-fw-600-fs2-0-fs-xs', new: 'chat-source-index' },
   { b: 3, old: 'chat-row--fw-500-ov-hidden-tov-ellipsis-ws-nowrap', new: 'chat-source-title' },
@@ -137,21 +128,9 @@ export const RENAMES = [
   { b: 3, old: 'chat-box-maw--maw-chat-max-width-m-0-auto-p-24px-24px-12px', new: 'chat-content-column' },
   { b: 3, old: 'chat-block-fx-4--fx-1-mw-0', new: 'chat-stopped-note' },
   { b: 3, old: 'chat-box-mb--mb-10', new: 'chat-follow-up-prompts' },
-  { b: 3, old: 'eab-block-ai--d-flex-ai-center-g-space-2-mw-0', new: 'chat-activity-assignee' },
-  { b: 3, old: 'eab-text--fs-xs-c-muted', new: 'chat-activity-assignee-title' },
   { b: 3, old: 'side-text--fs-xs-c-muted', new: 'chat-sidebar-owner' },
-  { b: 3, old: 'eab-row--d-flex-ai-center-g-space-2-fs-xs-c-secondary', new: 'chat-activity-status' },
-  { b: 3, old: 'eab-row-ff--ff-font-mono-ov-hidden-tov-ellipsis-ws-nowrap', new: 'chat-activity-tool' },
-  { b: 3, old: 'eab-text-v--c-muted', new: 'chat-activity-running' },
   { b: 3, old: 'handoff-text-c--c-muted', new: 'chat-handoff-arrow' },
-  { b: 3, old: 'eab-block-lst--lst-none-m-0-p-0-d-flex-fd-col-g-4', new: 'chat-activity-action-list' },
   { b: 3, old: 'notif-block-g--lst-none-m-0-p-0-d-flex-fd-col-g-4', new: 'chat-notification-busy-list' },
-  { b: 3, old: 'eab-block-ai-2--d-flex-ai-baseline-g-space-2-fs-xs-mw-0', new: 'chat-activity-action-row' },
-  { b: 3, old: 'eab-box--ff-font-mono-fs2-0-mw-56', new: 'chat-activity-risk' },
-  { b: 3, old: 'eab-block-c--c-muted-ov-hidden-tov-ellipsis-ws-nowrap-mw-0', new: 'chat-activity-args' },
-  { b: 3, old: 'eab-text-c--c-warning-fs2-0', new: 'chat-activity-pending-label' },
-  { b: 3, old: 'eab-block-ff--ff-font-mono-mw-0-ov-hidden-tov-ellipsis-ws-nowrap', new: 'chat-activity-approval-tool' },
-  { b: 3, old: 'eab-text-fs2--c-muted-fs2-0', new: 'chat-activity-paused-note' },
   { b: 3, old: 'notif-col--d-flex-fd-col-g-space-4', new: 'chat-notification-drawer' },
   { b: 3, old: 'notif-text--fs-sm-c-secondary', new: 'chat-notification-streaming-note' },
   { b: 3, old: 'notif-text-c--fs-sm-c-muted', new: 'chat-notification-empty' },
@@ -162,15 +141,6 @@ export const RENAMES = [
   { b: 3, old: 'side-block--d-flex-fd-col-mw-0', new: 'chat-sidebar-conversation-item' },
   { b: 3, old: 'side-row--fs-sm-c-primary-ov-hidden-tov-ellipsis-ws-nowrap', new: 'chat-sidebar-conversation-title' },
   { b: 3, old: 'side-box--c-brand-mr-6', new: 'chat-sidebar-conversation-owner' },
-
-  // ─────────── B4 · chat.css ② (41-78) ───────────
-  // ⭐ 2026-12-09 视觉重构 (批次 1a): 本批原有 40 条, 其中 **17 条随死 UI 一起删除**
-  //   —— 思考面板的意图徽标 / 概率条 / 员工卡 / 步骤标题与描述、链路带的连接线 /
-  //   角色徽标 / 意图徽标 / 节点链, 读的都是后端**永不下发**的键
-  //   (`data.intent` / `data.kind` / `data.probabilities` / `data.entities` …)。
-  //   它们的 CSS 规则与组件引用已一并删除 ⇒ 对照表里的条目必须跟着摘掉,
-  //   否则守卫的「新名要有规则 + 要有引用」会指着一批已经不存在的类名报红。
-  //   ⚠️ 代价: 这 17 个旧机器名的「0 残留」覆盖随之消失 (已确认接受)。
   { b: 4, old: 'side-box-p--p-10px-12px-fs-sm-c-muted-ta-center', new: 'chat-sidebar-loading' },
   { b: 4, old: 'side-box-p-2--p-10px-12px-fs-xs-c-muted-ta-center', new: 'chat-sidebar-pagination-hint' },
   { b: 4, old: 'tp-text--fw-600', new: 'chat-thinking-actor-name' },
@@ -194,8 +164,6 @@ export const RENAMES = [
   { b: 4, old: 'handoff-block--d-flex-ai-center-g-space-2-mb-space-2', new: 'chat-handoff-head' },
   { b: 4, old: 'handoff-block-d--d-inline-block-w-5-h-5-mr-3-br-50pct-bg-warning', new: 'chat-handoff-pulse-dot' },
   { b: 4, old: 'handoff-box-mt--mt-8-fs-sm-c-muted', new: 'chat-handoff-service-time' },
-
-  // ─────────── B5 · workforce.css (59) ───────────
   { b: 5, old: 'dash-box--fs-text-md-c-muted-ml-6', new: 'workforce-kpi-relation-suffix' },
   { b: 5, old: 'dash-block--d-flex-ai-center-w-full-g-12', new: 'workforce-ranking-row' },
   { b: 5, old: 'dash-text--c-primary', new: 'workforce-dashboard-node-name' },
@@ -208,7 +176,6 @@ export const RENAMES = [
   { b: 5, old: 'skeleton--h-240', new: 'workforce-obs-dashboard-skeleton' },
   { b: 5, old: 'obs-box--p-var-space-2-0', new: 'workforce-obs-cost-panel' },
   { b: 5, old: 'obs-col--d-flex-fd-col-g-space-4', new: 'workforce-obs-column' },
-  { b: 5, old: 'obs-row--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3', new: 'workforce-metric-grid' },
   { b: 5, old: 'obs-row-gtc--d-grid-gtc-repeat-auto-fill-minmax-180px-1fr-g-space-3', new: 'workforce-golden-metric-grid' },
   { b: 5, old: 'skeleton--h-64-gc-1-1', new: 'workforce-obs-summary-skeleton' },
   { b: 5, old: 'obs-block-gc--gc-1-1', new: 'workforce-obs-summary-empty' },
@@ -244,109 +211,10 @@ export const RENAMES = [
   { b: 5, old: 'wf-text-fw--fw-600', new: 'workforce-transition-label' },
   { b: 5, old: 'wf-box--ml-8-op-0d65', new: 'workforce-event-actor' },
   { b: 5, old: 'wf-block-op-3--op-0d8', new: 'workforce-event-reason' },
-  { b: 5, old: 'obs-col--d-flex-fd-col-g-space-3', new: 'workforce-obs-funnel-column' },
   { b: 5, old: 'cost-text--c-primary-ff-font-mono', new: 'workforce-cost-model-name' },
   { b: 5, old: 'cost-text-v--c-primary', new: 'workforce-cost-calls' },
   { b: 5, old: 'cost-text-c--c-secondary-font-variant-numeric-tabular-nums', new: 'workforce-cost-tokens' },
   { b: 5, old: 'cost-text-font-variant-numeric--c-primary-font-variant-numeric-tabular-nums', new: 'workforce-cost-amount' },
-
-  // ─────────── B6 · employees.css ① (1-44) ───────────
-  { b: 6, old: 'chief-block-fx--fx-1-mw-240', new: 'employees-chief-intro' },
-  { b: 6, old: 'chief-text--fw-600-c-primary-fs-sm', new: 'employees-chief-assignment-title' },
-  { b: 6, old: 'chief-box-mt-2--mt-space-6', new: 'employees-chief-suggestions' },
-  { b: 6, old: 'chief-box-mw--mw-0', new: 'employees-chief-entry-label' },
-  { b: 6, old: 'ws-box-mw--mw-0', new: 'employees-workspace-table-cell' },
-  { b: 6, old: 'oed-box--mw-0', new: 'employees-office-drawer-body' },
-  { b: 6, old: 'chief-row-fs--fs-sm-fw-600-c-primary-ws-nowrap-ov-hidden-tov-ellipsis', new: 'employees-chief-entry-name' },
-  { b: 6, old: 'chief-row-fs-2--fs-xs-c-muted-ws-nowrap-ov-hidden-tov-ellipsis', new: 'employees-chief-entry-subtitle' },
-  { b: 6, old: 'chief-box-mt-3--mt-space-6-mb-space-4', new: 'employees-chief-shortcuts' },
-  { b: 6, old: 'chief-text-v--fs-sm-fw-600-c-primary', new: 'employees-chief-shortcut-label' },
-  { b: 6, old: 'avatar-row--d-block', new: 'employees-avatar' },
-  { b: 6, old: 'roster-block--d-flex-ai-start-g-12-mw-0', new: 'employees-roster-card-head' },
-  { b: 6, old: 'roster-block-fx--mw-0-fx-1', new: 'employees-roster-card-body' },
-  { b: 6, old: 'ws-block-mw--mw-0-fx-1', new: 'employees-workspace-header-body' },
-  { b: 6, old: 'roster-box--fs-sm-c-secondary-mt-space-1', new: 'employees-roster-card-title' },
-  { b: 6, old: 'roster-box-h--h-1-bg-border-subtle', new: 'employees-roster-card-divider' },
-  { b: 6, old: 'roster-block-m--m-0-d-flex-fd-col-g-8-mw-0', new: 'employees-roster-card-rows' },
-  { b: 6, old: 'roster-text-c--c-muted', new: 'employees-roster-cap-empty' },
-  { b: 6, old: 'ws-text-c-2--c-muted', new: 'employees-workspace-empty-note' },
-  { b: 6, old: 'roster-block-fw2--d-flex-fw2-wrap-g-space-2-mw-0', new: 'employees-roster-cap-chips' },
-  { b: 6, old: 'roster-text-c-2--c-secondary', new: 'employees-roster-handoff' },
-  { b: 6, old: 'stat-number--c-secondary', new: 'employees-roster-task-stat' },
-  { b: 6, old: 'ws-text-v--c-secondary', new: 'employees-workspace-empty-text' },
-  { b: 6, old: 'oed-text-c--c-secondary', new: 'employees-office-drawer-empty' },
-  { b: 6, old: 'office-text--c-secondary', new: 'employees-office-empty' },
-  { b: 6, old: 'roster-text-c-3--c-danger', new: 'employees-roster-task-failed' },
-  { b: 6, old: 'roster-block-g--d-flex-g-space-2-ai-baseline-mw-0', new: 'employees-roster-row' },
-  { b: 6, old: 'roster-box-fs2--fs2-0-w-32-fs-xs-c-muted-ls-0d04em', new: 'employees-roster-row-label' },
-  { b: 6, old: 'roster-box-m--m-0-mw-0-fs-sm', new: 'employees-roster-row-value' },
-  { b: 6, old: 'roster-text-c-4--c-brand-text', new: 'employees-roster-chat-link' },
-  { b: 6, old: 'office-text-c-2--c-brand-text', new: 'employees-office-profile-hint' },
-  { b: 6, old: 'roster-box-mb--mb-space-5', new: 'employees-roster-skeleton' },
-  { b: 6, old: 'skeleton--w-128-h-24', new: 'employees-roster-skeleton-title' },
-  { b: 6, old: 'roster-row--d-grid-gtc-repeat-auto-fill-minmax-300px-1fr-g-space-4', new: 'employees-roster-grid' },
-  { b: 6, old: 'roster-block-mb--d-flex-g-12-mb-space-3', new: 'employees-roster-skeleton-row' },
-  { b: 6, old: 'skeleton--w-48-h-48-fs2-0', new: 'employees-roster-skeleton-avatar' },
-  { b: 6, old: 'roster-block-fx-2--fx-1-pt-2', new: 'employees-roster-skeleton-body' },
-  { b: 6, old: 'skeleton--w-58pct-h-16-mb-8', new: 'employees-roster-skeleton-line-lg' },
-  { b: 6, old: 'skeleton--w-42pct-h-12', new: 'employees-roster-skeleton-line-md' },
-  { b: 6, old: 'skeleton--h-12-mb-8', new: 'employees-roster-skeleton-line-sm' },
-  { b: 6, old: 'skeleton--w-86pct-h-12', new: 'employees-roster-skeleton-line-lg-2' },
-  { b: 6, old: 'roster-box-h-2--h-1-bg-border-subtle-m-var-space-3-0', new: 'employees-roster-skeleton-divider' },
-  { b: 6, old: 'skeleton--w-64pct-h-11', new: 'employees-roster-skeleton-line-md-2' },
-  { b: 6, old: 'roster-block-ai--d-flex-ai-baseline-jc-between-mb-space-5', new: 'employees-roster-section-head' },
-  { b: 6, old: 'roster-text-fs--fs-sm-c-muted', new: 'employees-roster-section-hint' },
-
-  // ─────────── B7 · employees.css ② (45-88) ───────────
-  { b: 7, old: 'ws-text-c--fs-sm-c-muted', new: 'employees-workspace-section-hint' },
-  { b: 7, old: 'oed-text-fs-5--fs-sm-c-muted', new: 'employees-office-cap-empty' },
-  { b: 7, old: 'ws-block--d-flex-fd-col-h-full-mh-0', new: 'employees-workspace-page' },
-  { b: 7, old: 'ws-block-ai--d-flex-ai-baseline-g-space-2-mw-0', new: 'employees-workspace-header' },
-  { b: 7, old: 'ws-text--fs-sm-c-secondary', new: 'employees-workspace-title' },
-  { b: 7, old: 'oed-text-fs-3--fs-sm-c-secondary', new: 'employees-office-description' },
-  { b: 7, old: 'ws-block-fx--fx-1-mh-0-ov-hidden', new: 'employees-workspace-tabs' },
-  { b: 7, old: 'ws-block-ov--h-full-mh-0-ov-hidden-d-flex', new: 'employees-workspace-dialog-body' },
-  { b: 7, old: 'ws-block-fx-2--fx-1-mw-0-mh-0', new: 'employees-workspace-dialog' },
-  { b: 7, old: 'ws-col--d-flex-fd-col-g-16', new: 'employees-workspace-task-column' },
-  { b: 7, old: 'ws-row--d-flex-jc-between', new: 'employees-workspace-section-head' },
-  { b: 7, old: 'ws-row-d--d-grid-gtc-repeat-auto-fit-minmax-360px-1fr-g-16', new: 'employees-workspace-columns' },
-  { b: 7, old: 'ws-block-d--d-block-mw-0-ov-hidden-tov-ellipsis', new: 'employees-workspace-task-title' },
-  { b: 7, old: 'ws-text-fs--fs-xs', new: 'employees-workspace-status' },
-  { b: 7, old: 'oed-text-fs-4--fs-xs', new: 'employees-office-task-status' },
-  { b: 7, old: 'ws-text-ff--ff-font-mono-fs-xs', new: 'employees-workspace-tool-name' },
-  { b: 7, old: 'ws-text-fs-2--fs-xs-c-secondary', new: 'employees-workspace-action-label' },
-  { b: 7, old: 'ws-text-v-2--fs-sm', new: 'employees-workspace-transition-status' },
-  { b: 7, old: 'oed-text-fs-2--fs-sm', new: 'employees-office-work-state' },
-  { b: 7, old: 'ws-col-g--d-flex-fd-col-g-8', new: 'employees-workspace-actions-column' },
-  { b: 7, old: 'ws-block-jc--d-flex-jc-center-p-space-8', new: 'employees-workspace-actions-loading' },
-  { b: 7, old: 'ws-block-bd--bd-1px-solid-var-border-subtle-bg-bg-hover-br-radius-md', new: 'employees-workspace-action-card' },
-  { b: 7, old: 'ws-block-fs-2--fs-sm-mw-0-ov-hidden-tov-ellipsis-ws-nowrap', new: 'employees-workspace-action-title' },
-  { b: 7, old: 'ws-row-ai--d-flex-ai-center-g-space-2-fs2-0', new: 'employees-workspace-action-count' },
-  { b: 7, old: 'stat-number--fs-xs-c-muted', new: 'employees-workspace-action-steps' },
-  { b: 7, old: 'oed-text-fs--fs-xs-c-muted', new: 'employees-office-detail-title' },
-  { b: 7, old: 'ws-box-p--p-0-12px-12px', new: 'employees-workspace-action-body' },
-  { b: 7, old: 'oed-text--fw-600-fs-base', new: 'employees-office-detail-name' },
-  { b: 7, old: 'oed-block-jc--d-flex-jc-center-p-48px-0', new: 'employees-office-loading' },
-  { b: 7, old: 'oed-text-c-2--c-muted-fs-xs', new: 'employees-office-error' },
-  { b: 7, old: 'oed-row--d-flex-ai-center-g-8-fw2-wrap', new: 'employees-office-state-row' },
-  { b: 7, old: 'oed-row-g--d-flex-fw2-wrap-g-space-2', new: 'employees-office-cap-list' },
-  { b: 7, old: 'oed-box-mt--mt-space-3-fs-sm-c-secondary', new: 'employees-office-handoff' },
-  { b: 7, old: 'oed-row-g-2--d-flex-g-space-5', new: 'employees-office-stat-row' },
-  { b: 7, old: 'oed-box-pt--pt-space-2', new: 'employees-office-footer' },
-  { b: 7, old: 'oed-col--d-flex-fd-col-g-space-2', new: 'employees-office-section' },
-  { b: 7, old: 'oed-text-fs-6--fs-xs-c-muted-ls-0d02em', new: 'employees-office-section-title' },
-  { b: 7, old: 'oed-col-g--d-flex-fd-col-g-2', new: 'employees-office-stat' },
-  { b: 7, old: 'stat-number--fs-lg', new: 'employees-office-stat-value' },
-  { b: 7, old: 'emppage-block--pos-rel-h-full-ov-auto', new: 'employees-page' },
-  { b: 7, old: 'emppage-block-pos--pos-abs-inset-0-w-full-h-full-pe-none-op-0d5', new: 'employees-page-graph-backdrop' },
-  { b: 7, old: 'office-text-c--c-muted-fs-sm', new: 'employees-office-state-error' },
-  { b: 7, old: 'skeleton--w-full-h-full', new: 'employees-office-desk-skeleton' },
-  // 清单外的第 306 条: UX-v6 阶段一的**机器判据漏掉**的一条 ——
-  // `chief-box-ml--db-mt-space-1-fs-xs-c-muted` 的 slug 头是 `db` (display:block),
-  // codemod 缩写表里没有它 ⇒ 拆分器判成"人写的语义名" ⇒ 没进 c 类 307 条。
-  // 但它显然是机器串 (`db-mt-space-1-fs-xs-c-muted` = display:block;margin-top:…;
-  // font-size:…;color:…) ⇒ 一并改名, 否则样式层仍留着一条乱码。
-  { b: 7, old: 'chief-box-ml--db-mt-space-1-fs-xs-c-muted', new: 'employees-chief-shortcut-desc' },
 ]
 
 /**

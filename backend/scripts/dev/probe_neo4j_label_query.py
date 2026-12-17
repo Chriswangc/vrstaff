@@ -55,7 +55,7 @@ VARIANTS = [
 
 
 def main() -> int:
-    from app.kg.queries import get_neo4j_driver
+    from app.knowledge.kg.queries import get_neo4j_driver
 
     d = get_neo4j_driver()
     d.verify_connectivity()

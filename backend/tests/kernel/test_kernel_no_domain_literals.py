@@ -13,7 +13,7 @@
     这行代码在 IT 域完全正常，在 HR 域就是错的，而且**没有任何报错**。
 
 本守卫扫描:
-    · `app/kernel/**`   —— 单 agent 内核（必须完全领域无关）
+    · `app/agent/kernel/**`   —— 单 agent 内核（必须完全领域无关）
     · `app/packs/**`    —— 领域包**契约层**（不含 it_support 包本身）
 
 ⭐ 扫描口径只认**产品/垂类特有的字面量**（产品名、系统名、组名、热线号码…），
@@ -33,8 +33,8 @@ if str(BACKEND_ROOT) not in sys.path:
 
 _APP_DIR = BACKEND_ROOT / "app"
 
-#: 扫描目录（相对 `app/`）。
-SCAN_DIRS = ("kernel", "packs")
+#: 扫描目录（相对 `app/`）—— 内核 / 编排 / 校验 / 工具层必须完全领域无关。
+SCAN_DIRS = ("agent/kernel", "agent/orchestration", "agent/validation", "agent/tools", "packs")
 
 #: ⭐ 领域字面量黑名单（**产品/垂类特有**的措辞）。
 #:
@@ -67,9 +67,6 @@ def _scan_files() -> list[Path]:
             if not path.is_file():
                 continue
             if path.suffix not in {".py", ".json", ".yaml", ".yml"}:
-                continue
-            # ⭐ 领域包**自己**当然含领域字面量（那就是它的内容）
-            if "it_support" in path.parts:
                 continue
             out.append(path)
     return out

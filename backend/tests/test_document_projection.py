@@ -157,7 +157,7 @@ class TestCheckerCallSitesUseAdapter:
         读取侧若接受逗号分隔裸串, 就把写入的容错带进了权限判定;
         反过来若让读取侧严格而写入侧也严格, 人工填写的黑名单会静默丢失。
         """
-        ingest = (APP_DIR / "ingestion" / "ingest.py").read_text(encoding="utf-8")
+        ingest = (APP_DIR / "knowledge" / "ingestion" / "ingest.py").read_text(encoding="utf-8")
         assert "def _parse_id_list" in ingest, "写入侧的宽松解析应留在 ingest.py"
 
         adapter = (APP_DIR / "permissions" / "row_adapter.py").read_text(encoding="utf-8")

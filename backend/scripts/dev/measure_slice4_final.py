@@ -162,7 +162,7 @@ def _e2e_cases() -> int:
 # ── 工具：内核图 / 状态键 / 领域字面量 ──────────────────────────────────
 def _kernel_graph() -> tuple[int, int]:
     """(业务节点数, 边数) —— **构建真的图**后数（AST 数会低估）。"""
-    from app.kernel import graph as kernel_graph
+    from app.agent.kernel import graph as kernel_graph
 
     g = kernel_graph.build_kernel_graph().get_graph()
     nodes = set(g.nodes) - {"__start__", "__end__"}
@@ -171,7 +171,7 @@ def _kernel_graph() -> tuple[int, int]:
 
 def _state_keys() -> int:
     """状态键数 —— AST 读 `KernelState` 的带注解赋值。"""
-    path = BACKEND_ROOT / "app" / "kernel" / "state.py"
+    path = BACKEND_ROOT / "app" / "agent" / "kernel" / "state.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name == "KernelState":

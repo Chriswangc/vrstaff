@@ -185,7 +185,7 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
   it('扫描器本身有效: 它看得见 className 里的类名, 也认得 CSS 规则', () => {
     expect(SOURCE_CLASSES.size, '没扫到任何 className —— 扫描路径失效了(守卫会假绿)').toBeGreaterThan(50)
     expect(CSS_CLASSES.size).toBeGreaterThan(50)
-    expect(CSS_CLASSES.has('office-desk-art')).toBe(true)
+    expect(CSS_CLASSES.has('ops-page')).toBe(true)
   })
 
   it('⭐⭐ 每个类名都有规则 (或已登记豁免)', () => {
@@ -210,29 +210,14 @@ describe('⭐⭐ 源码里的类名不许"有类名无规则" (PRD F-13-c)', () 
     expect(empty, '这些豁免没写理由').toEqual([])
   })
 
-  it('⭐ 本批点名的 6 个类名已逐条处置 (不再是有类名无规则)', () => {
-    // 补规则的 6 个（module-switch-label: ModuleSwitch 随双模块切换恢复，
-    // 规则在 shell.css 的 .module-switch-label）
-    const fixed = [
-      'workforce-obs-funnel-column',
-      'admin-user-menu-role-hint',
-      'office-desk-skeleton',
-      'office-chair',
-      'office-mug',
-      'module-switch-label',
-    ]
-    const still = fixed.filter((n) => !explained(n))
-    expect(still, '这些类名还没被处置').toEqual([])
-    // 删类名的 3 个 (office-desk-art-empty 已从组件里删掉;
-    //   dag-legend-sample / workforce-dag-fit-button 随 DAG 编排画布整块删除而消失)
-    for (const gone of [
-      'office-desk-art-empty',
-      'dag-legend-sample',
-      'workforce-dag-fit-button',
-    ]) {
+  it('⭐ S5 新工作台类名都有规则; 已退役模块的类名不再出现在源码里', () => {
+    for (const name of ['ops-page', 'ops-card', 'device-detail', 'agent-activity', 'contract-meta']) {
+      expect(explained(name), `${name} 应有规则`).toBe(true)
+    }
+    for (const gone of ['office-desk-art', 'chief-card-grid', 'employees-roster-grid']) {
       expect(
         SOURCE_CLASSES.has(gone),
-        `${gone} 已删类名(不该再出现在组件里)`,
+        `${gone} 已随旧模块删除(不该再出现在组件里)`,
       ).toBe(false)
     }
   })

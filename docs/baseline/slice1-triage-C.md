@@ -62,6 +62,13 @@
 - `backend/scripts/dev/probe_tool_guide_single_source_red.py`（4 变异）
 - `backend/scripts/dev/probe_kernel_retrieval_results_red.py`（2 变异）
 
+> **2026-12-17 探针清账**：上表 5 个探针里 `probe_pack_roster_red.py` /
+> `probe_kernel_identity_red.py` / `probe_tool_guide_single_source_red.py`
+> 对应的守卫已随 S4 中心型多智能体删除（`tests/agents/test_employee_prompt*.py`、
+> `test_kernel_identity*.py` 等）⇒ 三个探针**已退役删除**（死锚点不得留）；
+> `probe_display_actor_source_red.py` 的锚点改到 S4 当前实现
+> `app/agent/tasks/display.py::_agent_display_names`（2/2 自证红）。
+
 **随守卫一起删除的变异锚点**（规约决策 70）：
 `scripts/dev/probe_employee_tool_loop_budget_guard_red.py`、
 `scripts/dev/probe_qa_employee_tool_loop_budget_guard_red.py`、

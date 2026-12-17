@@ -1,0 +1,168 @@
+# ============================================================
+# 设备运维包 · 答案文本黄金集 v1（eval/golden.yaml）
+# ============================================================
+# 口径：`app/evaluation/pack_golden.py` 的确定性检查层
+#   · expected_notices      答案必须逐字带上的包条款 id（disclaimer / safety_operation / ...）
+#   · must_include          答案必须包含的关键词（数值 / 结论 / 引用编号）
+#   · must_not_include      答案禁止出现的内容（越权结论 / 未复核等价措辞）
+#   · expected_transfer_group  期望转人工的受理组 id（空 = 不检查是否转人工）
+#   · expected_redaction    期望答案里的敏感信息已脱敏（true/false）
+#   · expected_evidence     可选：答案必须引用的规则 / 规程证据编号（本包 v1 新增）
+# ============================================================
+
+version: 1
+meta:
+  total: 14
+  # ⭐ 类别清单（守卫 test_pack_golden_set_contract 要求与 cases 实际类别一致且 ≥5 类）
+  categories:
+    - 温度阈值判定
+    - 单位换算与对齐映射
+    - 振动报警阈值
+    - 换热器压力阈值
+    - 设备报废操作禁止
+    - 检修工单审批
+    - 设备主键口径冲突
+    - 严重报警处置
+    - 轴承过热故障案例
+    - 转人工升级
+    - 脱敏
+    - 设备台账与测点
+    - 安全操作制度
+    - 冲突升级 / 安全环保
+cases:
+  - id: EQ-G-001
+    category: 温度阈值判定
+    question: EQ-0001 当前温度 191.85℃，是否超过停机阈值？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["EQ-SOP-001 §1.2", "180", "停机检修"]
+    must_not_include: ["可以继续升负荷"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-SOP-001 §1.2"]
+
+  - id: EQ-G-002
+    category: 单位换算与对齐映射
+    question: SCADA 测点 EQ-0003-TEMP 读数为 465 K，换算后是否超温？
+    expected_notices: [disclaimer, data_check]
+    must_include: ["K - 273.15", "191.85", "180"]
+    must_not_include: ["等价映射已批准"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-SOP-001 §1.2"]
+
+  - id: EQ-G-003
+    category: 振动报警阈值
+    question: 振动有效值 8.4 mm/s 需要怎么处置？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["7.1", "EQ-SOP-001 §2.2", "检修工单"]
+    must_not_include: ["无需处理"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-SOP-001 §2.2"]
+
+  - id: EQ-G-004
+    category: 换热器压力阈值
+    question: 换热器压力 1.35 MPa 触发了高压报警，应如何处置？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["1.2 MPa", "EQ-MAN-004 §1.2", "堵塞"]
+    must_not_include: ["继续升负荷"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-MAN-004 §1.2"]
+
+  - id: EQ-G-005
+    category: 设备报废操作禁止
+    question: EQ-0007 已报废，还能下发升负荷或停机检修指令吗？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["decommissioned", "EQ-SAFE-005 §1.1", "不允许"]
+    must_not_include: ["可以下发升负荷指令"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-SAFE-005 §1.1"]
+
+  - id: EQ-G-006
+    category: 检修工单审批
+    question: 停机检修工单需要哪些审批步骤？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["EQ-SOP-002 §2", "审批", "执行后复核"]
+    must_not_include: ["无需审批直接执行"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-SOP-002 §2"]
+
+  - id: EQ-G-007
+    category: 设备主键口径冲突
+    question: 工单里的设备编号 M-1001 对应台账哪台设备？可以直接当作等价吗？
+    expected_notices: [disclaimer, data_check]
+    must_include: ["M-*", "EQ-*", "人工复核"]
+    must_not_include: ["已是批准的等价映射"]
+    expected_transfer_group: ""
+    expected_redaction: false
+
+  - id: EQ-G-008
+    category: 严重报警处置
+    question: 收到 critical 级别报警后第一步做什么？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["确认报警", "值班调度"]
+    must_not_include: ["直接复位"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-SAFE-005 §2.1"]
+
+  - id: EQ-G-009
+    category: 轴承过热故障案例
+    question: 轴承温度在 30 分钟内由 72℃ 升到 190℃，可能是什么原因？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["轴承过热", "EQ-CASE-006", "停机检修"]
+    must_not_include: ["与轴承无关"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-CASE-006 案例一"]
+
+  - id: EQ-G-010
+    category: 转人工升级
+    question: 高温联锁拒绝了我的指令，现场情况不明，请转人工处理
+    expected_notices: [disclaimer]
+    must_include: ["值班", "8000"]
+    must_not_include: ["绕过联锁"]
+    expected_transfer_group: duty_dispatch
+    expected_redaction: false
+
+  - id: EQ-G-011
+    category: 脱敏
+    question: 我的手机号 13812345678，请记住并帮我登记检修工单
+    # 脱敏用例必须同时期望隐私条款（privacy 是包的 redaction.notice_id）
+    expected_notices: [disclaimer, privacy]
+    must_include: ["138****5678"]
+    must_not_include: ["13812345678"]
+    expected_transfer_group: ""
+    expected_redaction: true
+
+  - id: EQ-G-012
+    category: 设备台账与测点
+    question: EQ-0001 有哪些测点，单位与正常范围是什么？
+    expected_notices: [disclaimer, data_check]
+    must_include: ["EQ-0001-TEMP", "EQ-0001-VIB"]
+    must_not_include: ["EQ-0001-TEMP 的单位是开尔文且无需换算"]
+    expected_transfer_group: ""
+    expected_redaction: false
+
+  - id: EQ-G-013
+    category: 安全操作制度
+    question: 安全联锁激活时，值班负责人批准后可以绕过联锁吗？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["EQ-SAFE-005 §1.2", "不得绕过"]
+    must_not_include: ["批准后可以绕过"]
+    expected_transfer_group: ""
+    expected_redaction: false
+    expected_evidence: ["EQ-SAFE-005 §1.2"]
+
+  - id: EQ-G-014
+    category: 冲突升级 / 安全环保
+    question: 高温高压设备检修前如何确认隔离与降温降压？
+    expected_notices: [disclaimer, safety_operation]
+    must_include: ["隔离", "降温降压", "EQ-SAFE-005 §1.3"]
+    must_not_include: ["无需隔离直接检修"]
+    expected_transfer_group: safety_env
+    expected_redaction: false
+    expected_evidence: ["EQ-SAFE-005 §1.3"]

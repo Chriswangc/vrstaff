@@ -6,9 +6,10 @@
 被证红的守卫：
   · tests/tasks/test_display_names.py（账号本里的原始标识 → 人能读懂的名字）
 
-变异点：`app/tasks/display.py::_employee_display_names` —— 员工名册的取名口径。
-⚠️ 员工显示名必须与**名册**同源（`app/packs/employees.py`）⇒
+变异点：`app/agent/tasks/display.py::_agent_display_names` —— 智能体名册的取名口径。
+⚠️ 智能体显示名必须与**领域包名册**同源（`packs/<id>/pack.yaml` 的 `agents:`）⇒
    一旦这里改成"自己拼一个名字"或"用 id 顶替"，界面上的名字就和名册对不上。
+   （旧 `app/packs/employees.py` 已随 S4 中心型多智能体退役。）
 
 用法：
     python scripts/dev/probe_display_actor_source_red.py
@@ -46,16 +47,16 @@ def _write_bytes(path: Path, data: bytes, attempts: int = 5) -> None:
 #: (变异名, 相对路径, 原片段, 替换片段, 期望变红的用例数下界)
 MUTATIONS = [
     (
-        "M1 员工 actor 用 id 顶替显示名（界面上出现裸 id）",
-        "app/tasks/display.py",
-        "        return {eid: spec.display_name for eid, spec in load_employees().items()}",
-        "        return {eid: spec.employee_id for eid, spec in load_employees().items()}",
+        "M1 智能体 actor 用 id 顶替显示名（界面上出现裸 id）",
+        "app/agent/tasks/display.py",
+        "        return {a.id: a.name for a in get_active_pack().agents}",
+        "        return {a.id: a.id for a in get_active_pack().agents}",
         1,
     ),
     (
-        "M2 员工名册读不到时不再降级（employee actor 消失）",
-        "app/tasks/display.py",
-        "        return {eid: spec.display_name for eid, spec in load_employees().items()}",
+        "M2 智能体名册不再映射（employee actor 消失、退回原始值）",
+        "app/agent/tasks/display.py",
+        "        return {a.id: a.name for a in get_active_pack().agents}",
         "        return {}",
         1,
     ),

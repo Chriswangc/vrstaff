@@ -245,13 +245,13 @@ describe('抽屉家族 · 统一契约 (8-W)', () => {
     //   ⇒ 「每个值都是 min(x, 100vw)」这条判据实际只检查了 5 个键里的 1 个
     //   ⇒ 别的键写死像素也会全绿 ⇒ **判据失明**。
     //   ⇒ 这条自证把「提取器看得见几个键」钉死(提取器失明 = 判据失明)。
-    // ⭐⭐ 2026-12-10 本体模块: 新增第 6 种抽屉 kind `ontology-detail`
-    //   ⇒ 这张键表同步加一条 (加漏了 ⇒ 宽度判据对本体抽屉失明)。
+    // ⭐⭐ 2026-12-16 S5: 虚拟办公室 employee 与旧 AO ontology-detail 退役,
+    //   新增设备详情 device。
     const entries = drawerWidths()
     expect(
       Object.keys(entries).sort(),
       '宽度提取器漏了键 ⇒ 宽度判据只看了一部分(判据失明 ⇒ 守卫假绿)',
-    ).toEqual(['document', 'employee', 'graph', 'notification', 'ontology-detail', 'retrieval-config'])
+    ).toEqual(['device', 'document', 'graph', 'notification', 'retrieval-config'])
   })
 
   it('⭐⭐⭐ 每一个抽屉外壳都接了 **ESC 兜底** (useDrawerEscape)', () => {

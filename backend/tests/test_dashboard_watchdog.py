@@ -141,7 +141,7 @@ class TestNeo4jStatsWatchdog:
 
     def test_hanging_query_degrades_instead_of_blocking_forever(self, monkeypatch, short_budget):
         """故障形态的核心守卫: 不返回的查询也必须在预算内给出降级值。"""
-        monkeypatch.setattr("app.kg.queries.get_neo4j_driver", lambda: _NeverReturnsDriver())
+        monkeypatch.setattr("app.knowledge.kg.queries.get_neo4j_driver", lambda: _NeverReturnsDriver())
 
         started = time.perf_counter()
         stats = self._call_with_deadline(dashboard._neo4j_stats, 10.0)
@@ -168,7 +168,7 @@ class TestNeo4jStatsWatchdog:
 
     def test_fast_failure_still_degrades(self, monkeypatch, short_budget):
         """原有语义不变: 抛异常也要降级, 不能因为加了看门狗就变成抛给用户。"""
-        monkeypatch.setattr("app.kg.queries.get_neo4j_driver", lambda: _ExplodingDriver())
+        monkeypatch.setattr("app.knowledge.kg.queries.get_neo4j_driver", lambda: _ExplodingDriver())
 
         assert dashboard._neo4j_stats() == {
             "node_count": 0,
@@ -180,7 +180,7 @@ class TestNeo4jStatsWatchdog:
 
     def test_normal_result_passes_through_untouched(self, monkeypatch, short_budget):
         """看门狗只管兜底, 绝不能篡改正常结果。"""
-        monkeypatch.setattr("app.kg.queries.get_neo4j_driver", lambda: _GoodDriver())
+        monkeypatch.setattr("app.knowledge.kg.queries.get_neo4j_driver", lambda: _GoodDriver())
 
         stats = dashboard._neo4j_stats()
 
@@ -194,7 +194,7 @@ class TestNeo4jStatsWatchdog:
 
     def test_timeout_is_observable(self, monkeypatch, short_budget, caplog):
         """降级必须**可观测**: 静默降级会让排障方向被带偏(AGENTS.md 约定 #14)。"""
-        monkeypatch.setattr("app.kg.queries.get_neo4j_driver", lambda: _NeverReturnsDriver())
+        monkeypatch.setattr("app.knowledge.kg.queries.get_neo4j_driver", lambda: _NeverReturnsDriver())
 
         with caplog.at_level("WARNING"):
             # ⚠️ 同样必须走限时调用: 直接调在看门狗被删掉时会挂死, 那就没有断言了

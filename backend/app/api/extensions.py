@@ -47,7 +47,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import UserContext, get_current_user, require_permission
 from app.packs.runtime import get_active_pack
-from app.packs.toolbinding import bound_roles, server_binding, server_configs
+from app.agent.tools.toolbinding import bound_roles, server_binding, server_configs
 from app.storage import dbx
 
 logger = logging.getLogger(__name__)
@@ -246,7 +246,7 @@ async def probe_server(
             "error": binding.error,
         }
     else:
-        from app.retrieval.mcp_client import probe_mcp_server
+        from app.agent.tools.mcp_client import probe_mcp_server
 
         out = await probe_mcp_server(binding.config)
         if out.get("ok"):

@@ -151,7 +151,7 @@ class TestFakesMirrorTheRealDriver:
             def session(self):
                 return _Session()
 
-        import app.kg.queries as kg_queries
+        import app.knowledge.kg.queries as kg_queries
 
         original = kg_queries.get_neo4j_driver
         kg_queries.get_neo4j_driver = lambda: _Driver()

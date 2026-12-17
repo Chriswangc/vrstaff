@@ -37,7 +37,7 @@ def make_row(
 ) -> dict:
     """造一条 pgvector **行式**结果。
 
-    ⭐ 行契约（`app/retrieval/vector_store.py::_row_to_vector_row`）：
+    ⭐ 行契约（`app/knowledge/retrieval/vector_store.py::_row_to_vector_row`）：
        `{"id", "document", "distance", "metadata"}`；
        `distance` 是余弦距离（越小越近）⇒ 上层用 `1 - distance` 换算成分数。
 
@@ -306,16 +306,16 @@ def bm25_hit(chunk_id: str, text: str = "命中内容", score: float = 0.5, name
 
 
 def install_vector_store(monkeypatch, store: FakeVectorStore) -> FakeVectorStore:
-    """把向量库替身接到活路径上（`app.retrieval.vector_store.get_vector_store`）。"""
-    import app.retrieval.vector_store as vs
+    """把向量库替身接到活路径上（`app.knowledge.retrieval.vector_store.get_vector_store`）。"""
+    import app.knowledge.retrieval.vector_store as vs
 
     monkeypatch.setattr(vs, "get_vector_store", lambda: store)
     return store
 
 
 def install_bm25(monkeypatch, index: FakeBM25) -> FakeBM25:
-    """把 BM25 替身接到活路径上（`app.retrieval.bm25.get_bm25`）。"""
-    import app.retrieval.bm25 as bm
+    """把 BM25 替身接到活路径上（`app.knowledge.retrieval.bm25.get_bm25`）。"""
+    import app.knowledge.retrieval.bm25 as bm
 
     monkeypatch.setattr(bm, "get_bm25", lambda: index)
     return index
@@ -356,11 +356,11 @@ def fake_reranker(scores: list[float]):
 
 
 def install_reranker(monkeypatch, rerank) -> None:
-    """把重排替身接到活路径上（`app.retrieval.reranker.rerank`）。
+    """把重排替身接到活路径上（`app.knowledge.retrieval.reranker.rerank`）。
 
-    ⚠️ `app/kernel/knowledge.py::_rerank` 是在**函数体内** import 重排器的
+    ⚠️ `app/agent/kernel/knowledge.py::_rerank` 是在**函数体内** import 重排器的
        ⇒ 补丁打在模块属性上才拦得住。
     """
-    import app.retrieval.reranker as rr
+    import app.knowledge.retrieval.reranker as rr
 
     monkeypatch.setattr(rr, "rerank", rerank)

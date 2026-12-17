@@ -112,10 +112,18 @@ def test_valid_pack_loads_without_errors(tmp_path: Path) -> None:
         ({"safety": {"notices": [
             {"id": "dup", "text": "x"}, {"id": "dup", "text": "y"}]}},
          "safety.notices[1].id"),
-        ({"employees": [{"id": "a", "name": "A", "handoff_to": ["ghost"]}]},
-         "employees[0].handoff_to[0]"),
-        ({"employees": [{"id": "a", "name": "A", "handoff_to": ["a"]}]},
-         "employees[0].handoff_to"),
+        ({"agents": [{"id": "a", "name": "A", "role": "supervisor",
+                      "can_dispatch": ["ghost"]}]},
+         "agents[0].can_dispatch[0]"),
+        ({"agents": [{"id": "a", "name": "A", "role": "supervisor",
+                      "can_dispatch": ["a"]}]},
+         "agents[0].can_dispatch[0]"),
+        ({"agents": [{"id": "a", "name": "A", "role": "supervisor",
+                      "tools": ["ghost"]}]},
+         "agents[0].tools[0]"),
+        ({"agents": [{"id": "a", "name": "A", "role": "supervisor"},
+                     {"id": "b", "name": "B", "role": "supervisor"}]},
+         "agents"),
     ],
 )
 def test_invalid_pack_is_rejected_with_field_level_reason(
@@ -150,44 +158,39 @@ def test_pack_errors_carry_no_empty_field(tmp_path: Path) -> None:
         assert err.message, f"错误没有说明: {err}"
 
 
-def test_handoff_cycle_is_rejected_but_length_two_roundtrip_is_allowed(
+def test_agents_specialist_cannot_dispatch_and_no_supervisor_is_rejected(
     tmp_path: Path,
 ) -> None:
-    """长度 2 的往返（a→b→a）合法；有向回路（a→b→c→a）必须被拒。
-
-    ⭐ 长度 2 的往返是**现实需求**（两个岗位互相转办）——
-    曾经不区分两者，唯一符合直觉的 handoff 配置在加载期直接起不来。
-    """
+    """S4 多智能体名册：只有 supervisor 能分派；有 agents 时必须恰好一个主管。"""
     loader, models, _ = _api()
-    ok = loader.load_pack(
+    bad_dispatch = loader.load_pack(
         _write_pack(
             tmp_path,
             _minimal_manifest(
-                employees=[
-                    {"id": "a", "name": "A", "handoff_to": ["b"]},
-                    {"id": "b", "name": "B", "handoff_to": ["a"]},
+                agents=[
+                    {"id": "a", "name": "A", "role": "specialist", "can_dispatch": ["b"]},
+                    {"id": "b", "name": "B", "role": "specialist"},
                 ]
             ),
-            dirname="it_support",
         )
     )
-    assert isinstance(ok, models.Pack), f"长度 2 的往返不该被拒: {ok}"
+    assert isinstance(bad_dispatch, models.PackErrors)
+    assert any(
+        e.field == "agents[0].can_dispatch" and "supervisor" in e.message
+        for e in bad_dispatch.field_errors
+    ), bad_dispatch
 
-    bad = loader.load_pack(
+    no_supervisor = loader.load_pack(
         _write_pack(
             tmp_path,
             _minimal_manifest(
-                employees=[
-                    {"id": "a", "name": "A", "handoff_to": ["b"]},
-                    {"id": "b", "name": "B", "handoff_to": ["c"]},
-                    {"id": "c", "name": "C", "handoff_to": ["a"]},
-                ]
+                agents=[{"id": "a", "name": "A", "role": "specialist"}]
             ),
             dirname="it_support",
         )
     )
-    assert isinstance(bad, models.PackErrors), "有向回路必须被拒"
-    assert any("成环" in e.message for e in bad.field_errors)
+    assert isinstance(no_supervisor, models.PackErrors)
+    assert any(e.field == "agents" for e in no_supervisor.field_errors), no_supervisor
 
 
 def test_pack_id_must_match_directory_name(tmp_path: Path) -> None:
@@ -216,8 +219,8 @@ def test_redaction_must_mask_vectors_are_enforced() -> None:
     （≥4 位）不得原样残留 —— 后者才抓得住"掩码只盖住一部分"的泄露。
     """
     loader, models, redaction = _api()
-    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
-    assert isinstance(pack, models.Pack), f"IT 包加载失败: {pack}"
+    pack = loader.load_pack(REPO_ROOT / "packs" / "equipment_ops")
+    assert isinstance(pack, models.Pack), f"设备运维包加载失败: {pack}"
 
     rules = redaction.compile_rules(pack.safety.redaction.rules)
     failed = redaction.verify_must_mask(rules, pack.safety.redaction.must_mask)
@@ -283,8 +286,8 @@ def test_repo_it_pack_is_loadable_and_complete() -> None:
     不改任何产品文件。
     """
     loader, models, _ = _api()
-    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
-    assert isinstance(pack, models.Pack), f"IT 包加载失败:\n{pack}"
+    pack = loader.load_pack(REPO_ROOT / "packs" / "equipment_ops")
+    assert isinstance(pack, models.Pack), f"设备运维包加载失败:\n{pack}"
 
     assert pack.persona.strip(), "人设不能为空"
     assert pack.welcome_title.strip(), "欢迎区标题不能为空"
@@ -294,4 +297,6 @@ def test_repo_it_pack_is_loadable_and_complete() -> None:
     assert pack.safety.transfer.handoff_text.strip(), "转人工文案不能为空"
     assert pack.safety.transfer.groups, "至少要有一个转人工受理组"
     assert pack.knowledge.docs, "知识目录不能为空"
-    assert pack.employees, "至少要声明一个岗位"
+    assert pack.agents, "至少要声明一个智能体"
+    assert pack.supervisor_agent is not None, "必须声明主管智能体"
+    assert pack.supervisor_agent.role == "supervisor"

@@ -43,7 +43,7 @@ def _pack():
 
 
 def _ctx(**overrides):
-    from app.kernel.tools import ToolContext
+    from app.agent.tools.builtin import ToolContext
 
     base = {
         "pack": _pack(),
@@ -148,7 +148,7 @@ def test_last_search_stays_writable():
 
 def test_builtin_tools_still_receive_the_frozen_scope():
     """工具闭包拿到的就是那份冻结后的 scope（构造期注入）。"""
-    from app.kernel.tools import build_builtin_tools
+    from app.agent.tools.builtin import build_builtin_tools
 
     ctx = _ctx()
     names = [t.name for t in build_builtin_tools(ctx)]

@@ -1,6 +1,6 @@
 """
 ================================================================
-测试: 检索链的 permitted_doc_ids 下推过滤（活路径 = app/kernel/knowledge.py）
+测试: 检索链的 permitted_doc_ids 下推过滤（活路径 = app/agent/kernel/knowledge.py）
 ================================================================
 
 验证目标:
@@ -14,9 +14,9 @@
      但**别的包**的知识不豁免（切包不串味）；
   6. 内核 state 注入 user context 后，检索工具收到同一个范围。
 
-⚠️ 2026-12-10 (切片 5): 原来 T1/T2 打的是 `app/retrieval/graph_rag.py`
+⚠️ 2026-12-10 (切片 5): 原来 T1/T2 打的是 `app/knowledge/retrieval/graph_rag.py`
    的 `hybrid_retrieve` —— 那个模块随 Milvus 一起退役 ⇒ 改测**活路径**
-   `app/kernel/knowledge.py::search_documents`（向量路 + BM25 路）。
+   `app/agent/kernel/knowledge.py::search_documents`（向量路 + BM25 路）。
    T3/T4（内核 state / 工具闭包 / compute_permitted_doc_ids）本来就是活路径，
    原样保留。
 """
@@ -48,7 +48,7 @@ def _no_real_bm25(monkeypatch):
 
 
 def _search(permitted):
-    from app.kernel.knowledge import search_documents
+    from app.agent.kernel.knowledge import search_documents
 
     return search_documents("test query", permitted_doc_ids=permitted, top_k=10)
 
@@ -216,10 +216,10 @@ def test_state_carries_permitted_doc_ids_to_kernel():
 
     切片 1 迁移说明: 旧实现是 `app.graph.state.create_initial_state` +
     `app/agents/knowledge.KnowledgeAgent` 读 state 再传给检索。
-    新实现是 `app/kernel/state.py::create_kernel_state` +
-    `app/kernel/graph.py::_tool_context` 构造闭包上下文。
+    新实现是 `app/agent/kernel/state.py::create_kernel_state` +
+    `app/agent/kernel/graph.py::_tool_context` 构造闭包上下文。
     """
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.state import create_kernel_state
 
     state = create_kernel_state(
         "test",
@@ -244,8 +244,8 @@ def test_kernel_tool_context_reads_state_user_context():
     """
     from unittest.mock import MagicMock
 
-    from app.kernel.graph import _tool_context
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.graph import _tool_context
+    from app.agent.kernel.state import create_kernel_state
 
     state = create_kernel_state(
         "支付网关怎么配置",
@@ -281,8 +281,8 @@ def test_kernel_tool_context_never_widens_the_scope():
     """
     from unittest.mock import MagicMock
 
-    from app.kernel.graph import _tool_context
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.graph import _tool_context
+    from app.agent.kernel.state import create_kernel_state
 
     state = create_kernel_state(
         "ERR-SYS5001",

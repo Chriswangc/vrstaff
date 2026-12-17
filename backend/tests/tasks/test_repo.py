@@ -42,7 +42,7 @@ def _repo(tmp_db_path):
     """取 repo 模块。必须**在测试体内**导入 —— conftest 的 _reset_app_modules
     会在每个测试前后清掉 sys.modules 里的 app.*, 函数级 import 拿到的才是
     本次测试对应的模块实例。"""
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     return repo
@@ -68,7 +68,7 @@ def _mk_task(repo, **over):
 
 class TestSchemaIsIdempotent:
     def test_ensure_schema_twice_does_not_raise(self, tmp_db_path):
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         repo.ensure_schema()
@@ -79,7 +79,7 @@ class TestSchemaIsIdempotent:
         ⚠️ 判据从"sqlite_master 里有这张表"改成"PG 的 to_regclass 能解析出来"
            —— 迁移前后的 schema 真相源变了, 但**要验的东西没变**: 表在不在。
         """
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         assert repo is not None
         # ⚠️ 同上: 必须在测试体内 import（模块级 import 拿到的是旧实例）。
@@ -336,7 +336,7 @@ class TestRiskLevelIsCanonical:
         repo 不会跟着变, 而分叉出来的偏差正好落在危险那一侧 ——
         该等人批的动作被记成已执行。
         """
-        from app.actions.risk import APPROVAL_REQUIRED, RiskLevel
+        from app.agent.actions.risk import APPROVAL_REQUIRED, RiskLevel
 
         repo = _repo(tmp_db_path)
         for level in RiskLevel:

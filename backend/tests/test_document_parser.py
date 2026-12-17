@@ -35,7 +35,7 @@ class TestDocxOrder:
     """⭐ DOCX 必须按**文档原始顺序**提取段落与表格。"""
 
     def test_table_stays_next_to_the_prose_that_explains_it(self):
-        from app.ingestion.parser import parse_docx
+        from app.knowledge.ingestion.parser import parse_docx
 
         raw = _docx_bytes([
             ("p", "2 响应时效承诺"),
@@ -59,7 +59,7 @@ class TestDocxOrder:
         )
 
     def test_interleaved_tables_all_kept(self):
-        from app.ingestion.parser import parse_docx
+        from app.knowledge.ingestion.parser import parse_docx
 
         raw = _docx_bytes([
             ("t", [["甲表", "值1"]]),
@@ -72,7 +72,7 @@ class TestDocxOrder:
         assert text.index("甲表") < text.index("中间说明") < text.index("乙表")
 
     def test_empty_cells_are_dropped_not_collapsed(self):
-        from app.ingestion.parser import parse_docx
+        from app.knowledge.ingestion.parser import parse_docx
 
         raw = _docx_bytes([("t", [["A", "B", "C"], ["", "有值", ""]])])
         text = parse_docx(raw)
@@ -82,19 +82,19 @@ class TestDocxOrder:
 
 class TestParserDispatch:
     def test_unsupported_type_raises_with_supported_list(self):
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         with pytest.raises(ValueError, match="不支持的文件类型"):
             parse_document("x.csv", b"a,b")
 
     def test_empty_text_raises_rather_than_returning_blank(self):
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         with pytest.raises(ValueError, match="未能从文档中提取到有效文本"):
             parse_document("x.md", b"   \n  ")
 
     def test_get_file_type_is_case_insensitive(self):
-        from app.ingestion.parser import get_file_type
+        from app.knowledge.ingestion.parser import get_file_type
 
         assert get_file_type("A.PDF") == "pdf"
         assert get_file_type("b.DocX") == "docx"

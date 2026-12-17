@@ -47,7 +47,7 @@ MUTATIONS = [
     # ---------- ① 无结果降级说明（kernel/knowledge.py）----------
     (
         "检索零命中 + 路径全挂时渲染成「知识库未命中」（把故障说成没有）",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             '        if result.failed_paths:\n'
             '            return (\n'
@@ -62,7 +62,7 @@ MUTATIONS = [
     # ---------- ② 合规层逐答案规则（kernel/safety.py）----------
     (
         "合规层改回「整轮次标志」把门（换一条答案就漏声明）",
-        "app/kernel/safety.py",
+        "app/agent/kernel/safety.py",
         [(
             "    for notice in safety.always_notices:\n"
             "        if not _contains(text, notice.text):\n",
@@ -73,7 +73,7 @@ MUTATIONS = [
     ),
     (
         "转人工文案的追加也改成标志位把门",
-        "app/kernel/safety.py",
+        "app/agent/kernel/safety.py",
         [(
             "        if transfer.handoff_text and not _contains(text, transfer.handoff_text):\n",
             "        if transfer.handoff_text and not checks.get('notice_added'):\n",
@@ -98,7 +98,7 @@ MUTATIONS = [
             '        "hotline": transfer.hotline,\n',
             '        "hotline": "",\n',
         )],
-        "tests/test_transfer_handoff.py",
+        "tests/agents/test_transfer_disclaimer_guard.py",
     ),
     (
         "受理组名写死（与包里声明的漂移 —— 两份真相源）",
@@ -107,16 +107,15 @@ MUTATIONS = [
             '        "to_agent": resolved,\n',
             '        "to_agent": "IT 服务台",\n',
         )],
-        "tests/test_transfer_handoff.py",
+        "tests/agents/test_transfer_disclaimer_guard.py",
     ),
     # ---------- ④ 空答案降级（kernel/graph.py）----------
     (
         "上游空答案时不再产兜底正文（用户收到空白）",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         [(
             "    if not answer.strip():\n"
             '        # ⚠️ 上游没给答案 ⇒ 兜底文案（**仍然要过合规层**）。\n'
-            "        #   漏掉这一步的症状是\"用户收到一段空白或裸兜底，没有合规声明\"。\n"
             "        answer = NO_RESULT_TEXT\n",
             "    if not answer.strip():\n"
             "        answer = \"\"\n",
@@ -125,7 +124,7 @@ MUTATIONS = [
     ),
     (
         "上游空答案时自触发转人工（转人工关键词兜底误判到答案正文）",
-        "app/kernel/safety.py",
+        "app/agent/kernel/safety.py",
         [(
             "    request_hit = bool(transfer.keywords) and any(kw in question for kw in transfer.keywords)\n",
             "    request_hit = bool(transfer.keywords) and any(kw in text for kw in transfer.keywords)\n",
@@ -135,7 +134,7 @@ MUTATIONS = [
     # ---------- ⑤ 状态键陷阱（kernel/graph.py, kernel/state.py）----------
     (
         "内核节点用回不安全的 state.get(k, default) 形态",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         [(
             '    used = int(state.get("tool_calls_count") or 0)\n',
             '    used = int(state.get("tool_calls_count", 0))\n',
@@ -144,7 +143,7 @@ MUTATIONS = [
     ),
     (
         "内核状态里加回 agent_outputs（旧编排的答案字典复活）",
-        "app/kernel/state.py",
+        "app/agent/kernel/state.py",
         [(
             "    added_notice_ids: list[str]\n",
             "    added_notice_ids: list[str]\n    agent_outputs: dict\n",
@@ -154,7 +153,7 @@ MUTATIONS = [
     # ---------- ⑥ 未解决计数（kernel/graph.py）----------
     (
         "未解决计数不再清零（连续语义失效 —— 攒过一次的也一直被推给人工）",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         [(
             '        new_count = prev + 1 if outcome.unresolved else 0\n',
             '        new_count = prev + 1 if outcome.unresolved else prev\n',

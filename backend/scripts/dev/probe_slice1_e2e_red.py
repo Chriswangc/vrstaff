@@ -88,30 +88,16 @@ MUTATIONS: list[tuple[str, list[tuple[str, list[tuple[str, str]]]], str]] = [
     (
         "viewer 被授予 user:manage（缺权限的角色不再被拦）",
         [("app/rbac.py", [(
-            '    "viewer": {\n'
-            '        "doc:read:public",\n'
-            '        "task:read",\n'
-            "    },\n",
-            '    "viewer": {\n'
-            '        "doc:read:public",\n'
-            '        "task:read",\n'
-            '        "user:manage",\n'
-            "    },\n",
+            '        "doc:read:public",\n        "task:read",\n',
+            '        "doc:read:public",\n        "task:read",\n        "user:manage",\n',
         )])],
         "tests_e2e/test_e2e_health_auth.py::TestRbac::test_viewer_cannot_manage_users",
     ),
     (
         "editor 被授予 user:manage（审批/管理权与执行权不再分离）",
         [("app/rbac.py", [(
-            '        "task:read",\n'
-            '        "task:create",\n'
-            '        "action:execute",\n'
-            "    },\n",
-            '        "task:read",\n'
-            '        "task:create",\n'
-            '        "action:execute",\n'
-            '        "user:manage",\n'
-            "    },\n",
+            '        "action:execute",\n        # ⭐ 设备运维域两档',
+            '        "action:execute",\n        "user:manage",\n        # ⭐ 设备运维域两档',
         )])],
         "tests_e2e/test_e2e_health_auth.py::TestRbac::test_editor_cannot_manage_users",
     ),
@@ -132,28 +118,16 @@ MUTATIONS: list[tuple[str, list[tuple[str, list[tuple[str, str]]]], str]] = [
     (
         "viewer 被授予 doc:write（写权限位不再只给 editor/admin）",
         [("app/rbac.py", [(
-            '    "viewer": {\n'
-            '        "doc:read:public",\n'
-            '        "task:read",\n'
-            "    },\n",
-            '    "viewer": {\n'
-            '        "doc:read:public",\n'
-            '        "task:read",\n'
-            '        "doc:write",\n'
-            "    },\n",
+            '        "doc:read:public",\n        "task:read",\n',
+            '        "doc:read:public",\n        "task:read",\n        "doc:write",\n',
         )])],
         "tests_e2e/test_e2e_health_auth.py::TestRbac::test_editor_write_permission_passes_while_viewer_is_blocked",
     ),
     (
         "viewer 失去 task:read（只读权限位被摘掉）",
         [("app/rbac.py", [(
-            '    "viewer": {\n'
-            '        "doc:read:public",\n'
-            '        "task:read",\n'
-            "    },\n",
-            '    "viewer": {\n'
-            '        "doc:read:public",\n'
-            "    },\n",
+            '        "doc:read:public",\n        "task:read",\n',
+            '        "doc:read:public",\n',
         )])],
         "tests_e2e/test_e2e_health_auth.py::TestRbac::test_viewer_has_read_only_permission_bit",
     ),

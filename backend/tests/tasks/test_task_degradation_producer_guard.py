@@ -7,7 +7,7 @@
 ------------------------------------------------------
 「**任务路径上的降级侧车没有产出方**」：
 
-  · 任务执行链 = harness（`app/tasks/harness_run.py`：初始化器 → 工作者 → 验收），
+  · 任务执行链 = harness（`app/agent/tasks/harness_run.py`：初始化器 → 工作者 → 验收），
     **不经**内核那张 3 节点图 ⇒ 图侧的 `degradations` 侧车**不在**任务路径上；
   · ⇒ 以前**没有任何代码**往任务的 `result_json` 写 `degradations`
     ⇒ 前端的「有降级」标记（`frontend/src/components/DegradedBadge.tsx`）
@@ -25,7 +25,7 @@
   **N-P2 落库**：执行链必须把降级**写进**任务的 `result_json`
       ⇒ 前端「有降级」标记才有数据可读。
   **N-P3 口径唯一**：⭐⭐「什么算降级」的判定**只有一处**
-      （`app/kernel/knowledge.py::search_degradations`）——
+      （`app/agent/kernel/knowledge.py::search_degradations`）——
       内核图路与任务路径**共用**它。
       ⇒ 否则两条路径对同一件事的判断迟早漂 ⇒ 界面上会出现
       「同一个降级，对话里标了、任务里没标」。
@@ -55,10 +55,10 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 APP_ROOT = Path(__file__).resolve().parents[2]
-HARNESS_RUN = APP_ROOT / "app" / "tasks" / "harness_run.py"
-HARNESS_LLM = APP_ROOT / "app" / "tasks" / "harness_llm.py"
-KERNEL_GRAPH = APP_ROOT / "app" / "kernel" / "graph.py"
-KNOWLEDGE = APP_ROOT / "app" / "kernel" / "knowledge.py"
+HARNESS_RUN = APP_ROOT / "app" / "agent" / "tasks" / "harness_run.py"
+HARNESS_LLM = APP_ROOT / "app" / "agent" / "tasks" / "harness_llm.py"
+KERNEL_GRAPH = APP_ROOT / "app" / "agent" / "kernel" / "graph.py"
+KNOWLEDGE = APP_ROOT / "app" / "agent" / "kernel" / "knowledge.py"
 
 
 @pytest.fixture
@@ -71,8 +71,8 @@ def task_env(tmp_db_path):
       ⇒ 两份**内容相同**的 fixture 是这份仓库的既有做法
       （守卫随功能同生共死 ⇒ 不把守卫的夹具寄居在别的守卫文件里）。
     """
-    from app.tasks import queue as task_queue
-    from app.tasks import repo
+    from app.agent.tasks import queue as task_queue
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
@@ -146,6 +146,16 @@ def _defines_search_degradations(path: Path) -> list[int]:
     return hits
 
 
+def _reads_degradations_attr(path: Path) -> list[int]:
+    """文件里**读** `x.degradations` 的行号（任务路径从内核运行结果取降级）。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    hits: list[int] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "degradations":
+            hits.append(node.lineno)
+    return hits
+
+
 class TestDegradationCaliberIsSingle:
     """⭐ N-P3：判定口径**只有一处**。"""
 
@@ -162,9 +172,12 @@ class TestDegradationCaliberIsSingle:
             "内核图路不再调用共享口径 ⇒ 对话路径与任务路径的判定可能漂了"
         )
 
-    def test_任务路径调用共享口径(self):
-        assert _calls_search_degradations(HARNESS_LLM), (
-            "任务路径不调用共享口径 ⇒ 「什么算降级」在任务路径上是另一份判断"
+    def test_任务路径从内核结果里取降级(self):
+        """⭐ S4 起工作者走 `run_agent`（3 节点内核）⇒ 降级由内核按共享口径算出，
+        任务路径只**取结果**（`result.degradations`），不自己判断。"""
+        assert _reads_degradations_attr(HARNESS_LLM), (
+            "任务路径没有从内核运行结果里取 degradations"
+            " ⇒ 任务路径的降级侧车没有产出方"
         )
 
     @pytest.mark.parametrize("path", [HARNESS_RUN, HARNESS_LLM, KERNEL_GRAPH])
@@ -191,7 +204,7 @@ class TestDegradationCaliberIsSingle:
 class TestWorkerReportsDegradations:
     def test_共享口径对失败路径给出一条降级(self):
         """⭐ 口径本身：检索挂了 ⇒ 一条 `{stage, reason}`。"""
-        from app.kernel.knowledge import search_degradations
+        from app.agent.kernel.knowledge import search_degradations
 
         out = search_degradations({"failed_paths": ["vector"], "entries": []})
         assert len(out) == 1, out
@@ -199,7 +212,7 @@ class TestWorkerReportsDegradations:
         assert "vector" in out[0]["reason"]
 
     def test_没有失败路径就没有降级(self):
-        from app.kernel.knowledge import search_degradations
+        from app.agent.kernel.knowledge import search_degradations
 
         assert search_degradations({"failed_paths": [], "entries": []}) == []
         assert search_degradations(None) == []
@@ -211,8 +224,8 @@ class TestWorkerReportsDegradations:
           又会让这条守卫变成"环境守卫"）⇒ 直接**替掉工具上下文**
           里的 `last_search`（那正是工具挂检索结果的地方）。
         """
-        from app.tasks.harness import Plan, Step, StepContext
-        from app.tasks.harness_llm import FINISH_STEP_TOOL, worker_step
+        from app.agent.tasks.harness import Plan, Step, StepContext
+        from app.agent.tasks.harness_llm import FINISH_STEP_TOOL, worker_step
         from langchain_core.messages import AIMessage
         from tests.tasks.test_harness_llm_guard import _ScriptedModel
 
@@ -237,7 +250,8 @@ class TestWorkerReportsDegradations:
         )
 
         # 让工具上下文里的 `last_search` 带上失败路径
-        import app.kernel.tools as tools_mod
+        import app.agent.kernel.graph as graph_mod
+        import app.agent.tools.builtin as tools_mod
 
         real_build = tools_mod.build_builtin_tools
 
@@ -246,8 +260,8 @@ class TestWorkerReportsDegradations:
             tool_ctx.last_search = {"failed_paths": ["vector"], "entries": []}
             return tools
 
-        monkeypatch.setattr("app.tasks.harness_llm.build_builtin_tools", _patched, raising=False)
         monkeypatch.setattr(tools_mod, "build_builtin_tools", _patched)
+        monkeypatch.setattr(graph_mod, "build_builtin_tools", _patched)
 
         from app.packs.runtime import get_active_pack
 
@@ -270,8 +284,8 @@ class TestDegradationsReachTaskResult:
         """⭐ N-P2：`_record_degradations` ⇒ `result_json.degradations` 里有它。"""
         import json
 
-        from app.tasks import repo
-        from app.tasks.harness_run import _record_degradations
+        from app.agent.tasks import repo
+        from app.agent.tasks.harness_run import _record_degradations
 
         repo.ensure_schema()
         tid = repo.create_task(
@@ -292,8 +306,8 @@ class TestDegradationsReachTaskResult:
         """⭐ 去重：重做一步会观察两次 ⇒ 界面上不该显示「2 条」其实是 1 种。"""
         import json
 
-        from app.tasks import repo
-        from app.tasks.harness_run import _record_degradations
+        from app.agent.tasks import repo
+        from app.agent.tasks.harness_run import _record_degradations
 
         repo.ensure_schema()
         tid = repo.create_task(
@@ -315,8 +329,8 @@ class TestDegradationsReachTaskResult:
         """⭐ 别把降级做成「总是显示」（旧守卫的 N-D3 同款纪律）。"""
         import json
 
-        from app.tasks import repo
-        from app.tasks.harness_run import _record_degradations
+        from app.agent.tasks import repo
+        from app.agent.tasks.harness_run import _record_degradations
 
         repo.ensure_schema()
         tid = repo.create_task(
@@ -336,8 +350,8 @@ class TestDegradationsReachTaskResult:
         """⭐ 失败路径用 `set_result`（整体覆盖）⇒ 必须显式带上降级。"""
         import json
 
-        from app.tasks import repo
-        from app.tasks.harness_run import _record_degradations
+        from app.agent.tasks import repo
+        from app.agent.tasks.harness_run import _record_degradations
 
         repo.ensure_schema()
         tid = repo.create_task(
@@ -376,8 +390,8 @@ class TestEndToEndDegradationReachesResult:
         """
         import json
 
-        from app.tasks.harness_llm import WorkerResult
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_llm import WorkerResult
+        from app.agent.tasks.harness_run import run_task
         from tests.tasks.test_harness_run_guard import _mk_task, _patch, _plan_json
 
         repo = task_env["repo"]
@@ -405,7 +419,7 @@ class TestEndToEndDegradationReachesResult:
         """⭐ 反向：正常任务**不许**带降级（别把降级做成「总是显示」）。"""
         import json
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
         from tests.tasks.test_harness_run_guard import _mk_task, _patch, _plan_json
 
         repo = task_env["repo"]

@@ -169,7 +169,7 @@ def _neo4j_stats() -> dict:
       而是"连上了、查询永不返回"。少了预算, 概览页就永久停在骨架屏。
     """
     def _collect() -> dict:
-        from app.kg.queries import get_neo4j_driver
+        from app.knowledge.kg.queries import get_neo4j_driver
 
         driver = get_neo4j_driver()
         with driver.session() as session:
@@ -232,7 +232,7 @@ def _faq_categories() -> tuple[list[dict], bool]:
     """
     try:
         from app.packs.runtime import active_pack_id
-        from app.retrieval.vector_store import get_vector_store
+        from app.knowledge.retrieval.vector_store import get_vector_store
         from app.storage.ports import COLLECTION_FAQS
 
         store = get_vector_store()
@@ -285,7 +285,7 @@ def _permitted_documents(user) -> list[dict]:
       不在这里手写一遍 —— 那是 ADR-0003 立过的规矩(曾经手写 5 遍, 漏一处
       就"草稿静默变可见")。
     """
-    from app.ingestion.ingest import list_documents
+    from app.knowledge.ingestion.ingest import list_documents
     from app.permissions.retrieval_filter import compute_permitted_doc_ids
     from app.permissions.row_adapter import to_checkable_doc
     from app.permissions.user_dict import user_dict_for_permissions

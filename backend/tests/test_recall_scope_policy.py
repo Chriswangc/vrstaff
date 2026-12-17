@@ -1,6 +1,6 @@
 """
 ================================================================
-测试: 权限范围的两条独立不变量（活路径 = app/kernel/knowledge.py）
+测试: 权限范围的两条独立不变量（活路径 = app/agent/kernel/knowledge.py）
 ================================================================
 背景 (2026-09-30 权限链修复):
 
@@ -19,11 +19,11 @@
 本文件分别守两条。只守一条, 另一类洞就永远测不出来。
 
 ⚠️ 2026-12-10 (切片 5): 原来这两条不变量都挂在
-   `app/retrieval/graph_rag.py` 上（`hybrid_retrieve` / `grounded_retrieve`
+   `app/knowledge/retrieval/graph_rag.py` 上（`hybrid_retrieve` / `grounded_retrieve`
    + `RECALL_PATHS` / `RECALL_SCOPE_POLICY` / `FAQ_SCOPE_POLICY`）——
    那个模块随 Milvus 一起退役 ⇒ 改挂到**活路径**：
 
-  · 不变量 1 → `app/kernel/knowledge.py::search_documents` /
+  · 不变量 1 → `app/agent/kernel/knowledge.py::search_documents` /
     `read_document_chunks`：范围参数是 **keyword-only 且无默认值**
     ⇒ "漏传"在语言层面就是 TypeError（比 AST 扫描更硬）；
     再加一道 AST 扫描（生产代码里不许出现漏传调用点）。
@@ -109,7 +109,7 @@ class TestNoCallSiteOmitsScope:
         pkg_dir = Path(_api_pkg.__file__).parent
         fake = pkg_dir / "_guard_canary_zz.py"
         fake.write_text(
-            "from app.kernel.knowledge import search_documents\n"
+            "from app.agent.kernel.knowledge import search_documents\n"
             "def bad(question):\n"
             "    return search_documents(question)\n",
             encoding="utf-8",
@@ -135,11 +135,11 @@ class TestNoCallSiteOmitsScope:
         ⛔ 已知缺口（已登记在交付报告里）:
            `read_document_chunks.permitted_doc_ids` **有默认值 None**
            ⇒ 漏传它 = 静默"不过滤"（读深路径能绕过检索范围）。
-           活路径上唯一的调用方（`app/kernel/tools.py`）是显式传的，
+           活路径上唯一的调用方（`app/agent/tools/builtin.py`）是显式传的，
            且本文件的 AST 扫描会盯住漏传的调用点 —— 但**签名层面**的
            兜底不在（改 app/ 不在本轮范围内）。
         """
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         for fname in RETRIEVAL_FNS:
             fn = getattr(knowledge, fname)
@@ -168,7 +168,7 @@ class TestRecallScopePolicy:
         ⚠️ 用 **AST 判据**（不是字符串搜）：注释里写 `permitted_set`
         不算"读了" —— 那种写法会让守卫在"调用被删掉、只留注释"时照样绿。
         """
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         for fname in RECALL_FNS:
             fn = getattr(knowledge, fname)
@@ -185,7 +185,7 @@ class TestRecallScopePolicy:
 
     def test_both_live_recall_paths_are_scoped(self):
         """⭐ 向量 / BM25 两路必须受 scope 约束 —— 它们是用户文档的入口。"""
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         for fname in RECALL_FNS:
             assert callable(getattr(knowledge, fname)), f"{fname} 不存在"
@@ -197,7 +197,7 @@ class TestRecallScopePolicy:
            活路径的豁免是**代码里的一处判断**（`_permitted` → `_is_pack_knowledge`）
            ⇒ 豁免面 = 当前包 id 前缀 ⇒ 切包不串味、零权限用户仍能查包内资料。
         """
-        from app.kernel.knowledge import _is_pack_knowledge, _permitted
+        from app.agent.kernel.knowledge import _is_pack_knowledge, _permitted
 
         from tests._retrieval_doubles import pack_doc_id
 
@@ -215,7 +215,7 @@ class TestRecallScopePolicy:
 
     def test_user_documents_always_need_the_scope(self):
         """⭐ 用户文档（不叫 pkg_ 开头）必须**永远**受 scope 约束。"""
-        from app.kernel.knowledge import _permitted
+        from app.agent.kernel.knowledge import _permitted
 
         assert _permitted("d1", ["d1"]) is True
         assert _permitted("d1", []) is False
@@ -233,7 +233,7 @@ class TestKernelToolScopeIsNotModelControlled:
     切片 1 迁移说明 (2026-12-06):
       旧实现有两处闭包注入 —— `app/agents/diagnostic_tools.py::build_search_kb_tool`
       与 `app/agents/tools/registry.py` 的两个检索工具 —— 它们随旧编排一起删除。
-      新家是 `app/kernel/tools.py::build_builtin_tools`：范围由
+      新家是 `app/agent/tools/builtin.py::build_builtin_tools`：范围由
       `ToolContext` 在**构造期**闭包注入，模型看不见也填不了。
     """
 
@@ -241,7 +241,7 @@ class TestKernelToolScopeIsNotModelControlled:
     def _tools(scope):
         from unittest.mock import MagicMock
 
-        from app.kernel.tools import ToolContext, build_builtin_tools
+        from app.agent.tools.builtin import ToolContext, build_builtin_tools
 
         ctx = ToolContext(pack=MagicMock(), permitted_doc_ids=scope)
         return {t.name: t for t in build_builtin_tools(ctx)}
@@ -261,8 +261,8 @@ class TestKernelToolScopeIsNotModelControlled:
             return fake
 
         with (
-            patch("app.kernel.knowledge.search_documents", _spy),
-            patch("app.kernel.knowledge.format_entries", lambda result: ""),
+            patch("app.agent.kernel.knowledge.search_documents", _spy),
+            patch("app.agent.kernel.knowledge.format_entries", lambda result: ""),
         ):
             tool.invoke({"query": "x"})
         return seen
@@ -294,8 +294,8 @@ class TestKernelToolScopeIsNotModelControlled:
             return fake
 
         with (
-            patch("app.kernel.knowledge.search_documents", _spy),
-            patch("app.kernel.knowledge.format_entries", lambda result: ""),
+            patch("app.agent.kernel.knowledge.search_documents", _spy),
+            patch("app.agent.kernel.knowledge.format_entries", lambda result: ""),
         ):
             tool.invoke({"query": "x", "permitted_doc_ids": []})
 
@@ -313,7 +313,7 @@ class TestKernelToolScopeIsNotModelControlled:
         """零权限用户绑定的是空集合而不是 None —— 两者方向相反, 不能混"""
         from unittest.mock import MagicMock
 
-        from app.kernel.tools import ToolContext
+        from app.agent.tools.builtin import ToolContext
 
         ctx = ToolContext(pack=MagicMock(), permitted_doc_ids=[])
         assert ctx.permitted_doc_ids == ()
@@ -346,7 +346,7 @@ class TestKernelToolScopeIsNotModelControlled:
         """
         from unittest.mock import MagicMock
 
-        from app.kernel.graph import _tool_context
+        from app.agent.kernel.graph import _tool_context
 
         pack = MagicMock()
         pack.graph_enabled = False
@@ -360,6 +360,6 @@ class TestKernelToolScopeIsNotModelControlled:
 @pytest.mark.parametrize("fname", sorted(RETRIEVAL_FNS))
 def test_entry_points_exist(fname):
     """两个检索入口都必须还在（守卫不能对着已删的函数自嗨）。"""
-    from app.kernel import knowledge
+    from app.agent.kernel import knowledge
 
     assert callable(getattr(knowledge, fname))

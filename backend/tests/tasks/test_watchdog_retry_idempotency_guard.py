@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 @pytest.fixture(autouse=True)
 def _iso(tmp_db_path):
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     settings_store.reset_for_tests()
@@ -58,7 +58,7 @@ class _Recorder:
 
 
 def _task(*, source="manual", parent_task_id=None):
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     return repo.create_task(
         title="报销差旅",
@@ -71,7 +71,7 @@ def _task(*, source="manual", parent_task_id=None):
 
 
 def _req(task_id, **over):
-    from app.actions.bus import ActionRequest
+    from app.agent.actions.bus import ActionRequest
 
     kw = {
         "task_id": task_id,
@@ -80,6 +80,7 @@ def _req(task_id, **over):
         "tool_name": "create_ticket",
         "args": {"amount": 100},
         "declared_risk": "WRITE",
+        "action_id": "create_ticket",
         "requested_by": "u1",
         "task_status": "EXECUTING",
     }
@@ -87,10 +88,16 @@ def _req(task_id, **over):
     return ActionRequest(**kw)
 
 
-def _bus(recorder):
-    from app.actions.bus import ActionBus
+def _stub_gate(action_id, args):
+    from app.agent.validation.action_gate import GateDecision
 
-    return ActionBus(executor=recorder)
+    return GateDecision(allowed=True, status="OK", reason="stub", action_id=str(action_id))
+
+
+def _bus(recorder):
+    from app.agent.actions.bus import ActionBus
+
+    return ActionBus(executor=recorder, gate=_stub_gate)
 
 
 # ---------------------------------------------------------------- I1
@@ -123,7 +130,7 @@ def test_watchdog_switch_off_keeps_cross_task_execution_unchanged():
 def test_watchdog_retry_child_does_not_reexecute_parent_write_action():
     """I2: 开关打开 ⇒ 重试子任务**不重复执行**父任务的 WRITE 动作, 而是重放。"""
     from app import settings_store
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     parent = _task()
@@ -200,8 +207,8 @@ def test_same_task_idempotency_is_unchanged_when_lineage_scope_is_on():
       "这条动作属于谁"就说不清了。
     """
     from app import settings_store
-    from app.actions.bus import idempotency_key_for
-    from app.tasks import repo
+    from app.agent.actions.bus import idempotency_key_for
+    from app.agent.tasks import repo
 
     settings_store.set_switch("super_agent.watchdog", True)
     tid = _task()

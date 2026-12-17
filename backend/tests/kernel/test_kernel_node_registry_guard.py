@@ -13,7 +13,7 @@
     ① **节点清单只有一份**（防第二份清单）
        旧版: 业务节点名不得在 `add_node` 里被写死、不得在代码里以字面量
              出现（节点名只能从注册表取）。
-       新版: 节点名只有 `app/kernel/graph.py` 里的 `NODE_AGENT` /
+       新版: 节点名只有 `app/agent/kernel/graph.py` 里的 `NODE_AGENT` /
              `NODE_TOOLS` / `NODE_SAFETY` 三个常量；`add_node` 必须引用
              常量；别的文件里不得再出现这三个名字的字面量。
        ⇒ 旧版"多份清单漂移"的后果（派单到不存在的节点 / 新节点没进图）
@@ -52,7 +52,7 @@ _KERNEL_DIR = BACKEND_ROOT / "app" / "kernel"
 
 def _api():
     """函数内 import（conftest 每个测试前后会清掉 sys.modules 里的 app.*）。"""
-    from app.kernel import graph
+    from app.agent.kernel import graph
 
     return graph
 
@@ -111,7 +111,7 @@ def test_node_name_literals_only_exist_as_the_constants():
         for name in dir(g)
         if name.startswith("NODE_") and isinstance(getattr(g, name), str)
     }
-    assert node_names, "app/kernel/graph.py 里找不到 NODE_* 常量 —— 判据空转"
+    assert node_names, "app/agent/kernel/graph.py 里找不到 NODE_* 常量 —— 判据空转"
 
     allowed: set[tuple[str, int]] = set()
     for _const_name, lineno in _constant_definitions(graph_module).items():

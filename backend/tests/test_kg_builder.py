@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 def _make_builder():
-    from app.kg import builder
+    from app.knowledge.kg import builder
     b = builder.KnowledgeGraphBuilder.__new__(builder.KnowledgeGraphBuilder)
     b.driver = MagicMock()
     sess = MagicMock()
@@ -16,7 +16,7 @@ def _make_builder():
 
 
 def test_init_creates_driver():
-    from app.kg import builder
+    from app.knowledge.kg import builder
     with patch.object(builder, "GraphDatabase") as gd:
         gd.driver.return_value = MagicMock()
         b = builder.KnowledgeGraphBuilder()
@@ -104,7 +104,7 @@ def test_create_relations():
 
 
 def test_get_kg_builder_returns_instance():
-    from app.kg import builder
+    from app.knowledge.kg import builder
     with patch.object(builder, "GraphDatabase") as gd:
         gd.driver.return_value = MagicMock()
         b = builder.get_kg_builder()

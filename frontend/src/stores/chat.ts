@@ -69,19 +69,23 @@ export interface ThinkingNow {
 }
 
 /**
- * 员工身份 (后端 employee 事件 / 员工节点的 step.data)
+ * 多智能体轨迹 (后端 agent 事件: 主管 → 专家的委派)
  *
- * ⭐ 为什么要有它: 在此之前, 对话流里**完全认不出是哪个员工在干活** ——
- *   step 事件只带节点名 `hr_assistant_employee`, 前端把它直接当标签显示。
- *   "以虚拟员工为核心"的产品叙事, 首先要求流里能看见人。
+ * ⭐ 2026-12-16 S5: 旧 `employee` 事件与 ActiveEmployee 随"多岗位转接"退役,
+ *   多智能体改走 `agent` 事件（`app/agent/kernel/graph.py::emit_agent_event`）:
+ *     start  : { phase:'start',  agent_id, parent_agent, task }
+ *     result : { phase:'result', agent_id, parent_agent, ok, ms, summary?, error? }
+ *   UI 在 AgentActivityBar 里把同一次委派的 start/result 合成一行轨迹。
  */
-export interface ActiveEmployee {
-  employeeId: string
-  displayName: string
-  title: string
-  avatar: string
-  /** 忙闲。认不出来时是 undefined —— 组件据此不显示状态灯, 不猜 */
-  status?: 'busy' | 'idle'
+export interface AgentTraceItem {
+  agentId: string
+  parentAgent: string
+  phase: 'start' | 'result'
+  task?: string
+  ok?: boolean
+  ms?: number
+  summary?: string
+  error?: string
 }
 
 /**
@@ -163,12 +167,8 @@ interface ChatState {
   transfer: TransferInfo | null
   /** 本轮是否被用户主动停止 (瞬时态; 渲染"已停止 + 重新生成"横幅) */
   stopNotice: boolean
-  /**
-   * 当前受理的员工。
-   * ⭐ 由 `employee` 事件写入（切片 4 · 4-9 恢复）: 后端在内核**换身份**时
-   *   下发（`handoff_to: chief` ⇒ 空 id ⇒ 这里回到 null = 走主管）。
-   */
-  activeEmployee: ActiveEmployee | null
+  /** 本轮多智能体委派轨迹（agent 事件：主管 → 专家） */
+  agents: AgentTraceItem[]
   /** 动作流水 (action / tool_call 事件), 按发生顺序追加 */
   actions: ActionEvent[]
   /** 当前正在调用的工具名 (READ 档只更新这个指示器) */
@@ -178,7 +178,7 @@ interface ChatState {
   /** 本轮关联的任务 id (后端 task_id 回传); 用于把对话与任务台对上 */
   taskId: string | null
 
-  sendMessage: (content: string, opts?: { employeeId?: string }) => Promise<void>
+  sendMessage: (content: string, opts?: { agentId?: string }) => Promise<void>
   stopGeneration: () => void
   /**
    * ⭐⭐⭐ 8-V: 切走会话时中止正在跑的流 (D1) —— 见实现处的说明。
@@ -294,7 +294,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   runId: null,
   transfer: null,
   stopNotice: false,
-  activeEmployee: null,
+  agents: [],
   actions: [],
   currentTool: null,
   approvalRequest: null,
@@ -505,13 +505,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           message: content,
           conversation_id: convId,
           history,
-          // ⭐ 员工工作台必须带上受理人。**不发这个字段 = 员工身份在 HTTP
-          //   边界就丢了**: 后端拿不到"这是哪位员工"就只能走通用 Q&A,
-          //   于是用户对着财务专员问"你能干什么", 收回来的是
-          //   "我是企业内部知识库助手"。
-          //   通用对话不传 → 后端走 create_initial_state(employee_id=""),
-          //   每轮把受理人清空, 不会残留上一次的员工身份。
-          ...(opts?.employeeId ? { employee_id: opts.employeeId } : {}),
+          // ⭐ 指定受理智能体（缺省 = 包的主管）。后端同时兼容 `employee_id`
+          //   旧字段；新口径用 `agent_id`（app/api/chat.py）。
+          ...(opts?.agentId ? { agent_id: opts.agentId } : {}),
         },
         activeAbort.signal,
       )

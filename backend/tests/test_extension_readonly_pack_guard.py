@@ -126,7 +126,7 @@ def test_every_row_comes_from_the_pack():
     """⭐ 列表里的每一行都必须是**包里声明的** server（不多不少）。"""
     from app.api.extensions import pack_server_rows
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import server_configs
+    from app.agent.tools.toolbinding import server_configs
 
     pack = get_active_pack()
     declared = {b.server_id for b in server_configs(pack)}
@@ -146,7 +146,7 @@ def test_risk_has_exactly_one_source():
     """
     from app.api.extensions import pack_server_rows
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import server_configs
+    from app.agent.tools.toolbinding import server_configs
 
     pack = get_active_pack()
     bindings = {b.server_id: b for b in server_configs(pack)}
@@ -164,7 +164,7 @@ def test_bound_roles_come_from_the_pack_declaration():
     """⭐ 「绑定岗位」= 包里 `employees[].tools` 的声明（决策 44）。"""
     from app.api.extensions import pack_server_rows
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import bound_roles
+    from app.agent.tools.toolbinding import bound_roles
 
     pack = get_active_pack()
     expected = bound_roles(pack)
@@ -180,7 +180,8 @@ def test_bound_roles_are_real_employees():
     from app.packs.runtime import get_active_pack
 
     pack = get_active_pack()
-    known = set(pack.employee_ids)
+    # ⭐ S4：名册属性从 employee_ids 改为 agent_ids
+    known = set(pack.agent_ids)
     for row in pack_server_rows():
         for role in row["bound_roles"]:
             assert role in known, (

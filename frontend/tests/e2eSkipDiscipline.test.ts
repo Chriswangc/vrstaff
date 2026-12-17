@@ -182,7 +182,8 @@ const ALL_VIOLATIONS = SCANNED.flatMap((f) =>
 
 describe('⭐⭐ 浏览器级用例的停用纪律 (4-15)', () => {
   it('R0 扫描器本身有效: 它扫得到用例文件, 且看得见**真的** skip 调用（自证）', () => {
-    expect(FILES.length, '没扫到任何 e2e 用例文件 —— 扫描路径失效了（守卫会假绿）').toBeGreaterThan(10)
+    // ⚠️ S5 前端全量重构: 旧 44 份 spec 已删、新 8 份 spec ⇒ 下限按当前文件数设
+    expect(FILES.length, '没扫到任何 e2e 用例文件 —— 扫描路径失效了（守卫会假绿）').toBeGreaterThanOrEqual(8)
     // ⚠️ 扫描器必须能看见**已知的**条件式 skip（否则它可能整体失明）。
     //   这里用「至少有一条用例文件里含 test.skip(」来自证。
     const sawSkipCall = SCANNED.some((f) => /\btest\.skip\s*\(/.test(f.src))

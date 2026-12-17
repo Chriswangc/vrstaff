@@ -9,8 +9,12 @@
  */
 
 import { request } from './client'
-// ⭐ 工作态类型**只有一份**(在 office.ts 里) —— 名册与办公室讲的是同一件事。
-import type { WorkState } from './office'
+
+/**
+ * 工作态 (2026-12-16 S5: 虚拟办公室退役, 类型从 api/office.ts 内联到此处)。
+ * 取值与后端一致: running / awaiting_approval / queued / idle / unknown。
+ */
+export type WorkState = 'running' | 'awaiting_approval' | 'queued' | 'idle' | 'unknown'
 
 /** 任务状态。与后端 app/tasks/state_machine.py 的 TaskStatus 逐字一致。 */
 export type TaskStatus =
@@ -40,14 +44,6 @@ export interface TaskItem {
   created_at: string
   updated_at: string
   finished_at: string | null
-  /**
-   * ⭐ 自定义工作流模式：任务绑的工作流 id（空 = 自动计划）。
-   *
-   * ⚠️ 它与 `plan_json` **不是一回事**：绑定关系是"用了哪套步骤"，
-   *   而 plan_json 是"这次执行到哪儿了"（每步状态都在里面）。
-   */
-  workflow_id?: string
-  workflow_version?: number
 }
 
 export interface TaskActionItem {
@@ -303,8 +299,6 @@ export async function createTask(data: {
   acceptance_criteria?: string
   employee_id: string
   source?: string
-  /** ⭐ 自定义工作流（可选）—— 给了就进「工作流模式」: 按这套步骤跑。 */
-  workflow_id?: string
 }) {
   return request<TaskItem>('/tasks', {
     method: 'POST',
@@ -357,9 +351,46 @@ export async function decideApproval(
 }
 
 // ------------------------------------------------------------
-// 员工名册
+// 智能体名册（对外仍以 EmployeeItem 形状承载: 任务台/审批中心的
+// 「派给哪个员工」下拉读 employee_id / display_name / title）
 // ------------------------------------------------------------
 
-export async function listEmployees() {
-  return request<{ employees: EmployeeItem[] }>('/employees')
+/**
+ * 后端名册端点是 `GET /api/agents`（由领域包 `agents:` 派生）。
+ * 这里把 agent 字段映射成既有 EmployeeItem 形状, 避免把整棵任务台
+ * 组件树改一遍字段名。
+ */
+export async function listEmployees(): Promise<{ employees: EmployeeItem[] }> {
+  const res = await request<{
+    agents?: Array<{
+      agent_id: string
+      id?: string
+      name?: string
+      title?: string
+      description?: string
+      duties?: string[]
+      status?: 'busy' | 'idle'
+      capabilities?: EmployeeCapability[]
+      mcp_servers?: string[]
+      stats?: EmployeeStats
+    }>
+    supervisor?: string
+  }>('/agents')
+  const agents = res.agents ?? []
+  return {
+    employees: agents.map((a): EmployeeItem => ({
+      employee_id: a.agent_id,
+      display_name: a.name || a.agent_id,
+      title: a.title || '',
+      node: a.agent_id,
+      handoff_targets: [] as string[],
+      description: a.description || '',
+      avatar: a.agent_id,
+      status: a.status,
+      capabilities: a.capabilities,
+      duties: a.duties,
+      stats: a.stats,
+      mcp_servers: a.mcp_servers,
+    })),
+  }
 }

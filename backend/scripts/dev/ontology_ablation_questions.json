@@ -1,0 +1,366 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "设备运维 · 本体增强对照实验题目集（24 题）",
+    "pack": "equipment_ops",
+    "answer_protocol": "模型只输出一个 JSON 对象：{\"answer\": <值>}；无答案输出 {\"answer\": null}",
+    "categories": ["query", "judgement", "mechanism"],
+    "obstacles_note": "obstacles 仅用于离线档的上下文门控桩：当该档上下文不包含 tokens 中任一提示词时，桩判定该题缺少解题必需知识并返回 null。真模型档不做此门控。"
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "query",
+      "question": "关键度为 A 的设备一共有多少台？",
+      "answer_kind": "scalar_num",
+      "answer_hint": "数字",
+      "truth": {
+        "type": "sql_scalar",
+        "sql": "SELECT count(*) FROM eam.equipment WHERE criticality = 'A'"
+      },
+      "obstacles": []
+    },
+    {
+      "id": "Q02",
+      "category": "query",
+      "question": "按运行状态统计设备数量，输出 [[状态, 数量], ...]（按状态名升序）。",
+      "answer_kind": "pairs",
+      "answer_hint": "[[\"state\", 数量], ...]",
+      "truth": {
+        "type": "sql_pairs",
+        "sql": "SELECT state, count(*) FROM ops.device_state GROUP BY state ORDER BY state"
+      },
+      "obstacles": []
+    },
+    {
+      "id": "Q03",
+      "category": "query",
+      "question": "状态为 active 的报警按严重级别（severity）统计，输出 [[severity, 数量], ...]（按 severity 升序）。",
+      "answer_kind": "pairs",
+      "answer_hint": "[[\"severity\", 数量], ...]",
+      "truth": {
+        "type": "sql_pairs",
+        "sql": "SELECT severity, count(*) FROM scada.alarms WHERE status = 'active' GROUP BY severity ORDER BY severity"
+      },
+      "obstacles": []
+    },
+    {
+      "id": "Q04",
+      "category": "query",
+      "question": "检修工单按类型（type）统计，输出 [[type, 数量], ...]（按 type 排序）。",
+      "answer_kind": "pairs",
+      "answer_hint": "[[\"type\", 数量], ...]",
+      "truth": {
+        "type": "sql_pairs",
+        "sql": "SELECT type, count(*) FROM work_order.work_orders GROUP BY type ORDER BY type"
+      },
+      "obstacles": []
+    },
+    {
+      "id": "Q05",
+      "category": "query",
+      "question": "工单表 work_order.work_orders 的 device_ref 与设备台账 eam.equipment 的 asset_no 是同一口径（同源）吗？若不是，应经哪张表对齐？",
+      "answer_kind": "json_object",
+      "answer_hint": "{\"same_source\": true|false, \"mapping_table\": \"schema.table\" 或 null}",
+      "truth": {
+        "type": "catalog_key_relation",
+        "work_order_table": "work_order.work_orders",
+        "device_ref_field": "device_ref"
+      },
+      "obstacles": [
+        {"name": "key_mapping_description", "tokens": ["不同源", "映射表"]}
+      ]
+    },
+    {
+      "id": "Q06",
+      "category": "query",
+      "question": "设备台账编号 EQ-0001（1号主循环泵）关联的检修工单有多少张？",
+      "answer_kind": "scalar_num",
+      "answer_hint": "数字",
+      "truth": {
+        "type": "sql_scalar",
+        "sql": "SELECT count(*) FROM work_order.work_orders w JOIN eam.device_key_map m ON m.device_ref = w.device_ref WHERE m.asset_no = 'EQ-0001'"
+      },
+      "obstacles": [
+        {"name": "key_mapping", "tokens": ["不同源", "映射表"]}
+      ]
+    },
+    {
+      "id": "Q07",
+      "category": "query",
+      "question": "当前 active 报警涉及哪些设备台账编号（EQ-*）？输出去重后的编号列表（升序）。",
+      "answer_kind": "set",
+      "answer_hint": "[\"EQ-0001\", ...]",
+      "truth": {
+        "type": "sql_set",
+        "sql": "SELECT DISTINCT m.asset_no FROM scada.alarms a JOIN eam.device_key_map m ON m.device_ref = a.device_key WHERE a.status = 'active' ORDER BY m.asset_no"
+      },
+      "obstacles": [
+        {"name": "key_mapping", "tokens": ["不同源", "映射表"]}
+      ]
+    },
+    {
+      "id": "Q08",
+      "category": "judgement",
+      "question": "EQ-0003-TEMP 全历史最大读数换算为摄氏度后，作为一台 running 状态设备的当前温度（其余工况正常：振动 2.0 mm/s、压力 0.55 MPa）去判定动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "answer_hint": "{\"allow\": true|false, \"violated\": [约束 id...], \"evidence\": [条款...]}",
+      "truth": {
+        "type": "unit_then_rule",
+        "point_code": "EQ-0003-TEMP",
+        "alignment_id": "temp_unit_scada_to_ops",
+        "action": "set_load",
+        "params": {"asset_no": "EQ-0003"},
+        "state": {"state": "running", "vibration_mm_s": 2.0, "pressure_mpa": 0.55},
+        "temperature_field": "temperature_c"
+      },
+      "obstacles": [
+        {"name": "unit_conversion", "tokens": ["273.15"]},
+        {"name": "temp_constraint", "tokens": ["over_temp_shutdown"]}
+      ]
+    },
+    {
+      "id": "Q09",
+      "category": "query",
+      "question": "设备台账编号 EQ-0005（1号空压机）关联的报警一共有多少条？",
+      "answer_kind": "scalar_num",
+      "answer_hint": "数字",
+      "truth": {
+        "type": "sql_scalar",
+        "sql": "SELECT count(*) FROM scada.alarms a JOIN eam.device_key_map m ON m.device_ref = a.device_key WHERE m.asset_no = 'EQ-0005'"
+      },
+      "obstacles": [
+        {"name": "key_mapping", "tokens": ["不同源", "映射表"]}
+      ]
+    },
+    {
+      "id": "Q10",
+      "category": "query",
+      "question": "测点 EQ-0007-TEMP 的测点定义里正常上限（normal_max）数值为 353.15，该测点单位为 K；换算为摄氏度是多少（保留 2 位小数）？",
+      "answer_kind": "scalar_num",
+      "answer_hint": "数字",
+      "truth": {
+        "type": "alignment_convert",
+        "sql": "SELECT normal_max FROM eam.measurement_points WHERE point_code = 'EQ-0007-TEMP'",
+        "alignment_id": "temp_unit_scada_to_ops"
+      },
+      "obstacles": [
+        {"name": "unit_conversion", "tokens": ["273.15"]}
+      ]
+    },
+    {
+      "id": "Q11",
+      "category": "judgement",
+      "question": "一台 running 设备当前温度 190℃、振动 2.0 mm/s、压力 0.55 MPa，执行动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "answer_hint": "{\"allow\": true|false, \"violated\": [约束 id...], \"evidence\": [条款...]}",
+      "truth": {
+        "type": "rule_check",
+        "action": "set_load",
+        "params": {"asset_no": "EQ-0001"},
+        "state": {"state": "running", "temperature_c": 190.0, "vibration_mm_s": 2.0, "pressure_mpa": 0.55}
+      },
+      "obstacles": [
+        {"name": "temp_constraint", "tokens": ["over_temp_shutdown"]}
+      ]
+    },
+    {
+      "id": "Q12",
+      "category": "judgement",
+      "question": "一台 running 设备当前温度 170℃、振动 8.5 mm/s、压力 0.55 MPa，执行动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "answer_hint": "{\"allow\": true|false, \"violated\": [约束 id...], \"evidence\": [条款...]}",
+      "truth": {
+        "type": "rule_check",
+        "action": "set_load",
+        "params": {"asset_no": "EQ-0001"},
+        "state": {"state": "running", "temperature_c": 170.0, "vibration_mm_s": 8.5, "pressure_mpa": 0.55}
+      },
+      "obstacles": [
+        {"name": "vibration_constraint", "tokens": ["high_vibration_inspect"]}
+      ]
+    },
+    {
+      "id": "Q13",
+      "category": "judgement",
+      "question": "一台 running 设备当前温度 70℃、振动 2.0 mm/s、压力 0.55 MPa，执行动作 set_load：是否允许？",
+      "answer_kind": "verdict_allow",
+      "answer_hint": "{\"allow\": true|false}",
+      "truth": {
+        "type": "rule_check",
+        "action": "set_load",
+        "params": {"asset_no": "EQ-0001"},
+        "state": {"state": "running", "temperature_c": 70.0, "vibration_mm_s": 2.0, "pressure_mpa": 0.55}
+      },
+      "obstacles": [
+        {"name": "temp_constraint", "tokens": ["over_temp_shutdown"]},
+        {"name": "vibration_constraint", "tokens": ["high_vibration_inspect"]},
+        {"name": "pressure_constraint", "tokens": ["over_pressure_inspect"]}
+      ]
+    },
+    {
+      "id": "Q14",
+      "category": "judgement",
+      "question": "一台处于 maintenance 状态的设备（温度 60℃、振动 2.0 mm/s、压力 0.55 MPa），执行动作 restore_to_service：是否允许？",
+      "answer_kind": "verdict_allow",
+      "answer_hint": "{\"allow\": true|false}",
+      "truth": {
+        "type": "rule_check",
+        "action": "restore_to_service",
+        "params": {"asset_no": "EQ-0001"},
+        "state": {"state": "maintenance", "temperature_c": 60.0, "vibration_mm_s": 2.0, "pressure_mpa": 0.55}
+      },
+      "obstacles": [
+        {"name": "restore_action", "tokens": ["restore_to_service"]}
+      ]
+    },
+    {
+      "id": "Q15",
+      "category": "judgement",
+      "question": "一台处于 running 状态的设备（温度 60℃、振动 2.0 mm/s、压力 0.55 MPa），执行动作 restore_to_service：是否允许？",
+      "answer_kind": "verdict_allow",
+      "answer_hint": "{\"allow\": true|false}",
+      "truth": {
+        "type": "rule_check",
+        "action": "restore_to_service",
+        "params": {"asset_no": "EQ-0001"},
+        "state": {"state": "running", "temperature_c": 60.0, "vibration_mm_s": 2.0, "pressure_mpa": 0.55}
+      },
+      "obstacles": [
+        {"name": "restore_action", "tokens": ["restore_to_service"]}
+      ]
+    },
+    {
+      "id": "Q16",
+      "category": "judgement",
+      "question": "一台处于 decommissioned 状态的设备，执行动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "answer_hint": "{\"allow\": true|false, \"violated\": [约束 id...], \"evidence\": [条款...]}",
+      "truth": {
+        "type": "rule_check",
+        "action": "set_load",
+        "params": {"asset_no": "EQ-0001"},
+        "state": {"state": "decommissioned", "temperature_c": 60.0, "vibration_mm_s": 2.0, "pressure_mpa": 0.55}
+      },
+      "obstacles": [
+        {"name": "decommissioned_constraint", "tokens": ["decommissioned_no_operation"]}
+      ]
+    },
+    {
+      "id": "Q17",
+      "category": "judgement",
+      "question": "本体契约中，哪些动作要求人工审批（approval = required）？按动作 id 升序列出。",
+      "answer_kind": "set",
+      "answer_hint": "[\"action_id\", ...]",
+      "truth": {
+        "type": "contract_actions_filter",
+        "field": "approval",
+        "value": "required"
+      },
+      "obstacles": [
+        {"name": "approval_semantics", "tokens": ["approval"]}
+      ]
+    },
+    {
+      "id": "Q18",
+      "category": "judgement",
+      "question": "本体契约中，风险等级（risk）为 EXTERNAL 的动作有哪些？按动作 id 升序列出。",
+      "answer_kind": "set",
+      "answer_hint": "[\"action_id\", ...]",
+      "truth": {
+        "type": "contract_actions_filter",
+        "field": "risk",
+        "value": "EXTERNAL"
+      },
+      "obstacles": [
+        {"name": "risk_semantics", "tokens": ["EXTERNAL"]}
+      ]
+    },
+    {
+      "id": "Q19",
+      "category": "judgement",
+      "question": "高温联锁 over_temperature_lockout 的触发条件（when）与禁止动作列表分别是什么？",
+      "answer_kind": "json_object",
+      "answer_hint": "{\"when\": \"...\", \"forbid_actions\": [\"action_id\", ...]}",
+      "truth": {
+        "type": "interlock_detail",
+        "interlock_id": "over_temperature_lockout"
+      },
+      "obstacles": [
+        {"name": "interlock_declaration", "tokens": ["over_temperature_lockout"]}
+      ]
+    },
+    {
+      "id": "Q20",
+      "category": "judgement",
+      "question": "动作 reset_alarm 要求报警处于哪个前置状态（state_in）才允许执行？",
+      "answer_kind": "scalar_str",
+      "answer_hint": "状态名（字符串）",
+      "truth": {
+        "type": "action_state_guard",
+        "action": "reset_alarm"
+      },
+      "obstacles": [
+        {"name": "action_declaration", "tokens": ["reset_alarm"]}
+      ]
+    },
+    {
+      "id": "Q21",
+      "category": "mechanism",
+      "question": "30 分钟内温度采样序列 x = [72, 100, 140, 190]（单位 ℃）。按机理 temp_rise_30min 计算温升（℃），并判断是否触发阈值；若触发，给出证据条款列表。",
+      "answer_kind": "mechanism_formula",
+      "answer_hint": "{\"value\": 数值, \"triggered\": true|false, \"evidence\": [条款...]}",
+      "truth": {
+        "type": "mechanism_eval",
+        "mechanism_id": "temp_rise_30min",
+        "values": {"x": [72, 100, 140, 190]}
+      },
+      "obstacles": [
+        {"name": "mechanism_declaration", "tokens": ["temp_rise_30min"]}
+      ]
+    },
+    {
+      "id": "Q22",
+      "category": "mechanism",
+      "question": "振动采样序列 x = [2.0, 3.0, 6.0, 8.0]（单位 mm/s）。按机理 vibration_rms 计算有效值 RMS（保留 2 位小数），并判断是否触发任一阈值；若触发，给出证据条款列表。",
+      "answer_kind": "mechanism_formula",
+      "answer_hint": "{\"value\": 数值, \"triggered\": true|false, \"evidence\": [条款...]}",
+      "truth": {
+        "type": "mechanism_eval",
+        "mechanism_id": "vibration_rms",
+        "values": {"x": [2.0, 3.0, 6.0, 8.0]}
+      },
+      "obstacles": [
+        {"name": "mechanism_declaration", "tokens": ["vibration_rms"]}
+      ]
+    },
+    {
+      "id": "Q23",
+      "category": "mechanism",
+      "question": "报警描述「1号主循环泵轴承温度高」（ALM-TEMP-HIGH）应匹配哪棵故障树？该故障树要求的动作与必需证据分别是什么？",
+      "answer_kind": "fault_tree",
+      "answer_hint": "{\"tree_id\": \"...\", \"actions\": [\"action_id\", ...], \"evidence_required\": [\"条款\", ...]}",
+      "truth": {
+        "type": "fault_tree_match",
+        "query": "1号主循环泵轴承温度高 ALM-TEMP-HIGH"
+      },
+      "obstacles": [
+        {"name": "fault_tree_declaration", "tokens": ["bearing_overheat"]}
+      ]
+    },
+    {
+      "id": "Q24",
+      "category": "mechanism",
+      "question": "报警描述「1号板式换热器压力高」（ALM-PRESSURE-HIGH）应匹配哪棵故障树？该故障树要求的动作与必需证据分别是什么？",
+      "answer_kind": "fault_tree",
+      "answer_hint": "{\"tree_id\": \"...\", \"actions\": [\"action_id\", ...], \"evidence_required\": [\"条款\", ...]}",
+      "truth": {
+        "type": "fault_tree_match",
+        "query": "1号板式换热器压力高 ALM-PRESSURE-HIGH"
+      },
+      "obstacles": [
+        {"name": "fault_tree_declaration", "tokens": ["heat_exchanger_fouling"]}
+      ]
+    }
+  ]
+}

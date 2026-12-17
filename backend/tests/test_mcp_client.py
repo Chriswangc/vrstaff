@@ -1,4 +1,4 @@
-"""retrieval/mcp_client.py 单元测试 — parse helpers + sync wrapper + error paths."""
+"""agent/tools/mcp_client.py 单元测试 — parse helpers + sync wrapper + error paths."""
 import os
 import sys
 from unittest.mock import MagicMock
@@ -26,7 +26,7 @@ def test_parse_mcp_result_dict_items():
     ⚠️ 本测试曾整体丢失: 函数体只剩 pass, 断言被误粘进 _mcp_installed 的
     return 之后成为不可达死代码 —— 测试恒绿但什么都没测 (F821 才暴露)。
     """
-    from app.retrieval.mcp_client import _parse_mcp_result
+    from app.agent.tools.mcp_client import _parse_mcp_result
 
     result = {
         "content": [
@@ -45,7 +45,7 @@ def test_parse_mcp_result_dict_items():
 
 def test_parse_mcp_result_object_items():
     """content items 是带 .text/.name 属性的对象."""
-    from app.retrieval.mcp_client import _parse_mcp_result
+    from app.agent.tools.mcp_client import _parse_mcp_result
 
     c1 = MagicMock()
     c1.text = "via object"
@@ -65,14 +65,14 @@ def test_parse_mcp_result_object_items():
 
 
 def test_parse_mcp_result_empty_content():
-    from app.retrieval.mcp_client import _parse_mcp_result
+    from app.agent.tools.mcp_client import _parse_mcp_result
 
     result = {"content": []}
     assert _parse_mcp_result(result) == []
 
 
 def test_parse_mcp_result_fallback_to_str():
-    from app.retrieval.mcp_client import _parse_mcp_result
+    from app.agent.tools.mcp_client import _parse_mcp_result
 
     # 既不是 dict 也没有 .text/.name
     result = {"content": [42]}
@@ -86,7 +86,7 @@ def test_parse_mcp_result_fallback_to_str():
 # ============================================================
 
 def test_parse_jsonrpc_result_success():
-    from app.retrieval.mcp_client import _parse_jsonrpc_result
+    from app.agent.tools.mcp_client import _parse_jsonrpc_result
     data = {
         "result": {
             "content": [
@@ -102,20 +102,20 @@ def test_parse_jsonrpc_result_success():
 
 
 def test_parse_jsonrpc_result_error_raises():
-    from app.retrieval.mcp_client import _parse_jsonrpc_result
+    from app.agent.tools.mcp_client import _parse_jsonrpc_result
     data = {"error": {"code": -1, "message": "boom"}}
     with pytest.raises(RuntimeError, match="MCP error"):
         _parse_jsonrpc_result(data)
 
 
 def test_parse_jsonrpc_result_empty():
-    from app.retrieval.mcp_client import _parse_jsonrpc_result
+    from app.agent.tools.mcp_client import _parse_jsonrpc_result
     assert _parse_jsonrpc_result({}) == []
     assert _parse_jsonrpc_result({"result": {}}) == []
 
 
 def test_parse_jsonrpc_result_non_dict_items():
-    from app.retrieval.mcp_client import _parse_jsonrpc_result
+    from app.agent.tools.mcp_client import _parse_jsonrpc_result
     data = {"result": {"content": [123]}}
     out = _parse_jsonrpc_result(data)
     assert len(out) == 1

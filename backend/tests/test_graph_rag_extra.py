@@ -1,14 +1,14 @@
 """
 ================================================================
-测试: 检索融合与引用编号 —— 活路径 = app/kernel/knowledge.py + app/retrieval/context_index.py
+测试: 检索融合与引用编号 —— 活路径 = app/agent/kernel/knowledge.py + app/knowledge/retrieval/context_index.py
 ================================================================
 
-⚠️ 2026-12-10 (切片 5): 本文件原来测 `app/retrieval/graph_rag.py` 的
+⚠️ 2026-12-10 (切片 5): 本文件原来测 `app/knowledge/retrieval/graph_rag.py` 的
    `rrf_fuse` / `_build_context_text` / `_normalize_query` / `grounded_retrieve`。
    那个模块随 Milvus 一起退役 ⇒ 逐条改写：
 
-   · `rrf_fuse`           → `app/kernel/knowledge.py::_rrf_fuse`（同一套语义）
-   · `_build_context_text` → `app/retrieval/context_index.py::numbered_entries`
+   · `rrf_fuse`           → `app/agent/kernel/knowledge.py::_rrf_fuse`（同一套语义）
+   · `_build_context_text` → `app/knowledge/retrieval/context_index.py::numbered_entries`
        （**编号规则**仍在活路径上：`app/api/chat.py::_build_sources_payload`
         用它给来源面板编号 ⇒ 编号规则仍只有一份）
    · `_normalize_query`   → 活路径**根本不改写 query** ⇒ 改由
@@ -17,8 +17,8 @@
 """
 
 import pytest
-from app.kernel.knowledge import _rrf_fuse  # noqa: E402
-from app.retrieval.context_index import SOURCE_LABELS, numbered_entries  # noqa: E402
+from app.agent.kernel.knowledge import _rrf_fuse  # noqa: E402
+from app.knowledge.retrieval.context_index import SOURCE_LABELS, numbered_entries  # noqa: E402
 
 # ============================================================
 # RRF 融合
@@ -111,7 +111,7 @@ def test_live_recall_paths_have_labels():
 
 def test_unknown_source_label_passes_through():
     """未知来源回落成原始值而不是空串（空串会让 `[n] ()` 看起来像格式坏了）。"""
-    from app.retrieval.context_index import source_label
+    from app.knowledge.retrieval.context_index import source_label
 
     assert source_label("custom_source") == "custom_source"
     assert source_label("") == ""

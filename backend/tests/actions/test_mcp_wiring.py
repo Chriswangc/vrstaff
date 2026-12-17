@@ -30,6 +30,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
+_TOOL_SPECS = {"create_ticket": {"action": "create_ticket"}}
+
 _DESCRIPTOR = {
     "name": "create_ticket",
     "description": "创建工单",
@@ -44,8 +46,8 @@ _DESCRIPTOR = {
 @pytest.fixture
 def mcp(monkeypatch, tmp_db_path):
     """假 MCP 服务器 + 已建表的 repo。返回 (工具列表, 调用记录)。"""
-    from app.retrieval import mcp_client
-    from app.tasks import repo
+    from app.agent.tools import mcp_client
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     calls: list[tuple] = []
@@ -59,11 +61,21 @@ def mcp(monkeypatch, tmp_db_path):
 
     monkeypatch.setattr(mcp_client, "list_mcp_tools", _fake_list)
     monkeypatch.setattr(mcp_client, "call_mcp_tool", _fake_call)
+
+    # 领域校验闸替身：本文件只验 MCP 工具经 ActionBus 的接线，不验工业契约。
+    from app.agent.validation import action_gate
+
+    def _allow(action_id, params=None, **kwargs):
+        return action_gate.GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(action_id)
+        )
+
+    monkeypatch.setattr(action_gate, "evaluate_action_gate", _allow)
     return mcp_client, calls
 
 
 def _task(tmp_db_path):
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     return repo.create_task(
         title="报销差旅", employee_id="hr_assistant", source="manual", created_by="u1"
@@ -71,7 +83,7 @@ def _task(tmp_db_path):
 
 
 def _ctx(task_id, **over):
-    from app.actions.bus import ActionContext
+    from app.agent.actions.bus import ActionContext
 
     kw = {"task_id": task_id, "requested_by": "u1", "task_status": "EXECUTING"}
     kw.update(over)
@@ -86,12 +98,12 @@ def _ctx(task_id, **over):
 class TestToolGoesThroughBus:
     def test_action_row_is_written(self, mcp, tmp_db_path):
         """W1: 调用工具后审计表有一行, 且各字段落对。"""
-        from app.actions.bus import action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import action_scope
+        from app.agent.tasks import repo
 
         mcp_client, calls = mcp
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE", "tools": _TOOL_SPECS}, server_label="hr")
         assert len(tools) == 1
 
         with action_scope(_ctx(tid)):
@@ -108,12 +120,12 @@ class TestToolGoesThroughBus:
 
     def test_second_identical_call_replays(self, mcp, tmp_db_path):
         """幂等穿过工具层依然成立。"""
-        from app.actions.bus import action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import action_scope
+        from app.agent.tasks import repo
 
         mcp_client, calls = mcp
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE", "tools": _TOOL_SPECS}, server_label="hr")
 
         with action_scope(_ctx(tid)):
             tools[0].invoke({"amount": 100})
@@ -131,10 +143,10 @@ class TestToolGoesThroughBus:
 
 class TestNoContextMeansNoAction:
     def test_missing_context_raises(self, mcp, tmp_db_path):
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         mcp_client, calls = mcp
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE", "tools": _TOOL_SPECS}, server_label="hr")
 
         with pytest.raises(RuntimeError, match="动作上下文未绑定"):
             tools[0].invoke({"amount": 100})
@@ -144,7 +156,7 @@ class TestNoContextMeansNoAction:
 
     def test_context_is_restored_after_scope(self, mcp, tmp_db_path):
         """作用域退出后上下文必须复原, 不能泄漏给下一个请求。"""
-        from app.actions.bus import action_scope, current_action_context
+        from app.agent.actions.bus import action_scope, current_action_context
 
         mcp_client, _ = mcp
         tid = _task(tmp_db_path)
@@ -162,12 +174,12 @@ class TestNoContextMeansNoAction:
 class TestRiskComesFromServerConfig:
     def test_undeclared_risk_waits_and_never_calls_mcp(self, mcp, tmp_db_path):
         """W4: 没写 risk 的新 server, 第一个动作就得等审批, 且 MCP 不会被触达。"""
-        from app.actions.bus import action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import action_scope
+        from app.agent.tasks import repo
 
         mcp_client, calls = mcp
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"tools": _TOOL_SPECS}, server_label="hr")
 
         with action_scope(_ctx(tid)):
             out = tools[0].invoke({"amount": 100})
@@ -178,11 +190,11 @@ class TestRiskComesFromServerConfig:
         assert repo.list_actions(tid)[0]["risk_level"] == "DESTRUCTIVE"
 
     def test_external_declared_risk_waits(self, mcp, tmp_db_path):
-        from app.actions.bus import action_scope
+        from app.agent.actions.bus import action_scope
 
         mcp_client, calls = mcp
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "EXTERNAL"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "EXTERNAL", "tools": _TOOL_SPECS}, server_label="hr")
 
         with action_scope(_ctx(tid)):
             out = tools[0].invoke({"amount": 100})
@@ -192,11 +204,11 @@ class TestRiskComesFromServerConfig:
 
     def test_approved_high_risk_reaches_mcp(self, mcp, tmp_db_path):
         """W5"""
-        from app.actions.bus import action_scope
+        from app.agent.actions.bus import action_scope
 
         mcp_client, calls = mcp
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "DESTRUCTIVE"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "DESTRUCTIVE", "tools": _TOOL_SPECS}, server_label="hr")
 
         with action_scope(_ctx(tid, approved_by="boss")):
             out = tools[0].invoke({"amount": 100})
@@ -205,12 +217,12 @@ class TestRiskComesFromServerConfig:
         assert calls == [("create_ticket", {"amount": 100})]
 
     def test_self_approval_is_blocked_at_the_tool_layer(self, mcp, tmp_db_path):
-        from app.actions.bus import action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import action_scope
+        from app.agent.tasks import repo
 
         mcp_client, calls = mcp
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "DESTRUCTIVE"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "DESTRUCTIVE", "tools": _TOOL_SPECS}, server_label="hr")
 
         with action_scope(_ctx(tid, approved_by="u1")):
             out = tools[0].invoke({"amount": 100})
@@ -232,8 +244,8 @@ class TestMcpFailureIsRecordedAsFailed:
         曾经 _call 里 except 掉并返回 "[MCP 工具错误] ..." 文本, 总线于是把
         这条记成 EXECUTED —— 审计里看起来一切正常, 实际压根没跑成。
         """
-        from app.actions.bus import action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import action_scope
+        from app.agent.tasks import repo
 
         mcp_client, _ = mcp
 
@@ -243,7 +255,7 @@ class TestMcpFailureIsRecordedAsFailed:
         monkeypatch.setattr(mcp_client, "call_mcp_tool", _boom)
 
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE", "tools": _TOOL_SPECS}, server_label="hr")
 
         # ⭐ 失败以**异常**穿透, 不是渲染成文本返回。
         #   LangChain 的 Tool.invoke 契约就是"失败抛异常", ToolNode/Agent 靠
@@ -277,12 +289,12 @@ class TestAsyncToolPath:
         `lambda t, a: _aexecutor(t, a)` (协程未跑完) ⇒ 本测试红
         (登记于 scripts/dev/verify_e2e_catches_regressions.py)。
         """
-        from app.actions.bus import action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import action_scope
+        from app.agent.tasks import repo
 
         mcp_client, calls = mcp
         tid = _task(tmp_db_path)
-        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE"}, server_label="hr")
+        tools = mcp_client.mcp_tools_to_langchain({"risk": "WRITE", "tools": _TOOL_SPECS}, server_label="hr")
         assert tools[0].coroutine is not None, "工具没有 coroutine 分支可测"
 
         with action_scope(_ctx(tid)):

@@ -5,7 +5,7 @@
 
 来源（迁移）:
     旧守卫 `tests/graph/test_router_cache_separation.py`（切片 1 随旧编排删除）。
-    不变量本身**没有**随功能消失 —— 新内核 `app/kernel/router.py` 同样是
+    不变量本身**没有**随功能消失 —— 新内核 `app/agent/kernel/router.py` 同样是
     "同步裸图 + 异步带 checkpointer"两条路，只要还共用一份缓存就会复发。
 
 历史缺陷（迁移原因）:
@@ -21,12 +21,12 @@
 ⚠️ 与旧守卫的口径差异（**不是弱化**）:
     旧实现把 checkpoint 库钉在 `settings.CHECKPOINT_DB_PATH`；
     新实现的库路径按**包**隔离（`app/packs/storage.py::checkpoint_db_path`，
-    见 `app/kernel/router.py::_checkpoint_path`）。
+    见 `app/agent/kernel/router.py::_checkpoint_path`）。
     ⇒ 本守卫改钉 `settings.VRSTAFF_DATA_DIR`（包目录的根），
       并额外断言"库路径确实按包隔离"——那是新架构更强的纪律。
 
 能红证明:
-    把 `app/kernel/router.py` 还原成共享 `_graph` → 本文件红
+    把 `app/agent/kernel/router.py` 还原成共享 `_graph` → 本文件红
     （见 `scripts/dev/probe_slice1_triage_b_red.py`）。
 ================================================================
 """
@@ -54,14 +54,14 @@ def isolated_router(monkeypatch, tmp_path):
     """checkpoint 库钉到 tmp + 双缓存复位；收尾必须关连接。
 
     ⚠️ aiosqlite 连接背后是非守护线程，不 close 进程退不出去
-    （`app/kernel/router.py::close_checkpointer` 的 docstring 有完整事故记录）。
+    （`app/agent/kernel/router.py::close_checkpointer` 的 docstring 有完整事故记录）。
 
     ⚠️ 这里用 `monkeypatch.setattr` 打**数据根**（VRSTAFF_DATA_DIR）而不是
     打私有函数 —— 包目录是派生的（`packs/<pack_id>/checkpoints.db`），
     所以要先 `ensure_pack_dirs` 把目录建出来，否则 sqlite 连不上。
     """
     from app.config import settings
-    from app.kernel import router
+    from app.agent.kernel import router
     from app.packs.runtime import active_pack_id
     from app.packs.storage import ensure_pack_dirs
 
@@ -150,7 +150,7 @@ def test_production_graph_uses_async_postgres_checkpointer(isolated_router):
     ⚠️ 断言的是**包装后的**类型：`PackScopedSaver`（加包前缀）里包着
        `AsyncPostgresSaver` —— 只断言内层会漏掉"前缀没加"这条语义。
     """
-    from app.kernel.checkpointer import PackScopedSaver
+    from app.agent.kernel.checkpointer import PackScopedSaver
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
     g_async = asyncio.run(isolated_router.get_kernel_graph_async())
@@ -179,7 +179,7 @@ def test_checkpoint_is_isolated_per_pack_by_thread_prefix(isolated_router):
       （`{pack_id}:{conversation_id}`）。
       ⇒ 两条路径下"切包读不到旧包会话状态"这条性质都必须成立。
     """
-    from app.kernel.checkpointer import current_pack_scope, scope_thread_id
+    from app.agent.kernel.checkpointer import current_pack_scope, scope_thread_id
 
     pack_id = current_pack_scope()
     scoped = scope_thread_id("conv_isolation_probe")

@@ -17,13 +17,13 @@
     (重排器**根本没看过**) 之后 → 精排把最相关的反而推出 top_k。
 
 ⭐ 本文件的三条纪律（切片 5 之后改测**活路径**
-   `app/kernel/knowledge.py::_rerank`）:
+   `app/agent/kernel/knowledge.py::_rerank`）:
   1. 走**生产路径** `_rerank`，不测抽出来的辅助函数;
   2. 替身只替换**外部依赖**（重排模型），不替换被测逻辑;
   3. 负分是**有效判断**，不是"后端退化" —— 只有"全 0"才是无信号。
      判错这一条会把有效精排误判成故障 (静默降级), 那比原缺陷更糟。
 
-⚠️ 2026-12-10 (切片 5): 原用例守的是 `app/retrieval/graph_rag.py` 里
+⚠️ 2026-12-10 (切片 5): 原用例守的是 `app/knowledge/retrieval/graph_rag.py` 里
    `hybrid_retrieve` 的 `reranked` 标志与 `_UNSCORED_RERANK_SCORE` 哨兵常量
    —— 那个模块随 Milvus 一起退役 ⇒ 被守的调用方不存在 ⇒ 相关断言删除。
    留下来的不变量（负分候选不被默认分顶掉、全负分是有效判断、没打分就
@@ -53,11 +53,11 @@ def _candidates(n: int = 6) -> list[dict]:
 
 
 def _install_rerank(monkeypatch, rows: list[dict] | None = None, error: Exception | None = None):
-    """把重排替身接到活路径上（`app.retrieval.reranker.rerank`）。
+    """把重排替身接到活路径上（`app.knowledge.retrieval.reranker.rerank`）。
 
     ⚠️ 真重排会加载数百 MB 的 cross-encoder 权重 ⇒ 测试期绝不能真跑。
     """
-    import app.retrieval.reranker as rr
+    import app.knowledge.retrieval.reranker as rr
 
     def _fake(query, documents, top_n=None):
         if error is not None:
@@ -73,7 +73,7 @@ def test_negative_score_candidate_is_kept(monkeypatch):
     旧实现的坑是"负分被 0.0 默认分反超 ⇒ 被挤出 top_k";
     活路径里负分候选被保留 ⇒ 坑不存在。
     """
-    from app.kernel.knowledge import _rerank
+    from app.agent.kernel.knowledge import _rerank
 
     _install_rerank(monkeypatch, [{"index": 0, "relevance_score": -2.0}])
 
@@ -89,7 +89,7 @@ def test_all_negative_scores_still_rank_by_score(monkeypatch):
 
     若把"全负"误判成"后端没给信号", 就会静默丢掉精排 —— 那比原缺陷更糟。
     """
-    from app.kernel.knowledge import _rerank
+    from app.agent.kernel.knowledge import _rerank
 
     # 真实重排器按分数降序返回: c5(-1) 最前, c0(-6) 最后
     rows = [
@@ -116,7 +116,7 @@ def test_unscored_candidates_are_never_given_a_default_score(monkeypatch):
     ⭐ 活路径的口径比旧实现更硬：重排器没返回的候选**直接不进结果**
        （不是"带着 0 分留在结果里"）⇒ "负分被 0 分反超"在结构上不可能。
     """
-    from app.kernel.knowledge import _rerank
+    from app.agent.kernel.knowledge import _rerank
 
     _install_rerank(monkeypatch, [{"index": 0, "relevance_score": -2.0}])
 
@@ -136,11 +136,11 @@ def test_backend_failure_degrades_to_rrf_order(monkeypatch, caplog):
        `candidates[:top_k]`（原序），并打一行日志 ——
        降级**不许**静默（否则"精排整层缺失"这件事永远查不出来）。
     """
-    from app.kernel.knowledge import _rerank
+    from app.agent.kernel.knowledge import _rerank
 
     _install_rerank(monkeypatch, error=RuntimeError("重排后端不可用"))
 
-    with caplog.at_level(logging.INFO, logger="app.kernel.knowledge"):
+    with caplog.at_level(logging.INFO, logger="app.agent.kernel.knowledge"):
         out = _rerank("q", _candidates(6), 3)
 
     assert [c["text"] for c in out] == ["c0", "c1", "c2"], (
@@ -153,7 +153,7 @@ def test_backend_failure_degrades_to_rrf_order(monkeypatch, caplog):
 
 def test_empty_candidates_short_circuit(monkeypatch):
     """没有候选时不该去调重排器（空跑一趟模型）。"""
-    from app.kernel.knowledge import _rerank
+    from app.agent.kernel.knowledge import _rerank
 
     called = {"n": 0}
 
@@ -161,7 +161,7 @@ def test_empty_candidates_short_circuit(monkeypatch):
         called["n"] += 1
         return []
 
-    import app.retrieval.reranker as rr
+    import app.knowledge.retrieval.reranker as rr
 
     monkeypatch.setattr(rr, "rerank", _fake)
 
@@ -172,7 +172,7 @@ def test_empty_candidates_short_circuit(monkeypatch):
 @pytest.mark.parametrize("top_k", [1, 3, 5])
 def test_rerank_respects_the_result_budget(monkeypatch, top_k):
     """重排只对**进入结果预算**的候选打分（性能预算不许被绕过）。"""
-    from app.kernel.knowledge import _rerank
+    from app.agent.kernel.knowledge import _rerank
 
     seen: dict = {}
 
@@ -183,7 +183,7 @@ def test_rerank_respects_the_result_budget(monkeypatch, top_k):
         picked = min(len(documents), top_n or len(documents))
         return [{"index": i, "relevance_score": 1.0 - i * 0.1} for i in range(picked)]
 
-    import app.retrieval.reranker as rr
+    import app.knowledge.retrieval.reranker as rr
 
     monkeypatch.setattr(rr, "rerank", _fake)
 

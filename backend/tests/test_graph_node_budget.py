@@ -18,7 +18,7 @@ Anthropic 的方法论是「从最简单的开始，只在确有必要处加复�
     那样只能数到 4 个调用点，会低估到毫无意义。
 
 ⭐ 切片 1.8-c：**旧编排（`app/graph/`）已整体删除** ⇒ 这把尺现在量的
-    是**新内核图**（`app/kernel/graph.py`），不是旧图。
+    是**新内核图**（`app/agent/kernel/graph.py`），不是旧图。
     ⇒ 守卫从「xfail(strict) 等着转绿」变成「**恒绿**」：
        旧图那个 20 节点的现状已经不存在了，没法再等。
 
@@ -52,7 +52,7 @@ RETIRED_MODULES = ("app.graph", "app.agents", "app.domain")
 
 def _business_nodes() -> list[str]:
     """运行时编译出来的**内核图**里的业务节点。"""
-    from app.kernel.graph import build_kernel_graph
+    from app.agent.kernel.graph import build_kernel_graph
 
     nodes = build_kernel_graph().get_graph().nodes
     return sorted(name for name in nodes if name not in VIRTUAL_NODES)

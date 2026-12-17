@@ -32,7 +32,7 @@
      见交付报告；不是"忘了写"）：
   · 「正文全空 ⇒ 报故障」：活路径（`knowledge.search_documents`）没有这条判定
     —— 正文为空的条目仍会占一个结果位；
-  · 「向量库调用超预算 ⇒ 降级抛错」：`app/retrieval/vector_store.py` 里
+  · 「向量库调用超预算 ⇒ 降级抛错」：`app/knowledge/retrieval/vector_store.py` 里
     `QUERY_BUDGET_SECONDS` 常量在，但 `search()` **没有**用它做看门狗。
 """
 
@@ -57,7 +57,7 @@ class TestStoreSelectsTheContentColumn:
     """⭐ 回归: 漏掉正文列 ⇒ 召回只剩 id ⇒ "召回到了 ≠ 拿到了正文"。"""
 
     def test_select_columns_include_document(self):
-        from app.retrieval import vector_store
+        from app.knowledge.retrieval import vector_store
 
         assert "document" in vector_store._SELECT_COLUMNS, (
             "检索必须显式取正文列 —— 否则召回只剩主键, 整条向量路的正文全空"
@@ -65,7 +65,7 @@ class TestStoreSelectsTheContentColumn:
 
     def test_every_read_path_uses_the_shared_column_list(self):
         """search / get_by_ids 必须共用**同一份**列清单（不许各写各的）。"""
-        from app.retrieval import vector_store
+        from app.knowledge.retrieval import vector_store
 
         for fn in (vector_store.PgVectorStore.search, vector_store.PgVectorStore.get_by_ids):
             src = inspect.getsource(fn)
@@ -79,7 +79,7 @@ class TestStoreSelectsTheContentColumn:
         ⚠️ 这条是"替身纪律"的锚点: 替身按这个形状写, 生产代码也按这个
         形状读 ⇒ 两边不会各说各话。
         """
-        from app.retrieval import vector_store
+        from app.knowledge.retrieval import vector_store
 
         row = vector_store._row_to_vector_row(
             (
@@ -112,7 +112,7 @@ class TestStoreSelectsTheContentColumn:
 class TestContentSurvivesTheWholeChain:
     def test_row_document_becomes_entry_text(self):
         """行里的正文必须进条目的 text（不许在映射时丢掉）。"""
-        from app.kernel.knowledge import _rows_to_entries
+        from app.agent.kernel.knowledge import _rows_to_entries
 
         rows = [make_row("d1_chunk_0", "报销流程正文")]
         entries = _rows_to_entries(rows, None)
@@ -126,7 +126,7 @@ class TestContentSurvivesTheWholeChain:
 
         写反了会让"最不相关的排第一"，而这种错**不报错**（只是排序反了）。
         """
-        from app.kernel.knowledge import _rows_to_entries
+        from app.agent.kernel.knowledge import _rows_to_entries
 
         near = _rows_to_entries([make_row("d1_chunk_0", "近", distance=0.1)], None)
         far = _rows_to_entries([make_row("d2_chunk_0", "远", distance=0.9)], None)
@@ -141,7 +141,7 @@ class TestContentSurvivesTheWholeChain:
         ⚠️ 这一条才是"用户看到什么"的落点: 正文没进渲染文本时,
         界面/模型看到的就是"召回到了，却什么也没拿到"。
         """
-        from app.kernel.knowledge import format_entries, search_documents
+        from app.agent.kernel.knowledge import format_entries, search_documents
 
         wire_retrieval(
             monkeypatch,
@@ -171,7 +171,7 @@ class TestWrongShapeFailsLoud:
         为什么: 静默空 = 检索恒空 + 零信号（这一整族事故最难查）。
         报错 = 那一行代码立刻被看见。
         """
-        from app.kernel.knowledge import _rows_to_entries
+        from app.agent.kernel.knowledge import _rows_to_entries
 
         with pytest.raises((AttributeError, KeyError, TypeError)):
             _rows_to_entries({"ids": [["v1"]], "documents": [["正文"]]}, None)
@@ -184,7 +184,7 @@ class TestWrongShapeFailsLoud:
            钉住它是为了让"空 id 的条目"这个事实**可见**: 将来若决定改成
            报错或改成丢弃, 这条会红, 提醒同步改下游的引用校验。
         """
-        from app.kernel.knowledge import _rows_to_entries
+        from app.agent.kernel.knowledge import _rows_to_entries
 
         entries = _rows_to_entries([{"document": "正文", "distance": 0.1}], None)
 
@@ -200,7 +200,7 @@ def test_tool_reports_a_broken_store_instead_of_pretending_no_hits(monkeypatch):
     """
     from unittest.mock import MagicMock, patch
 
-    from app.kernel.tools import ToolContext, build_builtin_tools
+    from app.agent.tools.builtin import ToolContext, build_builtin_tools
 
     def _boom(*args, **kwargs):
         raise RuntimeError("向量库不可用（测试替身）")
@@ -208,7 +208,7 @@ def test_tool_reports_a_broken_store_instead_of_pretending_no_hits(monkeypatch):
     ctx = ToolContext(pack=MagicMock(), permitted_doc_ids=[])
     tools = {t.name: t for t in build_builtin_tools(ctx)}
 
-    with patch("app.kernel.knowledge.search_documents", _boom):
+    with patch("app.agent.kernel.knowledge.search_documents", _boom):
         out = tools["knowledge_search"].invoke({"query": "报销流程"})
 
     assert out.startswith("[检索错误]"), (
@@ -241,7 +241,7 @@ def test_fake_store_returns_row_shaped_results():
 
 def test_fake_bm25_hit_shape_matches_production():
     """BM25 替身的命中项形状必须与生产 `BM25Index.search` 一致。"""
-    from app.retrieval.bm25 import BM25Index
+    from app.knowledge.retrieval.bm25 import BM25Index
 
     hit = bm25_hit("faq-0", "报销流程说明", 0.5, "标题")
     assert set(hit) == {"id", "text", "score", "name"}

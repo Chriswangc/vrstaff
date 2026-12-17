@@ -1,0 +1,380 @@
+/* ============================================================
+   ops.css — 运维工作台新页面的样式层 (S5)
+   ------------------------------------------------------------
+   覆盖: 设备台账 / 设备详情抽屉 / 本体契约 / 对齐复核 /
+        机理规则 / AO 初稿导入 / 审计账本面板。
+   纪律:
+     1. 只放类、不放色值 —— 色值一律 var() 引用 tokens.css。
+     2. 字号 / 行高 / 时长走 token (uxv6StyleLiteralGuard 会扫字面量)。
+     3. 每个类都必须被组件真的用上 (deadCssClassGuard / orphanClassGuard)。
+   ============================================================ */
+
+.ops-page {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-8) var(--space-8) var(--space-12);
+  background: var(--bg-app);
+}
+
+.ops-page-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.ops-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.ops-page-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--leading-display);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+}
+
+.ops-page-subtitle {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}
+
+.ops-card {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  padding: var(--space-4);
+}
+
+.ops-row-clickable {
+  cursor: pointer;
+}
+
+.ops-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-table);
+  color: var(--text-primary);
+}
+
+.ops-muted {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.ops-cell-text {
+  color: var(--text-primary);
+}
+
+/* ------------------------- 设备详情抽屉 ------------------------- */
+
+.device-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.device-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.device-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+}
+
+.device-summary-name {
+  font-size: var(--text-lg);
+  line-height: var(--leading-display);
+  font-weight: var(--weight-display);
+  color: var(--text-primary);
+}
+
+.device-kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+.device-kv dt {
+  color: var(--text-tertiary);
+}
+
+.device-kv dd {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.device-topology {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.device-topology-node {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--vibrancy-ease);
+}
+
+.device-topology-node:hover {
+  background: var(--bg-hover);
+}
+
+.device-series-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.device-series-card {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-canvas);
+}
+
+.device-series-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.device-series-chart {
+  width: 100%;
+  min-height: 180px;
+}
+
+/* ------------------------- 契约 / 机理页 ------------------------- */
+
+.contract-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.contract-meta-value {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.contract-section-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-md);
+  line-height: var(--leading-display);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.contract-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.contract-error-note {
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  color: var(--danger);
+}
+
+/* ------------------------- 设备时序 SVG ------------------------- */
+
+.device-series-svg {
+  display: block;
+  width: 100%;
+  height: 180px;
+}
+
+.device-series-band {
+  fill: color-mix(in srgb, var(--success) 10%, transparent);
+  stroke: none;
+}
+
+.device-series-line {
+  fill: none;
+  stroke: var(--brand-text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* ------------------------- 对话 · 智能体轨迹条 ------------------------- */
+
+.agent-activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.agent-activity-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.agent-activity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.agent-activity-id {
+  font-family: var(--font-mono);
+  font-size: var(--text-table);
+  color: var(--text-primary);
+}
+
+.agent-activity-task {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.agent-activity-summary {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.agent-activity-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.agent-activity-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.agent-activity-tool {
+  font-family: var(--font-mono);
+  font-size: var(--text-table);
+  color: var(--text-primary);
+}
+
+.agent-activity-action-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-activity-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.agent-activity-risk {
+  color: var(--fe-color);
+  font-size: var(--text-sm);
+}
+
+.agent-activity-args {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--text-table);
+}
+
+.agent-activity-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.agent-activity-pending-label {
+  color: var(--warning);
+  font-weight: var(--weight-display);
+}
+
+.agent-activity-approval-tool {
+  font-family: var(--font-mono);
+  font-size: var(--text-table);
+  color: var(--text-primary);
+}
+
+.agent-activity-paused {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+/* ------------------------- 窄屏 (<=768 / <=480) -------------------------
+   PRD F-13-e: 每个画布样式文件都必须有这两档断点 (与 JS NARROW_BREAKPOINT=768 同值)。 */
+@media (max-width: 768px) {
+  .ops-page {
+    padding: var(--space-6) var(--space-4) var(--space-8);
+  }
+
+  .ops-page-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .device-summary {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .ops-page {
+    padding: var(--space-4) var(--space-3) var(--space-6);
+  }
+
+  .device-kv {
+    grid-template-columns: 1fr;
+    gap: var(--space-1) var(--space-2);
+  }
+}

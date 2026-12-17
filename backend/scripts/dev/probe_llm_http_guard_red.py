@@ -44,7 +44,7 @@ def main() -> int:
     try:
         proc = subprocess.run(
             [
-                str(BACKEND_ROOT / ".venv" / "Scripts" / "python.exe"),
+                sys.executable,
                 "-m",
                 "pytest",
                 str(CANARY),

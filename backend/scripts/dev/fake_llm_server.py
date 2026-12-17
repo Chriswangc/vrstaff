@@ -60,7 +60,7 @@ MODEL_NAME = "fake-llm-e2e"
 #:   再由 globalSetup 放进 `E2E_DIAG_TRIGGER` 环境变量 ⇒ 用例侧**不复制**它。
 DIAG_TRIGGER_TOKEN = "ERR-E2E-DIAG"
 
-#: ⭐⭐ 内核（`app/kernel`）工具链的**条件口令**（2026-12-06 加，切片 1.7 前置）
+#: ⭐⭐ 内核（`app/agent/kernel`）工具链的**条件口令**（2026-12-06 加，切片 1.7 前置）
 #:
 #:   内核的工具名与旧编排**完全不同**（knowledge_search / document_read /
 #:   graph_query / ask_user / transfer_to_human）⇒ 旧剧本一条都匹配不上
@@ -73,20 +73,25 @@ KERNEL_ASK_TOKEN = "ERR-E2E-ASK"
 KERNEL_TRANSFER_TOKEN = "ERR-E2E-TRANSFER"
 KERNEL_GRAPH_TOKEN = "ERR-E2E-GRAPH"
 KERNEL_DOC_TOKEN = "ERR-E2E-DOC"
-#: 转接**岗位**（切片 2 的 `transfer_to_employee`）—— 与转人工是**两个**工具，
-#: 走不同的剧本 ⇒ 口令也必须不同（否则一条口令会同时命中两条剧本）。
-KERNEL_TRANSFER_EMPLOYEE_TOKEN = "ERR-E2E-XFER-EMP"
+#: 委派专家子智能体（S4 多智能体编排的 `dispatch_to_agent`，只有主管绑它）。
+#: 口令纪律同其他内核口令：纯 ASCII、≥8 字符、不含空格。
+KERNEL_DISPATCH_TOKEN = "ERR-E2E-DISPATCH"
+#: ⚠️ S4：旧的「转接岗位」工具 `transfer_to_employee` 已随多岗位转接下线
+#:   （名册改为 `agents:` + `dispatch_to_agent`）⇒ 它的口令与剧本一并删除。
 
-#: ⭐ 提交 IT 工单（切片 3 的**包自带写工具**）—— 审批链的载体。
+#: ⭐ 提交检修工单（S4 工业包的**随包写工具**）—— 审批链的载体。
 #:
-#: ⚠️ 为什么要有这条剧本：IT 包自带一个 **EXTERNAL 档**工具
-#:   （`mcp_it_ticketing_submit_ticket`）⇒ 它的动作会**真的**停在风险闸上
+#: ⚠️ 为什么要有这条剧本：equipment_ops 包自带一个 **EXTERNAL 档**动作工具
+#:   （`mcp_work_order_ops_create_work_order`，契约动作 create_work_order =
+#:   EXTERNAL + approval required）⇒ 它的动作会**真的**停在风险闸上
 #:   ⇒ 任务进 WAITING_APPROVAL ⇒ 审批闭环才有对象可测。
 #:   没有这条剧本时，假 LLM 会直接 `finish_step` ⇒ 没有任何 EXTERNAL 动作
 #:   ⇒ 「审批闭环」那条用例测的是「没有审批单时审批中心是空的」⇒ 假绿。
 #:
 #: ⚠️ 条件化是刻意的：只有目标里带这个口令的任务才会调工单工具，
 #:   否则**每个**任务都会卡在审批上 ⇒ 其它 e2e 全被污染。
+#:   常量名保留（`HARNESS_TICKET_TOKEN` 被后端/前端 E2E 桥共同引用），
+#:   只有它驱动的剧本工具随包换代（it_ticketing → work_order_ops）。
 HARNESS_TICKET_TOKEN = "ERR-E2E-TICKET"
 
 #: ⭐⭐ 工作者**先检索再收尾**的口令（切片 4 · 4-17 新）。
@@ -160,7 +165,7 @@ class ScriptedToolCall:
 class ScriptedTextReply:
     """按**提示词**匹配的纯文本回复规则。
 
-    ⭐ 为什么需要它（2026-10-22 加）：图谱抽取（`app/ingestion/extractor.py`）
+    ⭐ 为什么需要它（2026-10-22 加）：图谱抽取（`app/knowledge/ingestion/extractor.py`）
     用的是**无 tools 的普通 invoke** —— 上面那套"按工具名匹配"永远命中不了 →
     假 LLM 只能回纯文本 → 抽取 JSON 解析失败 → **每一块都被跳过** →
     抽取零产出 → 摄取 `status=ok` 却图谱为空 → fullstack 档那条用例恒红。
@@ -182,7 +187,7 @@ def _extraction_marker() -> str:
     症状是"抽取零产出"，看起来像产品坏了，实际是测试基础设施过期了。
     （延迟 import：避免这个脚本被 import 时就把 app 整包拉起来。）
     """
-    from app.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
+    from app.knowledge.ingestion.extractor import EXTRACT_SYSTEM_PROMPT
 
     return EXTRACT_SYSTEM_PROMPT.splitlines()[0].strip()
 
@@ -191,14 +196,14 @@ def _extraction_marker() -> str:
 #:
 #: 旧口径: 假 LLM 看到诊断 system prompt 就回一段带 `[WAITING_FOR_USER_INPUT]`
 #:   的自由文本 ⇒ 老 DiagnosticAgent 把它当报告收下 ⇒ 图挂起。
-#: 新口径: 内核（`app/kernel`）的 HITL 走 **`ask_user` 工具** ⇒ 假 LLM 回的是
+#: 新口径: 内核（`app/agent/kernel`）的 HITL 走 **`ask_user` 工具** ⇒ 假 LLM 回的是
 #:   **tool_call**（`KERNEL_ASK_TOKEN` 剧本），不是自由文本。
 #:   ⇒ 旧文本剧本既没有匹配对象，又会在**构造 server 时** import 已删模块
 #:      （`app.agents.diagnostic_prompt`）⇒ 直接让整个 e2e 假 LLM 起不来。
 #: ⇒ 整段删除，不留"空壳"（空壳就是死旋钮）。
 
 
-#: 假 LLM 回的抽取结果。标签/关系必须取自 app.kg.schema 的白名单
+#: 假 LLM 回的抽取结果。标签/关系必须取自 app.knowledge.kg.schema 的白名单
 #: （`extractor._validate` 会把不认识的标签丢掉、关系降级为 RELATES_TO）。
 _FAKE_EXTRACTION_JSON = json.dumps(
     {
@@ -253,7 +258,7 @@ def harness_tool_names() -> set[str]:
       「静默回落纯文本」，没有任何报错。
     """
     try:
-        from app.tasks.harness_llm import FINISH_STEP_TOOL
+        from app.agent.tasks.harness_llm import FINISH_STEP_TOOL
 
         return {FINISH_STEP_TOOL}
     except Exception:  # pragma: no cover - app 起不来时静默退化
@@ -263,14 +268,14 @@ def harness_tool_names() -> set[str]:
 def harness_tool_required_params() -> dict[str, set[str]]:
     """harness 工具名 → 必填参数（从 pydantic 输入模型读，不手抄）。"""
     try:
-        from app.tasks.harness_llm import _FinishStepInput
+        from app.agent.tasks.harness_llm import _FinishStepInput
 
         required = {
             field
             for field, spec in _FinishStepInput.model_fields.items()
             if getattr(spec, "is_required", lambda: False)()
         }
-        from app.tasks.harness_llm import FINISH_STEP_TOOL
+        from app.agent.tasks.harness_llm import FINISH_STEP_TOOL
 
         return {FINISH_STEP_TOOL: required}
     except Exception:  # pragma: no cover
@@ -297,7 +302,7 @@ def default_text_replies() -> list[ScriptedTextReply]:
 #:
 #: ⚠️ 工具名必须与**模型实际看到的名字**一致, 而那不等于源码里的函数名:
 #:    MCP 工具装配时被加了命名空间前缀 `mcp_{server_id}_{tool}`
-#:    (app/retrieval/mcp_client.py), 模型看到的是
+#:    (app/agent/tools/mcp_client.py), 模型看到的是
 #:    `mcp_{server_id}_{tool}`（server_id = 包里声明的 server id）。
 #:    写裸名（不带前缀）**不会报错**, 只是永远不命中
 #:    → 回落纯文本 → 不调任何动作 → 没人卡审批 → 任务直接 DONE,
@@ -319,18 +324,18 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
     #   ⚠️ `advance_when_called=True`：调过一次之后**继续往后找**剧本
     #     （下一次该回 finish_step 收尾）—— 与内核剧本同款处理。
     ScriptedToolCall(
-        tool_name="mcp_it_ticketing_submit_ticket",
+        tool_name="mcp_work_order_ops_create_work_order",
         args={
-            "title": "（离线档）E2E 审批闭环工单",
-            "urgency": "P2",
-            "detail": "假 LLM 剧本：用于把动作停在风险闸上。",
-            "requester": "e2e",
+            "asset_no": "EQ-0001",
+            "type": "故障检修",
+            "priority": "P2",
+            "description": "假 LLM 剧本：用于把动作停在风险闸上（离线档 E2E 审批闭环）。",
         },
         when_user_text_contains=HARNESS_TICKET_TOKEN,
         advance_when_called=True,
     ),
     # ============================================================
-    # ⭐⭐⭐ harness（`app/tasks/harness_llm.py`）的工作者 —— 切片 3
+    # ⭐⭐⭐ harness（`app/agent/tasks/harness_llm.py`）的工作者 —— 切片 3
     # ============================================================
     #
     #   ⭐ 为什么排在**最前面**：工作者 bind 的工具里有 `finish_step`
@@ -352,7 +357,7 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
         advance_when_called=True,
     ),
     # ============================================================
-    # ⭐⭐⭐ 内核（`app/kernel`）工具链的剧本 —— 切片 1.7 的前置
+    # ⭐⭐⭐ 内核（`app/agent/kernel`）工具链的剧本 —— 切片 1.7 的前置
     # ============================================================
     #
     #   ⭐ 为什么排在最前面: 内核的 agent 节点 bind 的是这 5~6 个工具
@@ -405,15 +410,17 @@ DEFAULT_SCRIPTS: list[ScriptedToolCall] = [
         when_user_text_contains=KERNEL_DOC_TOKEN,
         advance_when_called=True,
     ),
-    # 转接岗位（切片 2 的 `transfer_to_employee` —— 身份切换）
-    # ⚠️ 目标 id 必须**包内真实存在**，否则工具会回 `[TOOL_ERROR]`
-    #    （转接目标受岗位声明的 `handoff_to` 约束）。
-    #    选 `hr_assistant`：它在 IT 包与 HR 包里都存在，且两个包的岗位
-    #    都声明了彼此 ⇒ 无论当前身份是主管还是员工，这个目标都合法。
+    # 委派专家子智能体（S4 多智能体编排的 `dispatch_to_agent`）
+    # ⚠️ 只有主管绑这个工具；目标必须在该主管的 `can_dispatch` 白名单里。
+    #    目标取 equipment_ops 包真实存在的诊断专家 id。
     ScriptedToolCall(
-        tool_name="transfer_to_employee",
-        args={"employee_id": "hr_assistant", "reason": "转给 HR 助理"},
-        when_user_text_contains=KERNEL_TRANSFER_EMPLOYEE_TOKEN,
+        tool_name="dispatch_to_agent",
+        args={
+            "agent_id": "diagnostician",
+            "task": "请诊断 EQ-0001 当前报警原因并给出证据。",
+            "reason": "离线档剧本：分派诊断专家",
+        },
+        when_user_text_contains=KERNEL_DISPATCH_TOKEN,
         advance_when_called=True,
     ),
     # ============================================================
@@ -601,15 +608,17 @@ def _text_content(text: str) -> dict:
 
 
 def kernel_tool_names() -> set[str]:
-    """内核（`app/kernel/tools.py`）bind 的全部内置工具名。
+    """内核（`app/agent/tools/builtin.py`）bind 的全部内置工具名。
 
     ⭐ **从源码 AST 抽取，不手抄** —— 手抄的名单会随内核演进悄悄过期，
       而过期的症状是「静默回落纯文本」，没有任何报错。
+    ⚠️ S4 目录重组后内核工具在 `app/agent/tools/builtin.py`（旧 `app/kernel/tools.py`
+      已删除）—— 路径写旧 ⇒ 抽出空集 ⇒ 所有内核剧本守卫一起红。
     """
     import ast
     from pathlib import Path
 
-    src = Path(__file__).resolve().parents[2] / "app" / "kernel" / "tools.py"
+    src = Path(__file__).resolve().parents[2] / "app" / "agent" / "tools" / "builtin.py"
     try:
         tree = ast.parse(src.read_text(encoding="utf-8-sig"))
     except (OSError, SyntaxError):  # pragma: no cover

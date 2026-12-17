@@ -4,7 +4,7 @@
 ================================================================
 
 事故(2026-10-20 实测):
-    `from app.retrieval.source_names import derive_source_name` 被写在
+    `from app.knowledge.retrieval.source_names import derive_source_name` 被写在
     FAQ 循环**之后**。Python 的作用域规则是"函数里出现 import 的名字,
     整个函数作用域都把它当**局部变量**" —— 于是循环里第一次调用
     derive_source_name(metadatas[i]) 就抛:
@@ -40,7 +40,25 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def _stub_model_warmup(monkeypatch):
+    """离线环境缺本地嵌入/重排模型：把 warmup_models 打桩成成功。
+
+    本文件只验 seed_retrieval 的接线与顺序（向量库替身不真做嵌入），
+    模型预加载失败属环境事实，不应让接线守卫假红。
+    """
+    import app.utils.embedding_client as _ec
+
+    monkeypatch.setattr(
+        _ec,
+        "warmup_models",
+        lambda: {"embed_ok": True, "rerank_ok": True, "embed_ms": 0, "rerank_ms": 0},
+    )
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
@@ -113,7 +131,7 @@ def _patch_retrieval(monkeypatch, tmp_path):
        ⇒ 调用时才解析属性 ⇒ 补丁有效（打在被 import 到本地的名字上就无效）。
     """
     import app.config
-    import app.retrieval.vector_store as vector_store
+    import app.knowledge.retrieval.vector_store as vector_store
 
     store = _RecordingStore()
     monkeypatch.setattr(vector_store, "get_vector_store", lambda: store)
@@ -172,7 +190,7 @@ def test_seed_retrieval_builds_both_paths(tmp_path, monkeypatch):
 
     # ---- BM25 路 ----
     assert bm25_path.exists(), f"BM25 索引没写出来: {bm25_path}"
-    from app.retrieval.bm25 import BM25Index
+    from app.knowledge.retrieval.bm25 import BM25Index
 
     index = BM25Index.load(str(bm25_path))
     assert len(index.ids) == len(call["ids"]), (

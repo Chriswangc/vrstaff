@@ -125,7 +125,7 @@ class TestSingleExitPoint:
         """
         import re
 
-        src = (APP_DIR / "retrieval" / "mcp_client.py").read_text(encoding="utf-8")
+        src = (APP_DIR / "agent" / "tools" / "mcp_client.py").read_text(encoding="utf-8")
         broken = re.findall(r"ActionBus\((?!executor=)[^)]*\)", src)
         assert not broken, (
             f"mcp_client 里有 ActionBus 构造没把执行器交给 executor=: {broken[:2]} —— "
@@ -160,16 +160,14 @@ class TestSingleExitPoint:
         ⇒ 经 ActionBus 的写入会抛 "动作上下文未绑定" 而 500,
         而那个模块看起来完全正常。
 
-        ⚠️ **切片 1 的口径变化**（2026-12-06）:
-          旧口径盯的是 `app/agents/employees.py` 的 `BaseEmployeeAgent.__call__`
-          —— 那是旧编排里唯一跑 MCP 动作的节点。它随旧编排整体删除
-          （规约切片 1 删除表 + 决策 70：守卫随功能同生共死）。
-          ⇒ 切片 1 里**还**会经 ActionBus 写库的路径是
-          **组织级事实沉淀**（`app/memory/org_facts.py`）⇒ 绑定必须在那儿。
-          ⇒ 切片 2 的员工节点回来后, 这条守卫**要跟着扩回去**
-          （那时会有第二条跑动作的路径 ⇒ 两条都要有绑定）。
+        ⚠️ **S4 工业垂类重构后的口径**:
+          旧口径盯的是 `app/agents/employees.py`（已删）与 `app/memory/org_facts.py`
+          （S4 已删）—— 守卫随功能同生共死。
+          当前**唯一**把领域 MCP 工具送进 ActionBus 的入口是
+          `app/agent/tools/pack_tools.py::invoke_domain_tool`（对话 / 任务两条作用域
+          都在此函数内绑定）⇒ 绑定必须落在那里。
         """
-        src = (APP_DIR / "memory" / "org_facts.py").read_text(encoding="utf-8")
+        src = (APP_DIR / "agent" / "tools" / "pack_tools.py").read_text(encoding="utf-8")
         tree = ast.parse(src)
         binders = [
             fn.name
@@ -181,10 +179,9 @@ class TestSingleExitPoint:
                 for n in ast.walk(fn)
             )
         ]
-        assert binders, (
-            "app/memory/org_facts.py 里没有 action_scope 绑定 —— "
-            "经 ActionBus 沉淀组织事实会抛 '动作上下文未绑定' 而 500, "
-            "而这个模块看起来完全正常"
+        assert "invoke_domain_tool" in binders, (
+            "app/agent/tools/pack_tools.py::invoke_domain_tool 里没有 action_scope 绑定 —— "
+            "经 ActionBus 调用领域工具会抛 '动作上下文未绑定', 而工具装配看起来完全正常"
         )
 
     def test_the_kernel_never_binds_action_scope(self):
@@ -199,7 +196,7 @@ class TestSingleExitPoint:
         """
         offenders = []
         for path, rel in _iter_app_sources():
-            if not rel.as_posix().startswith("kernel/"):
+            if not rel.as_posix().startswith("agent/kernel/"):
                 continue
             src = path.read_text(encoding="utf-8")
             if re.search(r"with action_scope\(", src):
@@ -220,21 +217,18 @@ class TestGuardIsNotVacuous:
         files = list(_iter_app_sources())
         assert len(files) > 20, f"只扫到 {len(files)} 个文件, 路径可能算错了"
         names = {rel.as_posix() for _, rel in files}
-        assert "actions/bus.py" in names
-        assert "retrieval/mcp_client.py" in names
-        # ⚠️ 切片 1: 旧口径盯的 `agents/employees.py`（旧编排里唯一跑 MCP 动作的
-        #   节点）已随旧编排删除 ⇒ 改盯**当前**的那条运行路径：
-        #   内核（图）+ 组织事实沉淀（唯一还会经 ActionBus 写库的路径）。
-        assert "kernel/graph.py" in names, (
-            "没扫到 kernel/graph.py —— 它是当前唯一的对话运行路径"
+        assert "agent/actions/bus.py" in names
+        assert "agent/tools/mcp_client.py" in names
+        assert "agent/kernel/graph.py" in names, (
+            "没扫到 agent/kernel/graph.py —— 它是当前唯一的对话运行路径"
         )
-        assert "memory/org_facts.py" in names, (
-            "没扫到 memory/org_facts.py —— 它是 S2 要守的那条写入路径"
+        assert "agent/tools/pack_tools.py" in names, (
+            "没扫到 agent/tools/pack_tools.py —— 它是 S2 要守的那条领域工具绑定路径"
         )
 
     def test_transport_function_names_still_exist(self):
         """传输层改了名, 上面那条守卫会 vacuously 通过。"""
-        src = (APP_DIR / "retrieval" / "mcp_client.py").read_text(encoding="utf-8")
+        src = (APP_DIR / "agent" / "tools" / "mcp_client.py").read_text(encoding="utf-8")
         for fn in TRANSPORT_FNS:
             assert re.search(rf"^(async )?def {fn}\b", src, re.M), (
                 f"mcp_client 里找不到 {fn} 的定义 —— 守卫的函数名清单可能已过期"
@@ -305,14 +299,14 @@ class TestGuardIsNotVacuous:
         canary = scripts_dir / "_guard_scripts_canary_zz.py"
         bypass_src = (
             '"""临时 canary: 模拟有人写脚本绕过 ActionBus。"""\n'
-            "from app.retrieval.mcp_client import call_mcp_tool\n\n\n"
+            "from app.agent.tools.mcp_client import call_mcp_tool\n\n\n"
             "def debug_call(config, name, args):\n"
             "    return call_mcp_tool(config, name, args)\n"
         )
         exempt_src = (
             '"""临时 canary: 显式声明的例外。"""\n'
             "# guardrail: demo-script-bypass\n"
-            "from app.retrieval.mcp_client import call_mcp_tool\n\n\n"
+            "from app.agent.tools.mcp_client import call_mcp_tool\n\n\n"
             "def debug_call(config, name, args):\n"
             "    return call_mcp_tool(config, name, args)\n"
         )

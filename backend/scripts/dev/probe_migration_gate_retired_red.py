@@ -70,7 +70,7 @@ MUTATIONS = [
     ("M3 产品代码又构造迁移载荷", "app/api/tasks.py", None, "payload"),
     ("M4 前端迁移态契约模块复活", None, "src/api/migration.ts", "frontend_module"),
     ("M5 前端迁移态提示组件复活", None, "src/components/MigrationNotice.tsx", "frontend_component"),
-    ("M6 前端 store 里又有 migration 状态位", None, "src/stores/office.ts", "store_slot"),
+    ("M6 前端 store 里又有 migration 状态位", None, "src/stores/documents.ts", "store_slot"),
     ("M7 前端样式里又有迁移态类名", None, "src/styles/tokens.css", "css_class"),
 ]
 
@@ -145,8 +145,8 @@ def _apply(root: Path, backend_rel: str | None, frontend_rel: str | None, action
         assert old in text, f"锚点不在 {rel}: {old}"
         text = text.replace(old, new, 1)
     elif action == "css_class":
-        old = "/* ---------- KPI 行交错入场 ---------- */"
-        new = ".migration-notice {\n  color: red;\n}\n\n" + old
+        old = "\n:root {\n"
+        new = ".migration-notice {\n  color: red;\n}\n\n" + old.lstrip("\n")
         assert old in text, f"锚点不在 {rel}: {old}"
         text = text.replace(old, new)
     else:  # pragma: no cover

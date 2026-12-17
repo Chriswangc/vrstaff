@@ -34,7 +34,7 @@
    判据必须落在"另一个存储里没有该 thread 的行"这个**效果**上,
    而不是"代码里调了 adelete_thread" —— 后者只证明调用存在, 不证明它删掉了。
    ⇒ 这里用真 saver 写入真 checkpoint, 删会话后断言 thread 真的没了。
-   ⭐ 切片 5.4 起 saver 是 **PostgreSQL 版**（app/kernel/checkpointer.py）,
+   ⭐ 切片 5.4 起 saver 是 **PostgreSQL 版**（app/agent/kernel/checkpointer.py）,
      且 thread_id 带**包前缀** ⇒ 写与读必须用同一个（带前缀的）thread_id。
 """
 
@@ -218,14 +218,14 @@ def test_delete_conversation_clears_checkpoint(monkeypatch):
     ⭐ 用**真 PG saver** (不是 mock) —— 判据落在"存储里没有该 thread 的行"这个
       **效果**上, 而不是"代码里调了 adelete_thread"。
     ⚠️ 切片 5.4: checkpoint 已从 SQLite 迁到 PostgreSQL, 且 thread_id 带**包前缀**
-      (`{pack_id}:{conversation_id}`, 见 app/kernel/checkpointer.py::scope_thread_id)
+      (`{pack_id}:{conversation_id}`, 见 app/agent/kernel/checkpointer.py::scope_thread_id)
       ⇒ 写与读都走 saver（saver 自己加前缀）, 判据里也必须用同一个 thread_id。
     """
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.kernel import router as kernel_router
-    from app.kernel.checkpointer import get_pg_checkpointer, scope_thread_id
+    from app.agent.kernel import router as kernel_router
+    from app.agent.kernel.checkpointer import get_pg_checkpointer, scope_thread_id
 
     async def _drive():
         # ⭐ 真 saver: PG 版 checkpointer（表由 saver.setup() 自建）
@@ -282,7 +282,7 @@ def test_delete_conversation_still_404s_for_non_owner(monkeypatch):
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.kernel import router as kernel_router
+    from app.agent.kernel import router as kernel_router
     from fastapi import HTTPException
 
     async def _fake_get_checkpointer():
@@ -306,7 +306,7 @@ def test_delete_conversation_404_for_missing(monkeypatch):
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.kernel import router as kernel_router
+    from app.agent.kernel import router as kernel_router
     from fastapi import HTTPException
 
     async def _fake_get_checkpointer():
@@ -345,7 +345,7 @@ def test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation(monk
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.kernel import router as kernel_router
+    from app.agent.kernel import router as kernel_router
     from fastapi import HTTPException
 
     async def _must_not_reach():
@@ -375,7 +375,7 @@ def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(mon
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.kernel import router as kernel_router
+    from app.agent.kernel import router as kernel_router
 
     class _Saver:
         deleted: list[str] = []
@@ -409,7 +409,7 @@ def test_owner_needs_no_permission_to_delete_their_own_conversation(monkeypatch)
     import asyncio
 
     from app.api import conversation as conversation_api
-    from app.kernel import router as kernel_router
+    from app.agent.kernel import router as kernel_router
 
     class _Saver:
         async def adelete_thread(self, thread_id: str) -> None:

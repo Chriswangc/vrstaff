@@ -7,7 +7,7 @@
     2026-12-05 切片 1.8-c 的前提：`backend/app/graph/`（旧 20 节点图）
     即将**整体删除**，`backend/app/domain/`（Python 画像）在后续批次删除。
 
-    ⇒ 评估层（`app/evaluation/**`）必须**只剩**对内核（`app/kernel/**`）
+    ⇒ 评估层（`app/evaluation/**`）必须**只剩**对内核（`app/agent/kernel/**`）
       与领域包（`app/packs/**`）的依赖 —— 否则旧目录一删，评估层直接炸，
       而"炸"意味着**门禁跑不起来 = 门禁形同虚设**（不是"红"，是"没跑"）。
 
@@ -87,11 +87,11 @@ class TestNoLegacyDependency:
         )
 
     def test_runner_uses_the_kernel(self):
-        """runner 必须从 `app.kernel` 取图与状态。"""
+        """runner 必须从 `app.agent.kernel` 取图与状态。"""
         runner = EVAL_DIR / "runner.py"
         mods = _imported_modules(runner)
-        assert "app.kernel.router" in mods, "runner.py 必须 import app.kernel.router"
-        assert "app.kernel.state" in mods, "runner.py 必须 import app.kernel.state"
+        assert "app.agent.kernel.router" in mods, "runner.py 必须 import app.agent.kernel.router"
+        assert "app.agent.kernel.state" in mods, "runner.py 必须 import app.agent.kernel.state"
 
     def test_rules_uses_the_pack_not_the_domain(self):
         """L1 判据必须读**包**，不是 Python 画像。"""

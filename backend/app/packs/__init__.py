@@ -23,7 +23,7 @@ from app.packs.loader import (
     load_pack,
 )
 from app.packs.models import (
-    Employee,
+    AgentSpec,
     FieldError,
     KnowledgeSpec,
     McpServerDecl,
@@ -33,12 +33,13 @@ from app.packs.models import (
     RedactionRule,
     RedactionSpec,
     SafetySpec,
+    ToolDecl,
     TransferGroup,
     TransferSpec,
 )
 
 __all__ = [
-    "Employee",
+    "AgentSpec",
     "FieldError",
     "KnowledgeSpec",
     "McpServerDecl",
@@ -49,6 +50,7 @@ __all__ = [
     "RedactionRule",
     "RedactionSpec",
     "SafetySpec",
+    "ToolDecl",
     "TransferGroup",
     "TransferSpec",
     "assert_valid_pack",

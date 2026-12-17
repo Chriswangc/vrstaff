@@ -56,6 +56,11 @@ DEFAULT_PG_DSN = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
 TEST_DB_SUFFIX = "_test"
 
 
+def _is_test_db_name(name: str) -> bool:
+    """测试库名：以 `_test` 结尾，或含 `_test_` 段（会话域的进程专属库形如 `vrstaff_test_conv_<pid>`）。"""
+    return name.endswith(TEST_DB_SUFFIX) or f"{TEST_DB_SUFFIX}_" in name
+
+
 # ============================================================
 # 真值计算（纯计算, 不 stat / 不连生产库）
 # ============================================================
@@ -114,8 +119,8 @@ def _assert_test_database(conn, what: str) -> str:
         f"{what} 连的是**生产库** ({actual})!\n"
         "测试会读写生产数据 —— 这正是 2026-09-28 / 2026-09-29 两次污染事故的形态。"
     )
-    assert actual.endswith(TEST_DB_SUFFIX), (
-        f"{what} 连的库 {actual!r} 不是测试库（应以 '_test' 结尾）—— "
+    assert _is_test_db_name(actual), (
+        f"{what} 连的库 {actual!r} 不是测试库（应以 '_test' 结尾或含 '_test_' 段）—— "
         "隔离库的名字必须一眼可辨, 否则写错库时没人会发现"
     )
     return actual
@@ -147,7 +152,7 @@ def test_env_pg_dsn_points_at_the_test_database():
     assert name != prod, (
         f"PG_DSN 指向的库 {name!r} 就是生产库 —— 隔离完全失效, 测试会写生产数据"
     )
-    assert name.endswith(TEST_DB_SUFFIX), (
+    assert _is_test_db_name(name), (
         f"PG_DSN 指向的库 {name!r} 不是测试库（应以 '_test' 结尾）"
     )
 
@@ -161,7 +166,7 @@ def test_settings_pg_dsn_points_at_the_test_database():
     name = _db_name_of(str(_live_settings().PG_DSN))
     prod = _production_db_name()
     assert name != prod, f"settings.PG_DSN 指向生产库 ({name}) —— 隔离失效"
-    assert name.endswith(TEST_DB_SUFFIX), f"settings.PG_DSN 指向的不是测试库 ({name})"
+    assert _is_test_db_name(name), f"settings.PG_DSN 指向的不是测试库 ({name})"
 
 
 def test_settings_and_env_agree_on_the_database():
@@ -339,7 +344,7 @@ def test_documents_table_write_lands_in_the_test_database():
     ⚠️ PG 时代 schema 归 Alembic ⇒ 这里守的是"**写入落点**"，
        不是"建表"（建表已不是业务模块的职责）。
     """
-    from app.ingestion.ingest import create_document_record
+    from app.knowledge.ingestion.ingest import create_document_record
     from app.storage import dbx
 
     doc_id = create_document_record("isolation_probe.txt", "txt", 10)

@@ -56,10 +56,12 @@ describe('App.tsx hooks 顺序', () => {
 
   it('每个被调用的 store hook 都在 LoginPage 守卫之前注册', () => {
     // 2026-10-26 三栏新架构: App 不再直接订阅 chat store (对话相关的订阅
-    // 移入 ChatRetrievalPage)。App 自己的 store hooks (auth/conversation/
-    // workforce/navigation) 仍然全部必须注册在早返回之前 —— 同一条白屏不变量。
+    // 移入 ChatWindow / ChatRetrievalPage)。
+    // ⭐ 2026-12-16 S5: 双模块切换器退役后 App 也不再订阅 conversation /
+    //   workforce store; App 自己的 store hooks 是 auth / navigation / drawer
+    //   —— 它们仍然全部必须注册在早返回之前 (同一条白屏不变量)。
     const guard = firstEarlyReturn()!
-    const hookNames = ['useAuthStore(', 'useConversationStore(', 'useWorkforceStore(', 'useNavigationStore(']
+    const hookNames = ['useAuthStore(', 'useNavigationStore(', 'useDrawerStore(']
     for (const name of hookNames) {
       const i = lines.findIndex((l) => l.includes(name))
       expect(i, `${name} 应在 App.tsx 中被调用`).toBeGreaterThan(-1)

@@ -54,14 +54,21 @@ class _Recorder:
         return self.result
 
 
-def _bus(recorder):
-    from app.actions.bus import ActionBus
+def _stub_gate(action_id, args):
+    """领域校验闸替身：本文件只验总线的幂等/双闸/审计，不验领域规则。"""
+    from app.agent.validation.action_gate import GateDecision
 
-    return ActionBus(executor=recorder)
+    return GateDecision(allowed=True, status="OK", reason="stub", action_id=action_id)
+
+
+def _bus(recorder):
+    from app.agent.actions.bus import ActionBus
+
+    return ActionBus(executor=recorder, gate=_stub_gate)
 
 
 def _task(tmp_db_path, **over):
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     kw = {
@@ -76,7 +83,7 @@ def _task(tmp_db_path, **over):
 
 
 def _req(task_id, **over):
-    from app.actions.bus import ActionRequest
+    from app.agent.actions.bus import ActionRequest
 
     kw = {
         "task_id": task_id,
@@ -85,6 +92,7 @@ def _req(task_id, **over):
         "tool_name": "create_ticket",
         "args": {"amount": 100},
         "declared_risk": "READ",
+        "action_id": "create_ticket",
         "requested_by": "u1",
         "task_status": "EXECUTING",
     }
@@ -168,7 +176,7 @@ class TestIdempotentReplay:
 class TestConcurrentSameKey:
     def test_unique_index_backs_the_guarantee(self, tmp_db_path):
         """B2 的可执行定义: 同键两次 invoke 后库里只有一行。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         rec = _Recorder()
@@ -189,8 +197,8 @@ class TestConcurrentSameKey:
         invoke 交错, 第二个在 find 之后、insert 之前看到空, 却在 insert 时
         撞上第一个刚写下的行。
         """
-        from app.actions.bus import idempotency_key_for
-        from app.tasks import repo
+        from app.agent.actions.bus import idempotency_key_for
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         bus = _bus(_Recorder())
@@ -233,7 +241,7 @@ class TestConcurrentSameKey:
 class TestDoubleGate:
     def test_high_risk_without_approval_waits(self, tmp_db_path):
         """B3: 落 PENDING_APPROVAL + needs_approval, 且不执行。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         rec = _Recorder()
@@ -260,7 +268,7 @@ class TestDoubleGate:
 
     def test_self_approval_is_denied(self, tmp_db_path):
         """B4"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         rec = _Recorder()
@@ -282,7 +290,7 @@ class TestDoubleGate:
 
     def test_terminal_task_never_executes_but_is_audited(self, tmp_db_path):
         """B5: 终态不执行, 但必须留痕。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         repo.compare_and_set_status(tid, from_status="PENDING", to_status="PLANNING")
@@ -318,7 +326,7 @@ class TestDoubleGate:
 class TestExecutorFailure:
     def test_exception_is_recorded_not_raised(self, tmp_db_path):
         """B6: 动作失败不该炸掉整条任务链, 但必须留下 error。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         rec = _Recorder(boom=RuntimeError("mcp server 不可达"))
@@ -350,7 +358,7 @@ class TestExecutorFailure:
 
     def test_read_action_executes_under_executing(self, tmp_db_path):
         """正向: 低风险动作在 EXECUTING 下正常执行并留痕。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         rec = _Recorder(result="员工档案已读")
@@ -378,7 +386,7 @@ class TestAuditCompleteness:
         ],
     )
     def test_every_outcome_leaves_exactly_one_row(self, tmp_db_path, kwargs, expected):
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         _bus(_Recorder()).invoke(_req(tid, **kwargs))
@@ -388,7 +396,7 @@ class TestAuditCompleteness:
         assert rows[0]["status"] == expected
 
     def test_row_carries_the_server_and_tool(self, tmp_db_path):
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid = _task(tmp_db_path)
         _bus(_Recorder()).invoke(_req(tid, declared_risk="WRITE"))

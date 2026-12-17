@@ -15,7 +15,7 @@
  *   - footer 槽: MessageActions (复制/重发/反馈) / 编辑入口
  */
 
-import { useRef, useEffect, useMemo, useState, useCallback, memo } from 'react'
+import { useRef, useEffect, useMemo, useState, memo } from 'react'
 import {
   Welcome,
   Sender,
@@ -49,8 +49,6 @@ import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat
 import TraceRunDrawer from './TraceRunDrawer'
 import { useNavigationStore } from '../stores/navigation'
 import { useProfileStore } from '../stores/profile'
-import { useWorkforceStore } from '../stores/workforce'
-import { resolveEmptyState } from './chatEmptyState'
 import SemanticTag from './SemanticTag'
 import { WelcomeGlyph } from './BrandMark'
 import CodeBlock from './CodeBlock'
@@ -58,7 +56,7 @@ import { relevanceTone } from '../theme/semantic'
 import { submitFeedback } from '../api/chat'
 import { ThinkingProcess } from './ThinkingProcess'
 import TraceRail from './TraceRail'
-import { EmployeeActivityBar } from './EmployeeActivityBar'
+import { AgentActivityBar } from './AgentActivityBar'
 import { TransferHandoff } from './TransferHandoff'
 import { cssVars } from '../theme/cssVars'
 
@@ -410,17 +408,12 @@ const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }
 // 主组件 — Bubble.List 外壳 + 自建滚动/钉底/缓冲 (D4 边界)
 // ============================================================
 export default function ChatWindow({
-  employeeId,
   autoSendPending = false,
 }: {
-  employeeId?: string
   /**
-   * ⭐ 消费导航 store 里的 pendingQuestion (2026-10-26, 主管首页):
-   *   挂载时若有一次"带问题跳转"的余留, 直接发送 —— 主管首页的
-   *   「常见问题」点击 = 切到本视图 + 自动问出去, 用户不需要再按一次发送。
-   *   ⚠️ 默认 false: ChatWindow 同时被员工工作台复用, 只有**主管 chat
-   *     视图**(App 的 chat 分支)传 true —— 否则员工工作台挂载也会吞掉
-   *     主管的问题。
+   * ⭐ 消费导航 store 里的 pendingQuestion:
+   *   挂载时若有一次"带问题跳转"的余留, 直接发送 ——
+   *   点击推荐问题 = 切到本视图 + 自动问出去, 用户不需要再按一次发送。
    */
   autoSendPending?: boolean
 }) {
@@ -476,17 +469,10 @@ export default function ChatWindow({
   const domainWelcome = useProfileStore((s) => s.welcome)
   const domainSuggestions = useProfileStore((s) => s.suggestions)
 
-  // ⭐ 员工工作台的空态必须说**这位员工**的话, 不能沿用 IT 域的领域文案。
-  //   否则打开「财务专员」的对话框, 欢迎语写着"知识查询 · 业务流程 ·
-  //   故障排查", 推荐词是"支付网关有哪些核心功能?" —— 与用户报的
-  //   "问她能干什么, 她答我是企业内部知识库助手" 是同一个形态。
-  const employee = useWorkforceStore(
-    useCallback((s) => (employeeId ? s.employees.find((e) => e.employee_id === employeeId) : undefined), [employeeId]),
-  )
-  const empty = resolveEmptyState(employee, domainWelcome, domainSuggestions)
-  const welcome = empty.welcome
-  // 岗位职责转成可点的推荐词; 缺了就留空, 而不是回落领域推荐词(见 chatEmptyState.ts)
-  const suggestions = empty.suggestions
+  // 空态文案全部由后端 DomainProfile 下发 (领域欢迎语 + 推荐问题);
+  // 取不到就不渲染 —— 不写本地兜底常量 (理由见文件头注释)。
+  const welcome = domainWelcome
+  const suggestions = domainSuggestions
 
   const lastMessage = messages[messages.length - 1]
   const lastContent = lastMessage?.content || ''
@@ -543,7 +529,7 @@ export default function ChatWindow({
     if (!convActions.activeConversation()) {
       convActions.create()
     }
-    await useChatStore.getState().sendMessage(value.trim(), { employeeId })
+    await useChatStore.getState().sendMessage(value.trim())
   }
 
   // ⭐ 主管首页的"带问题跳转"落地 (2026-10-26): 挂载时取走 pendingQuestion
@@ -565,7 +551,7 @@ export default function ChatWindow({
       if (messages[i].role === 'user') {
         const userContent = messages[i].content
         useConversationStore.getState().truncateFrom(messages[i].id)
-        void useChatStore.getState().sendMessage(userContent, { employeeId })
+        void useChatStore.getState().sendMessage(userContent)
         return
       }
     }
@@ -575,7 +561,7 @@ export default function ChatWindow({
   const handleEditMessage = (userMsg: Message, newContent: string) => {
     if (isStreaming || !newContent.trim()) return
     useConversationStore.getState().truncateFrom(userMsg.id)
-    void useChatStore.getState().sendMessage(newContent.trim(), { employeeId })
+    void useChatStore.getState().sendMessage(newContent.trim())
   }
 
   // 状态横幅的"重新生成": 找引发本轮的最后一条用户消息, 截断重发
@@ -585,7 +571,7 @@ export default function ChatWindow({
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'user') {
         useConversationStore.getState().truncateFrom(messages[i].id)
-        void useChatStore.getState().sendMessage(messages[i].content, { employeeId })
+        void useChatStore.getState().sendMessage(messages[i].content)
         return
       }
     }
@@ -681,7 +667,7 @@ export default function ChatWindow({
       //   "等审批"和转交卡片。
       const header = isLast ? (
         <>
-          <EmployeeActivityBar />
+          <AgentActivityBar />
           {transfer ? (
             <TransferHandoff transfer={transfer} />
           ) : (
@@ -737,11 +723,11 @@ export default function ChatWindow({
     })
     // ⚠️ 依赖刻意最小化: 这批状态变化必然伴随 messages/thinkingSteps 变化,
     //   重复列入只会多跑几次 map (与旧行为一致), 不列会读到过期闭包。
-    // ⭐ 2026-12-16 评审修复: `employeeId` 必须列入 —— handleRegenerate /
+    // ⭐ 2026-12-16 评审修复: 依赖必须列全 —— handleRegenerate /
     //   handleEditMessage 经 footer 闭包捕获它; 员工工作台 A→B 切换时 messages
     //   引用不变 ⇒ 不重算 memo ⇒ 重新生成/编辑仍发给上一位员工。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, editingId, editingText, isStreaming, transfer, showTraceRail, thinkingSteps, thinkingNow, currentRole, sources, employeeId])
+  }, [messages, editingId, editingText, isStreaming, transfer, showTraceRail, thinkingSteps, thinkingNow, currentRole, sources])
 
   // 空状态
   // ⚠️ 与"有消息"分支保持同一套布局不变量: 滚动区与输入框是**兄弟节点**。
@@ -764,7 +750,7 @@ export default function ChatWindow({
               // ⭐ 可观测性锚点(不是"为测试而加"): 浏览器级回归(frontend/e2e)
               //   需要在**渲染后**断言"空态说的是这位员工的话"。此前纯函数测试
               //   与 API E2E 都看不见这一段 —— §D 身份漂移事故正是从这里漏过去的。
-              //   命名与既有的 employee-card-* / employee-activity 保持同一族。
+              //   命名与既有的 agent-activity-* 保持同一族。
               data-testid="chat-empty-welcome"
               className="chat-empty-welcome"
             >

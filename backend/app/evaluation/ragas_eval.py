@@ -78,7 +78,7 @@ _JIEBA_OK = True
 #: ⭐ **独立的 jieba 分词器实例**（不用全局 `jieba.cut`）。
 #:
 #: ⚠️ 为什么必须独立（2026-12-07 verifier 抓出的**顺序依赖**）：
-#:   `app/retrieval/bm25.py` 在 **import 期**调 `jieba.suggest_freq(...)`
+#:   `app/knowledge/retrieval/bm25.py` 在 **import 期**调 `jieba.suggest_freq(...)`
 #:   把专有 token 写进**全局**词典 ⇒ 同一段文本在「导入 bm25 之前/之后」
 #:   分词结果**不同**（实测：`支付网关支持异步回调`
 #:   在导入 bm25 前切成 `支付/网关/...`，导入后切成 `支付网关/...`）

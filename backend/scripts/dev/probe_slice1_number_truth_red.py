@@ -7,16 +7,13 @@
 一条永远绿的守卫不是保险，是**装饰** —— 它让人以为某个性质被守着，
 而实际上没人守。
 
-桶 G 把 `tests/test_number_truth_source.py` 里的 7 条用例按「切片 1 后
-名册由**领域包**派生」改写（旧的 `finance` / `sales` / `ops` / `researcher`
-已不存在 ⇒ 名册 KeyError / 办公室详情 404）。
-本脚本对**改写出来的守卫**做真实变异：改产品代码 → 跑那条守卫 → 必须变红
-→ 还原 → 记录红因。
+守卫 `tests/test_number_truth_source.py` 守的是「界面上的每个数字都必须指向
+后端算出来的真值」（`/api/agents` 的 active 真总数不被页长封顶、聚合计数不含
+终态、图谱邻居总数取 count 而非页长、邻居列表与计数共用同一可见性谓词）。
 
-⭐ 为什么断言的**对象**必须是真实存在的名册员工:
-  旧写法里 `office_employee_detail("finance")` 抛 404 —— 断言对象根本不存在。
-  改写后从**领域包**派生员工 id（`app/packs/employees.py::load_employees`），
-  ⇒ 造出来的场景落在**真实名册员工**身上，断言仍然是「效果」而不是「查不到」。
+⚠️ S6 清账更新：S4 删除了虚拟办公室 / 旧 `/api/employees` ⇒ 旧 `office.py`
+   相关变异与用例已随功能退场；锚点同步到当前 `app/api/tasks.py`、
+   `app/agent/tasks/repo.py`、`app/knowledge/kg/queries.py` 与当前 8 条用例。
 
 两种运行模式
 ------------
@@ -57,92 +54,87 @@ TARGET_FILE = "tests/test_number_truth_source.py"
 #: ⚠️ 锚点必须**逐字**取自产品代码（脚本会逐条校验锚点存在，找不到就报 SKIP
 #:   而不是假装变红过 —— 那是自欺）。
 MUTATIONS = [
-    # ---------- ① 名册 ↔ 办公室对账（名册自己写了一份口径）----------
+    # ---------- ① 名册 active 必须是真总数（不被 limit 封顶）----------
     (
-        "名册自己写了一份忙闲口径（与办公室分裂）",
+        "聚合 active 被 limit 封顶（名册真总数变成页长）",
+        "app/agent/tasks/repo.py",
+        [(
+            '            "active": int(r["active"] or 0),\n',
+            '            "active": min(int(r["active"] or 0), 50),  # 变异: 聚合计数被封顶\n',
+        )],
+        "test_agent_stats_active_is_the_true_total_not_the_page_length",
+    ),
+    # ---------- ② 聚合计数不得被 limit 封顶 ----------
+    (
+        "聚合状态计数被封顶（超过 50 条时统计变少）",
+        "app/agent/tasks/repo.py",
+        [(
+            '        bucket[str(r["status"])] = int(r["n"] or 0)\n',
+            '        bucket[str(r["status"])] = min(int(r["n"] or 0), 50)  # 变异: 聚合计数被封顶\n',
+        )],
+        "test_active_task_count_is_aggregate_not_page_length",
+    ),
+    # ---------- ③ 聚合只含非终态（终态不参与忙闲判定）----------
+    (
+        "聚合计数口径反了（只数终态）",
+        "app/agent/tasks/repo.py",
+        [(
+            "        WHERE status NOT IN ({placeholders})\n",
+            "        WHERE status IN ({placeholders})  -- 变异: 口径反了\n",
+        )],
+        "test_employee_status_counts_excludes_terminal_and_is_not_capped",
+    ),
+    # ---------- ④ 正对照: 有任务的忙 / 没任务的 idle ----------
+    (
+        "名册忙闲恒为 idle（正对照被破坏）",
         "app/api/tasks.py",
         [(
-            "        {emp: office_mod.derive_work_state_from_counts(c)[0] for emp, c in counts.items()},\n",
-            "        {emp: (office_mod.WORK_STATE_RUNNING if sum(c.values()) else office_mod.WORK_STATE_IDLE) "
-            "for emp, c in counts.items()},  # 变异: 名册自己写了一份口径\n",
+            '                "status": "busy" if stats.get(a.id, {}).get("active", 0) else "idle",\n',
+            '                "status": "idle",  # 变异: 忙闲恒为 idle\n',
         )],
-        "test_roster_and_office_agree_on_work_state_for_every_kind_of_load",
+        "test_agent_with_no_tasks_is_idle_and_has_zero_stats",
     ),
-    # ---------- ② 只有等审批时不算在执行 ----------
+    # ---------- ⑤ 图谱邻居总数取 count 而非页长 ----------
     (
-        "等审批的任务被归进「执行中」组",
-        "app/tasks/office.py",
+        "neighbors_total 拿这一页的长度当总数",
+        "app/knowledge/kg/queries.py",
         [(
-            "    group = _STATUS_TO_GROUP.get(status.value)\n",
-            "    group = (\n"
-            "        WORK_STATE_RUNNING\n"
-            "        if status.value == TaskStatus.WAITING_APPROVAL.value\n"
-            "        else _STATUS_TO_GROUP.get(status.value)\n"
-            "    )  # 变异: 等审批被算成在执行\n",
+            '        neighbors_total = int(total_rec["total"] or 0) if total_rec else 0\n',
+            "        neighbors_total = len(neighbors)  # 变异: 拿页长当总数\n",
         )],
-        "test_roster_work_state_is_not_running_when_only_waiting_approval",
+        "test_graph_node_detail_neighbors_total_is_true_count_not_list_length",
     ),
-    # ---------- ③ 正对照: 真空闲 ⇒ idle（不是 unknown）----------
+    # ---------- ⑥ 邻居列表与计数共用同一可见性谓词 ----------
     (
-        "办公室把「没有任务」说成「状态未知」",
-        "app/tasks/office.py",
+        "邻居计数查询漏掉可见性谓词（列表与计数不是同一个集合）",
+        "app/knowledge/kg/queries.py",
         [(
-            "    return WORK_STATE_IDLE, waiting\n",
-            "    return WORK_STATE_UNKNOWN, waiting  # 变异: 真空闲被说成未知\n",
+            '        total_rec = session.run(\n'
+            '            "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid"\n'
+            '            + where_clause\n'
+            '            + " RETURN count(m) AS total",\n',
+            '        total_rec = session.run(\n'
+            '            "MATCH (n)-[r]-(m) WHERE elementId(n) = $eid"\n'
+            '            + ""  # 变异: 计数不过滤\n'
+            '            + " RETURN count(m) AS total",\n',
         )],
-        "test_roster_work_state_is_idle_when_no_tasks_at_all",
+        "test_graph_neighbor_and_count_queries_share_the_same_visibility_predicate",
     ),
+    # ---------- ⑦ 正对照: admin 路径不得被加权限谓词 ----------
     (
-        "名册把「没有任务」说成「状态未知」",
-        "app/api/tasks.py",
+        "admin 路径也被加上权限过滤（把 admin 的图谱削掉）",
+        "app/knowledge/kg/queries.py",
         [(
-            "                    work_states.get(s.employee_id, office_mod.WORK_STATE_IDLE)\n",
-            "                    work_states.get(s.employee_id, office_mod.WORK_STATE_UNKNOWN)  # 变异: 真空闲被说成未知\n",
+            "        if permitted_doc_ids is not None:\n"
+            '            where_clause = " AND " + _visibility_clause("m").strip()\n'
+            "            params.update(visibility_params(permitted_doc_ids, user_id))\n",
+            "        if True:  # 变异: admin 也被加权限过滤\n"
+            '            where_clause = " AND " + _visibility_clause("m").strip()\n'
+            "            params.update(visibility_params(permitted_doc_ids or [], user_id))\n",
         )],
-        "test_roster_work_state_is_idle_when_no_tasks_at_all",
-    ),
-    # ---------- ④ 名册保留 legacy status 字段 ----------
-    (
-        "名册的旧 status 字段被改成恒 idle（既有契约被打断）",
-        "app/api/tasks.py",
-        [(
-            '                "status": "busy" if stats.get(s.employee_id, {}).get("active", 0) else "idle",\n',
-            '                "status": "idle",  # 变异: 旧字段被改掉\n',
-        )],
-        "test_roster_keeps_legacy_status_field_for_backward_compat",
-    ),
-    # ---------- ⑤ 抽屉标题的任务总数是真总数（不是页长）----------
-    (
-        "task_total 取成这一页的长度",
-        "app/api/tasks.py",
-        [(
-            "            task_total = repo.count_tasks(employee_id=employee_id)\n",
-            "            task_total = len(recent_tasks)  # 变异: 拿页长当总数\n",
-        )],
-        "test_office_detail_task_total_is_the_true_total_not_the_page_length",
-    ),
-    # ---------- ⑥ 概览与详情的 active_task_count 必须一致 ----------
-    (
-        "active_task_count 取成这一页的长度（概览与详情分叉）",
-        "app/api/tasks.py",
-        [(
-            '        "active_task_count": sum(status_counts.values()),\n',
-            '        "active_task_count": len(active_tasks),  # 变异: 拿页长当总数\n',
-        )],
-        "test_office_overview_active_task_count_matches_detail",
-    ),
-    # ---------- ⑦ active_task_count 必须来自聚合计数（不被 limit 封顶）----------
-    (
-        "详情里的聚合计数被换成这一页的任务行",
-        "app/api/tasks.py",
-        [(
-            "            status_counts = repo.employee_status_counts().get(employee_id, {})\n",
-            '            status_counts = {"PENDING": len(active_tasks)}  # 变异: 聚合计数被换成页长\n',
-        )],
-        "test_office_detail_active_task_count_is_aggregate_not_page_length",
+        "test_graph_node_detail_without_permission_filter_reports_unfiltered_total",
     ),
 ]
-
 
 def _write_bytes_retry(path: Path, data: bytes, *, attempts: int = 5) -> None:
     """按字节写文件, 失败重试。

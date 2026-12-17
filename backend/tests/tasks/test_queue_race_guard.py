@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def _queue():
-    from app.tasks import queue as q
+    from app.agent.tasks import queue as q
 
     q.ensure_schema()
     return q
@@ -92,7 +92,7 @@ class TestEnqueueRaceWindow:
 
     def test_race_loser_task_is_cancelled(self, tmp_db_path, monkeypatch):
         """⭐ 输家 create_task 出来的孤儿任务必须 CAS 成 CANCELLED。"""
-        from app.tasks.state_machine import TaskStatus
+        from app.agent.tasks.state_machine import TaskStatus
 
         q = _queue()
         winner_phash = q._payload_hash(
@@ -128,7 +128,7 @@ class TestEnqueueRaceWindow:
 
     def test_race_different_payload_raises_conflict(self, tmp_db_path, monkeypatch):
         """载荷不同: 竞态输家必须报 QueueConflict (与先查后改路径同语义)。"""
-        from app.tasks.queue import QueueConflict
+        from app.agent.tasks.queue import QueueConflict
 
         q = _queue()
         _plant_winner_during_create_task(monkeypatch, "race-key-3", "winner-phash-different")

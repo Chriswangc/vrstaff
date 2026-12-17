@@ -69,14 +69,14 @@ COPY_FILES = (
 APPEND_MUTATIONS = [
     (
         "M4 harness_run.cancel_after_rejection 复活",
-        "app/tasks/harness_run.py",
+        "app/agent/tasks/harness_run.py",
         "\n\ndef cancel_after_rejection(task_id: str, *, actor: str = \"approver\") -> dict:\n"
         "    \"\"\"复活探针用。\"\"\"\n"
         "    return {\"task_id\": task_id, \"status\": \"CANCELLED\"}\n",
     ),
     (
         "M5 pack_tools.clear_catalogs 复活",
-        "app/kernel/pack_tools.py",
+        "app/agent/tools/pack_tools.py",
         "\n\ndef clear_catalogs() -> None:\n    \"\"\"复活探针用。\"\"\"\n    _CATALOGS.clear()\n",
     ),
     (
@@ -93,7 +93,7 @@ APPEND_MUTATIONS = [
     ),
     (
         "M8 repo.employee_active_count 复活",
-        "app/tasks/repo.py",
+        "app/agent/tasks/repo.py",
         "\n\ndef employee_active_count(employee_id: str) -> int:\n    \"\"\"复活探针用。\"\"\"\n"
         "    return 0\n",
     ),
@@ -222,7 +222,7 @@ def main() -> int:
             elif action == "m11":
                 _replace(
                     root,
-                    "app/actions/resume.py",
+                    "app/agent/actions/resume.py",
                     "    branch, reason = approval_transition(\"rejected\")\n"
                     "    if branch != APPROVAL_CANCEL:\n",
                     "    branch, reason = \"cancel\", \"自己写一份拒绝分支\"\n"
@@ -234,7 +234,7 @@ def main() -> int:
                 # 只**调用**死符号、**不定义**它 ⇒ 守卫的「不许被别处引用」那条要红
                 _append(
                     root,
-                    "app/tasks/repo.py",
+                    "app/agent/tasks/repo.py",
                     "\n\ndef _probe_call_retired_symbol():\n"
                     "    return clear_catalogs()\n",
                 )
@@ -242,7 +242,7 @@ def main() -> int:
                 # 在**别处**写死审批拒绝的口径 ⇒ 第二份真相源
                 _append(
                     root,
-                    "app/tasks/queue.py",
+                    "app/agent/tasks/queue.py",
                     "\n\n_REJECTION_REASON = \"拒绝 ⇒ 任务取消\"\n",
                 )
 

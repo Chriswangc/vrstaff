@@ -13,10 +13,10 @@
 只按空列表统计会把故障报成"正常无命中"; 完全不统计则检索悄悄退化成只剩
 一两路, 答案质量下降却零信号。两者都比"有汇总"糟。
 
-⚠️ 2026-12-10 (切片 5): 原来守的是 `app/retrieval/graph_rag.py::hybrid_retrieve`
+⚠️ 2026-12-10 (切片 5): 原来守的是 `app/knowledge/retrieval/graph_rag.py::hybrid_retrieve`
    的三路（向量 / BM25 / 图谱）降级汇总 —— 那个模块随 Milvus 一起退役，
    且图谱已从融合里移出（现在是**独立工具**）⇒ 活路径只剩两路文档召回
-   （向量 / BM25），改测 `app/kernel/knowledge.py`：
+   （向量 / BM25），改测 `app/agent/kernel/knowledge.py`：
      · `search_documents` —— 故障登记在 `SearchResult.failed_paths`
      · `search_degradations` —— 故障的**唯一**判定口径（内核图路与任务路径共用）
    纪律没变：故障必须被**指名道姓**地报出来，正常无命中不许报成故障。
@@ -54,7 +54,7 @@ def wired(monkeypatch):
 
 
 def _search(permitted=None, question="支付网关有哪些功能？"):
-    from app.kernel.knowledge import search_documents
+    from app.agent.kernel.knowledge import search_documents
 
     return search_documents(
         question,
@@ -66,7 +66,7 @@ def _search(permitted=None, question="支付网关有哪些功能？"):
 class TestRecallPathNames:
     def test_healthy_result_names_no_failed_path(self, wired):
         """⭐ 健康的检索不许登记任何故障路径（否则告警全是噪音，没人看）。"""
-        from app.kernel.knowledge import search_degradations
+        from app.agent.kernel.knowledge import search_degradations
 
         wired()
         result = _search()
@@ -86,7 +86,7 @@ class TestDegradationSummary:
         ⭐ 核心断言: 向量路抛异常时, 汇总必须把它标成**故障**。
         标成"正常无命中"等于把检索质量下降说成正常, 这是最坏的一种报法。
         """
-        from app.kernel.knowledge import search_degradations
+        from app.agent.kernel.knowledge import search_degradations
 
         wired(vector="fail")
         result = _search()
@@ -100,7 +100,7 @@ class TestDegradationSummary:
         assert degradations[0]["stage"] == "retrieval"
 
     def test_partial_failure_names_the_dead_path(self, wired):
-        from app.kernel.knowledge import search_degradations
+        from app.agent.kernel.knowledge import search_degradations
 
         wired(bm25="fail")
         result = _search()
@@ -110,7 +110,7 @@ class TestDegradationSummary:
 
     def test_total_outage_names_both_paths(self, wired):
         """全线降级: 两条路都登记, 且**明确说不可用**, 不许说"未命中"。"""
-        from app.kernel.knowledge import format_entries, search_degradations
+        from app.agent.kernel.knowledge import format_entries, search_degradations
 
         wired(vector="fail", bm25="fail")
         result = _search()
@@ -150,7 +150,7 @@ class TestDegradationSummary:
 
     def test_empty_result_without_fault_is_not_a_degradation(self, wired, monkeypatch):
         """两路都跑通但**没有命中** ⇒ 不是降级（降级记录必须为空）。"""
-        from app.kernel.knowledge import search_degradations
+        from app.agent.kernel.knowledge import search_degradations
 
         wire_retrieval(monkeypatch, user_rows=[], bm25_hits=[])
         install_reranker(monkeypatch, fake_reranker([1.0]))
@@ -179,8 +179,8 @@ class TestMissingBm25IndexIsObservable:
 
         monkeypatch.setattr(settings, "BM25_INDEX_PATH", str(tmp_path / "不存在.json"))
 
-        with caplog.at_level(logging.ERROR, logger="app.retrieval.bm25"):
-            from app.retrieval.bm25 import get_bm25
+        with caplog.at_level(logging.ERROR, logger="app.knowledge.retrieval.bm25"):
+            from app.knowledge.retrieval.bm25 import get_bm25
 
             get_bm25()
 

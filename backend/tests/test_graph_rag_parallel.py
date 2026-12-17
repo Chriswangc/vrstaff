@@ -1,9 +1,9 @@
 """
 ================================================================
-测试: 检索层的**故障隔离**与**权限三态**（活路径 = app/kernel/knowledge.py）
+测试: 检索层的**故障隔离**与**权限三态**（活路径 = app/agent/kernel/knowledge.py）
 ================================================================
 
-⚠️ 2026-12-10 (切片 5): 本文件原来测 `app/retrieval/graph_rag.py` 的
+⚠️ 2026-12-10 (切片 5): 本文件原来测 `app/knowledge/retrieval/graph_rag.py` 的
    **三路并发化**（向量 / BM25 / 图谱 用线程池并发，总耗时 ≈ 最慢单路）。
    那个模块随 Milvus 一起退役，图谱也移出了融合（现在是**独立工具**）⇒
    活路径只剩两路文档召回（向量 / BM25）。
@@ -49,7 +49,7 @@ def wired(monkeypatch):
 
 
 def _search(permitted=None):
-    from app.kernel.knowledge import search_documents
+    from app.agent.kernel.knowledge import search_documents
 
     return search_documents("q", permitted_doc_ids=permitted, top_k=10)
 

@@ -28,9 +28,9 @@ unresolved_count=0, `>= 3` 永远为假 —— AGENTS.md 规则 5 写着的
 ================================================================
   旧落点: `app/agents/safety.py::SafetyComplianceAgent.__call__`
           + `app/graph/state.py::AgentState`
-  新落点: `app/kernel/graph.py::safety_node`（结算）
-          + `app/kernel/safety.py::apply_compliance`（判定"本轮未解决"）
-          + `app/kernel/state.py::KernelState`（声明）
+  新落点: `app/agent/kernel/graph.py::safety_node`（结算）
+          + `app/agent/kernel/safety.py::apply_compliance`（判定"本轮未解决"）
+          + `app/agent/kernel/state.py::KernelState`（声明）
           + `app/api/chat.py`（从 checkpoint 回读注入）
 
   ⚠️ 判定源从"旧画像的 TRANSFER_KEYWORDS"改成**包的**
@@ -82,8 +82,8 @@ def kernel_pack(monkeypatch):
 
 def _settle(answer: str, *, unresolved_count: int = 0) -> dict:
     """跑一次内核的 safety 节点（等价于旧实现里的"结算本轮"）。"""
-    from app.kernel.graph import safety_node
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.graph import safety_node
+    from app.agent.kernel.state import create_kernel_state
 
     state = create_kernel_state("问题", unresolved_count=unresolved_count)
     state["messages"] = [AIMessage(content=answer, id="m1")]
@@ -136,7 +136,7 @@ class TestCounterIsWiredThroughState:
         )
 
     def test_state_declares_the_field(self):
-        from app.kernel.state import KernelState
+        from app.agent.kernel.state import KernelState
 
         assert "unresolved_count" in KernelState.__annotations__
 
@@ -187,8 +187,8 @@ class TestKnownProductGaps:
         ⚠️ 这条守的是"声明文案与信号词不许互相污染"——
            判据是**效果**（正常答案不增加计数），不是"某个函数返回了什么"。
         """
-        from app.kernel.graph import safety_node
-        from app.kernel.state import create_kernel_state
+        from app.agent.kernel.graph import safety_node
+        from app.agent.kernel.state import create_kernel_state
 
         state = create_kernel_state("问题", unresolved_count=2)
         state["messages"] = [AIMessage(content=RESOLVED_ANSWER, id="m1")]

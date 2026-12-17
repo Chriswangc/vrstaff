@@ -12,8 +12,8 @@
        python-docx。手写一次扔进仓库, 下次想改内容就得重新手写一遍;
        写成脚本则"改内容"退化成改一段数据声明。
      → 脚本自带回读校验: 生成完立刻用**生产解析器**
-       (app.ingestion.parser.parse_document) 和**生产切块器**
-       (app.ingestion.chunker.chunk_text) 读一遍。这防的是
+       (app.knowledge.ingestion.parser.parse_document) 和**生产切块器**
+       (app.knowledge.ingestion.chunker.chunk_text) 读一遍。这防的是
        "文件看着对、导进去是空的" —— PDF 尤其容易踩, 因为 CJK 字体
        嵌入方式不对时 pypdf 抽出的是一堆乱码或空串, 而文件本身看着完全正常。
 
@@ -1360,8 +1360,8 @@ def generate() -> list[Path]:
 
 def verify() -> int:
     """用**生产解析器 + 生产切块器**回读, 而不是自己读自己写的东西。"""
-    from app.ingestion.chunker import chunk_text
-    from app.ingestion.parser import parse_document
+    from app.knowledge.ingestion.chunker import chunk_text
+    from app.knowledge.ingestion.parser import parse_document
 
     print(f"{'文件':<52}{'类型':<9}{'字节':>8}{'抽取字符':>9}{'源字符':>8}{'块数':>5}  锚点")
     print("-" * 112)

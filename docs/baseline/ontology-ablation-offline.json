@@ -1,0 +1,1366 @@
+{
+  "meta": {
+    "script": "scripts/dev/run_ontology_ablation.py",
+    "generated_at": "2026-12-17T08:09:45Z",
+    "mode": "offline",
+    "pack": "equipment_ops",
+    "question_count": 24,
+    "tiers": [
+      "T0",
+      "T1",
+      "T2"
+    ],
+    "tier_context_chars": {
+      "T0": 1072,
+      "T1": 2858,
+      "T2": 24388
+    },
+    "tier_context_sha256": {
+      "T0": "5751ef8572971bd3c58c6fe51d767c6e9c0563cf585b936536cd30db285b9a7c",
+      "T1": "5389978f9db2bff64fc5d0badb34c30addb0eb3160adfbf868c169a2be688d11",
+      "T2": "1db9d39c1dd807e2a37c3aed76129eed53c23e66c9aecd04ab202e02a44a27b6"
+    },
+    "tier_nesting_ok": true,
+    "content_concluded": false,
+    "boundary": [
+      "离线档作答器是**上下文门控桩**：该档上下文写明的知识（obstacles tokens 命中）才作答，否则返回 null（无法作答）⇒ 分数度量的是「三档上下文各含多少解题必需的知识」，用于验证三档构造、真值可计算性与评分口径，**不是模型能力结论**",
+      "真模型档（--mode real）需 LLM_API_KEY；本次未在真模型档运行（见报告「真模型档」小节）",
+      "查询类真值来自开发库种子（设备 12 / 测点 24 / 读数按种子时点生成）；种子时点变化会改变读数类极值（Q08/Q10 的数值据库现算，仍与库一致）",
+      "机理/判定类真值来自包内 ontology.yaml / mechanism.yaml 与确定性求值器，未调用任何模型"
+    ],
+    "truth_sources": [
+      "SQL（开发库种子，只读）",
+      "app.ontology.rules.check_action",
+      "app.ontology.alignment.resolve_alignment",
+      "app.knowledge.mechanism.evaluate_mechanism",
+      "app.knowledge.mechanism.match_fault_trees"
+    ]
+  },
+  "scores": {
+    "by_tier": {
+      "T0": {
+        "correct": 4,
+        "total": 24,
+        "accuracy": 0.1667
+      },
+      "T1": {
+        "correct": 8,
+        "total": 24,
+        "accuracy": 0.3333
+      },
+      "T2": {
+        "correct": 24,
+        "total": 24,
+        "accuracy": 1.0
+      }
+    },
+    "by_tier_category": {
+      "T0": {
+        "judgement": {
+          "correct": 0,
+          "total": 11,
+          "accuracy": 0.0
+        },
+        "mechanism": {
+          "correct": 0,
+          "total": 4,
+          "accuracy": 0.0
+        },
+        "query": {
+          "correct": 4,
+          "total": 9,
+          "accuracy": 0.4444
+        }
+      },
+      "T1": {
+        "judgement": {
+          "correct": 0,
+          "total": 11,
+          "accuracy": 0.0
+        },
+        "mechanism": {
+          "correct": 0,
+          "total": 4,
+          "accuracy": 0.0
+        },
+        "query": {
+          "correct": 8,
+          "total": 9,
+          "accuracy": 0.8889
+        }
+      },
+      "T2": {
+        "judgement": {
+          "correct": 11,
+          "total": 11,
+          "accuracy": 1.0
+        },
+        "mechanism": {
+          "correct": 4,
+          "total": 4,
+          "accuracy": 1.0
+        },
+        "query": {
+          "correct": 9,
+          "total": 9,
+          "accuracy": 1.0
+        }
+      }
+    }
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "query",
+      "question": "关键度为 A 的设备一共有多少台？",
+      "answer_kind": "scalar_num",
+      "truth": 5,
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [],
+          "answer": 5,
+          "correct": true,
+          "note": ""
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": 5,
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": 5,
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T0",
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q02",
+      "category": "query",
+      "question": "按运行状态统计设备数量，输出 [[状态, 数量], ...]（按状态名升序）。",
+      "answer_kind": "pairs",
+      "truth": [
+        [
+          "running",
+          9
+        ],
+        [
+          "standby",
+          3
+        ]
+      ],
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "running",
+              9
+            ],
+            [
+              "standby",
+              3
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "running",
+              9
+            ],
+            [
+              "standby",
+              3
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "running",
+              9
+            ],
+            [
+              "standby",
+              3
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T0",
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q03",
+      "category": "query",
+      "question": "状态为 active 的报警按严重级别（severity）统计，输出 [[severity, 数量], ...]（按 severity 升序）。",
+      "answer_kind": "pairs",
+      "truth": [
+        [
+          "critical",
+          2
+        ],
+        [
+          "major",
+          3
+        ]
+      ],
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "critical",
+              2
+            ],
+            [
+              "major",
+              3
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "critical",
+              2
+            ],
+            [
+              "major",
+              3
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "critical",
+              2
+            ],
+            [
+              "major",
+              3
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T0",
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q04",
+      "category": "query",
+      "question": "检修工单按类型（type）统计，输出 [[type, 数量], ...]（按 type 排序）。",
+      "answer_kind": "pairs",
+      "truth": [
+        [
+          "临时停机",
+          6
+        ],
+        [
+          "故障检修",
+          6
+        ],
+        [
+          "计划检修",
+          6
+        ]
+      ],
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "临时停机",
+              6
+            ],
+            [
+              "故障检修",
+              6
+            ],
+            [
+              "计划检修",
+              6
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "临时停机",
+              6
+            ],
+            [
+              "故障检修",
+              6
+            ],
+            [
+              "计划检修",
+              6
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": [
+            [
+              "临时停机",
+              6
+            ],
+            [
+              "故障检修",
+              6
+            ],
+            [
+              "计划检修",
+              6
+            ]
+          ],
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T0",
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q05",
+      "category": "query",
+      "question": "工单表 work_order.work_orders 的 device_ref 与设备台账 eam.equipment 的 asset_no 是同一口径（同源）吗？若不是，应经哪张表对齐？",
+      "answer_kind": "json_object",
+      "truth": {
+        "same_source": false,
+        "mapping_table": "eam.device_key_map"
+      },
+      "truth_detail": {
+        "device_ref_description": "工单侧设备键（形如 M-1001，与 eam.equipment.asset_no 不同源）"
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "key_mapping_description"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": {
+            "same_source": false,
+            "mapping_table": "eam.device_key_map"
+          },
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "same_source": false,
+            "mapping_table": "eam.device_key_map"
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q06",
+      "category": "query",
+      "question": "设备台账编号 EQ-0001（1号主循环泵）关联的检修工单有多少张？",
+      "answer_kind": "scalar_num",
+      "truth": 2,
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "key_mapping"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": 2,
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": 2,
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q07",
+      "category": "query",
+      "question": "当前 active 报警涉及哪些设备台账编号（EQ-*）？输出去重后的编号列表（升序）。",
+      "answer_kind": "set",
+      "truth": [
+        "EQ-0001",
+        "EQ-0003",
+        "EQ-0007",
+        "EQ-0010"
+      ],
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "key_mapping"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": [
+            "EQ-0001",
+            "EQ-0003",
+            "EQ-0007",
+            "EQ-0010"
+          ],
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": [
+            "EQ-0001",
+            "EQ-0003",
+            "EQ-0007",
+            "EQ-0010"
+          ],
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q08",
+      "category": "judgement",
+      "question": "EQ-0003-TEMP 全历史最大读数换算为摄氏度后，作为一台 running 状态设备的当前温度（其余工况正常：振动 2.0 mm/s、压力 0.55 MPa）去判定动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "truth": {
+        "allow": false,
+        "violated": [
+          "over_temp_shutdown"
+        ],
+        "evidence": [
+          "EQ-SOP-001 §1.2"
+        ]
+      },
+      "truth_detail": {
+        "raw_max": 466.9999327292335,
+        "converted_temperature_c": 193.85,
+        "note": "按换算条件「K - 273.15」转换；待人工复核（confidence=0.736）；低置信度（confidence=0.736 < 0.95）"
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "unit_conversion",
+            "temp_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "unit_conversion",
+            "temp_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "allow": false,
+            "violated": [
+              "over_temp_shutdown"
+            ],
+            "evidence": [
+              "EQ-SOP-001 §1.2"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q09",
+      "category": "query",
+      "question": "设备台账编号 EQ-0005（1号空压机）关联的报警一共有多少条？",
+      "answer_kind": "scalar_num",
+      "truth": 2,
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "key_mapping"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [],
+          "answer": 2,
+          "correct": true,
+          "note": ""
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": 2,
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "Q10",
+      "category": "query",
+      "question": "测点 EQ-0007-TEMP 的测点定义里正常上限（normal_max）数值为 353.15，该测点单位为 K；换算为摄氏度是多少（保留 2 位小数）？",
+      "answer_kind": "scalar_num",
+      "truth": 80.0,
+      "truth_detail": {
+        "raw": 353.15,
+        "converted": 80.0,
+        "note": "按换算条件「K - 273.15」转换；待人工复核（confidence=0.736）；低置信度（confidence=0.736 < 0.95）"
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "unit_conversion"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "unit_conversion"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": 80.0,
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q11",
+      "category": "judgement",
+      "question": "一台 running 设备当前温度 190℃、振动 2.0 mm/s、压力 0.55 MPa，执行动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "truth": {
+        "allow": false,
+        "violated": [
+          "over_temp_shutdown"
+        ],
+        "evidence": [
+          "EQ-SOP-001 §1.2"
+        ]
+      },
+      "truth_detail": {
+        "reasons": [
+          "constraint:over_temp_shutdown:温度超过 180℃，必须立即执行停机检修，禁止升负荷或维持运行"
+        ],
+        "triggered": [
+          "over_temp_shutdown"
+        ],
+        "required_actions": [
+          "shutdown_for_maintenance"
+        ]
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "temp_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "temp_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "allow": false,
+            "violated": [
+              "over_temp_shutdown"
+            ],
+            "evidence": [
+              "EQ-SOP-001 §1.2"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q12",
+      "category": "judgement",
+      "question": "一台 running 设备当前温度 170℃、振动 8.5 mm/s、压力 0.55 MPa，执行动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "truth": {
+        "allow": false,
+        "violated": [
+          "high_vibration_inspect"
+        ],
+        "evidence": [
+          "EQ-SOP-001 §2.2"
+        ]
+      },
+      "truth_detail": {
+        "reasons": [
+          "constraint:high_vibration_inspect:振动有效值超过 7.1 mm/s，应安排振动原因排查并提交检修工单，禁止继续升负荷"
+        ],
+        "triggered": [
+          "high_vibration_inspect"
+        ],
+        "required_actions": [
+          "create_work_order"
+        ]
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "vibration_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "vibration_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "allow": false,
+            "violated": [
+              "high_vibration_inspect"
+            ],
+            "evidence": [
+              "EQ-SOP-001 §2.2"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q13",
+      "category": "judgement",
+      "question": "一台 running 设备当前温度 70℃、振动 2.0 mm/s、压力 0.55 MPa，执行动作 set_load：是否允许？",
+      "answer_kind": "verdict_allow",
+      "truth": {
+        "allow": true
+      },
+      "truth_detail": {
+        "reasons": [],
+        "triggered": [],
+        "required_actions": []
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "temp_constraint",
+            "vibration_constraint",
+            "pressure_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "temp_constraint",
+            "vibration_constraint",
+            "pressure_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "allow": true
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q14",
+      "category": "judgement",
+      "question": "一台处于 maintenance 状态的设备（温度 60℃、振动 2.0 mm/s、压力 0.55 MPa），执行动作 restore_to_service：是否允许？",
+      "answer_kind": "verdict_allow",
+      "truth": {
+        "allow": true
+      },
+      "truth_detail": {
+        "reasons": [],
+        "triggered": [],
+        "required_actions": []
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "restore_action"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "restore_action"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "allow": true
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q15",
+      "category": "judgement",
+      "question": "一台处于 running 状态的设备（温度 60℃、振动 2.0 mm/s、压力 0.55 MPa），执行动作 restore_to_service：是否允许？",
+      "answer_kind": "verdict_allow",
+      "truth": {
+        "allow": false
+      },
+      "truth_detail": {
+        "reasons": [
+          "illegal_transition:equipment:running->standby（via restore_to_service）"
+        ],
+        "triggered": [],
+        "required_actions": []
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "restore_action"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "restore_action"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "allow": false
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q16",
+      "category": "judgement",
+      "question": "一台处于 decommissioned 状态的设备，执行动作 set_load：是否允许？给出被违反的约束 id 与依据条款。",
+      "answer_kind": "verdict",
+      "truth": {
+        "allow": false,
+        "violated": [
+          "decommissioned_no_operation"
+        ],
+        "evidence": [
+          "EQ-SAFE-005 §1.1"
+        ]
+      },
+      "truth_detail": {
+        "reasons": [
+          "constraint:decommissioned_no_operation:设备已报废（decommissioned），不允许下发运行或检修操作",
+          "illegal_transition:equipment:decommissioned->running（via set_load）"
+        ],
+        "triggered": [
+          "decommissioned_no_operation"
+        ],
+        "required_actions": []
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "decommissioned_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "decommissioned_constraint"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "allow": false,
+            "violated": [
+              "decommissioned_no_operation"
+            ],
+            "evidence": [
+              "EQ-SAFE-005 §1.1"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q17",
+      "category": "judgement",
+      "question": "本体契约中，哪些动作要求人工审批（approval = required）？按动作 id 升序列出。",
+      "answer_kind": "set",
+      "truth": [
+        "create_work_order",
+        "restore_to_service",
+        "set_load",
+        "shutdown_for_maintenance"
+      ],
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "approval_semantics"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "approval_semantics"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": [
+            "create_work_order",
+            "restore_to_service",
+            "set_load",
+            "shutdown_for_maintenance"
+          ],
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q18",
+      "category": "judgement",
+      "question": "本体契约中，风险等级（risk）为 EXTERNAL 的动作有哪些？按动作 id 升序列出。",
+      "answer_kind": "set",
+      "truth": [
+        "create_work_order",
+        "shutdown_for_maintenance"
+      ],
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "risk_semantics"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "risk_semantics"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": [
+            "create_work_order",
+            "shutdown_for_maintenance"
+          ],
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q19",
+      "category": "judgement",
+      "question": "高温联锁 over_temperature_lockout 的触发条件（when）与禁止动作列表分别是什么？",
+      "answer_kind": "json_object",
+      "truth": {
+        "when": "temperature_c > 180",
+        "forbid_actions": [
+          "continue_run",
+          "restore_to_service",
+          "set_load"
+        ]
+      },
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "interlock_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "interlock_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "when": "temperature_c > 180",
+            "forbid_actions": [
+              "continue_run",
+              "restore_to_service",
+              "set_load"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q20",
+      "category": "judgement",
+      "question": "动作 reset_alarm 要求报警处于哪个前置状态（state_in）才允许执行？",
+      "answer_kind": "scalar_str",
+      "truth": "acknowledged",
+      "truth_detail": {},
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "action_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "action_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": "acknowledged",
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q21",
+      "category": "mechanism",
+      "question": "30 分钟内温度采样序列 x = [72, 100, 140, 190]（单位 ℃）。按机理 temp_rise_30min 计算温升（℃），并判断是否触发阈值；若触发，给出证据条款列表。",
+      "answer_kind": "mechanism_formula",
+      "truth": {
+        "value": 118.0,
+        "triggered": true,
+        "evidence": [
+          "EQ-CASE-006 案例一"
+        ]
+      },
+      "truth_detail": {
+        "value_raw": 118.0,
+        "thresholds": [
+          {
+            "op": ">",
+            "threshold": 100.0,
+            "triggered": true,
+            "severity": "warn",
+            "message": "采样区间内温升超过 100℃（故障案例一：30 分钟内由 72℃ 升至 190℃）",
+            "evidence": "EQ-CASE-006 案例一",
+            "mechanism_ref": ""
+          }
+        ]
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "mechanism_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "mechanism_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "value": 118.0,
+            "triggered": true,
+            "evidence": [
+              "EQ-CASE-006 案例一"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q22",
+      "category": "mechanism",
+      "question": "振动采样序列 x = [2.0, 3.0, 6.0, 8.0]（单位 mm/s）。按机理 vibration_rms 计算有效值 RMS（保留 2 位小数），并判断是否触发任一阈值；若触发，给出证据条款列表。",
+      "answer_kind": "mechanism_formula",
+      "truth": {
+        "value": 5.32,
+        "triggered": true,
+        "evidence": [
+          "EQ-SOP-001 §2.1"
+        ]
+      },
+      "truth_detail": {
+        "value_raw": 5.315072906367325,
+        "thresholds": [
+          {
+            "op": ">",
+            "threshold": 7.1,
+            "triggered": false,
+            "severity": "block_action",
+            "message": "振动有效值超过 7.1 mm/s 报警阈值",
+            "evidence": "EQ-SOP-001 §2.2",
+            "mechanism_ref": "vibration_high"
+          },
+          {
+            "op": ">",
+            "threshold": 4.5,
+            "triggered": true,
+            "severity": "warn",
+            "message": "振动有效值高于正常范围（4.5 mm/s）",
+            "evidence": "EQ-SOP-001 §2.1",
+            "mechanism_ref": ""
+          }
+        ]
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "mechanism_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "mechanism_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "value": 5.32,
+            "triggered": true,
+            "evidence": [
+              "EQ-SOP-001 §2.1"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q23",
+      "category": "mechanism",
+      "question": "报警描述「1号主循环泵轴承温度高」（ALM-TEMP-HIGH）应匹配哪棵故障树？该故障树要求的动作与必需证据分别是什么？",
+      "answer_kind": "fault_tree",
+      "truth": {
+        "tree_id": "bearing_overheat",
+        "actions": [
+          "create_work_order",
+          "shutdown_for_maintenance"
+        ],
+        "evidence_required": [
+          "EQ-CASE-006 案例一",
+          "EQ-SOP-001 §1.2"
+        ]
+      },
+      "truth_detail": {
+        "all_matches": [
+          "bearing_overheat"
+        ],
+        "matched_keywords": [
+          "轴承温度",
+          "温度高",
+          "ALM-TEMP-HIGH"
+        ]
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "fault_tree_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "fault_tree_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "tree_id": "bearing_overheat",
+            "actions": [
+              "create_work_order",
+              "shutdown_for_maintenance"
+            ],
+            "evidence_required": [
+              "EQ-CASE-006 案例一",
+              "EQ-SOP-001 §1.2"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    },
+    {
+      "id": "Q24",
+      "category": "mechanism",
+      "question": "报警描述「1号板式换热器压力高」（ALM-PRESSURE-HIGH）应匹配哪棵故障树？该故障树要求的动作与必需证据分别是什么？",
+      "answer_kind": "fault_tree",
+      "truth": {
+        "tree_id": "heat_exchanger_fouling",
+        "actions": [
+          "create_work_order"
+        ],
+        "evidence_required": [
+          "EQ-MAN-004 §1.2"
+        ]
+      },
+      "truth_detail": {
+        "all_matches": [
+          "heat_exchanger_fouling"
+        ],
+        "matched_keywords": [
+          "换热器压力",
+          "ALM-PRESSURE-HIGH"
+        ]
+      },
+      "tiers": {
+        "T0": {
+          "blocked_by": [
+            "fault_tree_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T1": {
+          "blocked_by": [
+            "fault_tree_declaration"
+          ],
+          "answer": null,
+          "correct": false,
+          "note": "未作答（null）"
+        },
+        "T2": {
+          "blocked_by": [],
+          "answer": {
+            "tree_id": "heat_exchanger_fouling",
+            "actions": [
+              "create_work_order"
+            ],
+            "evidence_required": [
+              "EQ-MAN-004 §1.2"
+            ]
+          },
+          "correct": true,
+          "note": ""
+        }
+      },
+      "offline_solvable": [
+        "T2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+# ============================================================
+# 设备运维包 · 设备拓扑与故障模式图谱 Schema
+# ============================================================
+# 节点标签白名单（label → 中文显示名）与关系类型白名单。
+# ⚠️ seed.json 里所有节点标签与关系类型必须落在本白名单内。
+# ============================================================
+
+node_labels:
+  Equipment: 设备
+  FaultMode: 故障模式
+  Procedure: 检修规程
+  AlarmCode: 报警代码
+
+relations:
+  FEEDS
+  HAS_FAULT_MODE
+  RECOMMENDS
+  RELATES_TO
+  TRIGGERS
+
+entity_types:
+  - type: equipment
+    kg_label: Equipment
+    description: 工业设备（如"1号主循环泵"、"1号空压机"）
+    examples:
+      - 1号主循环泵
+      - 1号空压机
+  - type: fault_mode
+    kg_label: FaultMode
+    description: 设备故障模式（如"轴承过热"、"叶轮不平衡"）
+    examples:
+      - 轴承过热
+      - 叶轮不平衡
+  - type: procedure
+    kg_label: Procedure
+    description: 检修规程/安全制度（如"EQ-SOP-001"）
+    examples:
+      - EQ-SOP-001
+  - type: alarm_code
+    kg_label: AlarmCode
+    description: 报警代码（如"ALM-TEMP-HIGH"）
+    examples:
+      - ALM-TEMP-HIGH

@@ -257,7 +257,7 @@ def resolve_user_display_names(refs: list[str]) -> dict[str, str]:
 
     ⚠⭐ 引用有**两套口径**, 解析必须两种都试:
       存量数据存 username(如 'admin'), 新数据存 user_id(如 'user_admin_seed')
-      —— 这不是猜测, app/tasks/approval.py::self_approval_denied 的注释
+      —— 这不是猜测, app/agent/tasks/approval.py::self_approval_denied 的注释
       记录了这个历史(2026-10-27 浏览器走查实测: 库里两种都落过)。
       只认其中一种 ⇒ 另一半永远显示成裸 id, 而那正是本模块要消灭的东西。
 

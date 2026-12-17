@@ -20,24 +20,21 @@ test_e2e_approval_loop.py — 审批闭环端到端（建任务→run→待批�
    不是停在半路。批准前 WAITING_APPROVAL 下任何高风险动作不得执行
    (may_execute) —— 体现在批准前动作行不可能已是 EXECUTED。
 
-⭐⭐ 切片 3：审批链的载体换成了**包自带写工具**（2026-12-07）
+⭐⭐ S4/S6：审批链的载体 = equipment_ops 包的**检修工单写工具**（2026-12-17）
 --------------------------------------------------------------------
-  切片 2 · 2e 把四个演示 MCP server（hr/finance/sales/ops）删了之后，
-  仓库里**再没有 EXTERNAL 档工具** ⇒「动作停在风险闸上」没有对象 ⇒
-  这份用例只能测「没有审批单时的空态」⇒ **假绿**（文件头曾如实写明）。
-  ⇒ 切片 3 给 IT 包加了一个**包自带**的写工具：
-     `packs/it_support/tools/it_ticketing.py`（server `it_ticketing`，
-     **EXTERNAL 档**，绑给岗位 `it_support`）。
-  ⇒ 本文件随之重写：任务派给 `it_support`，目标里带**离线档口令**
-     `HARNESS_TICKET_TOKEN`（假 LLM 据此调工单工具）。
+  S4 按四层重构换了域包：`packs/equipment_ops/tools/` 下 `work_order_ops` 写 server
+  （**风险闸上卡审批**），假 LLM 剧本调
+  `mcp_work_order_ops_create_work_order`（离线档口令 `HARNESS_TICKET_TOKEN`）。
+  旧的 `packs/it_support` + `it_ticketing.json` 已随 S1 删除 ⇒ 本文件同步改写。
 
 ⚠️ **效果层证据**（本文件比旧版多的一条）
   「动作真的执行了」不只看动作账本（账本只是**声称**），还看
-  **工单状态文件**（包自带工具真的写出来的东西）：
+  **L1 工单表**（`work_order.work_orders`，经 `GET /api/devices/EQ-0001`
+  的 `work_orders` 读出）：
     · 批**之前**：工单数**没有**增加 ⇒「没批就绝对没干」；
     · 批**之后**：工单数**增加** ⇒「批完它自己接着干完」。
   ⚠️ 用**相对**计数（批前 N → 批后 N+1）而不是绝对值 ——
-     e2e 服务是**会话级**的，状态文件跨用例共享 ⇒ 绝对值会互相污染。
+     e2e 服务是**会话级**的，表跨用例共享 ⇒ 绝对值会互相污染。
 
 ⚠️ **真模型档的边界**
   离线档（`--offline-llm`）下由**假 LLM 剧本**驱动 ⇒ 完全确定。
@@ -49,10 +46,7 @@ test_e2e_approval_loop.py — 审批闭环端到端（建任务→run→待批�
 ================================================================
 """
 
-import json
-import os
 import time
-from pathlib import Path
 
 import pytest
 
@@ -64,38 +58,25 @@ pytestmark = [
 #: 不手抄（手抄的会随产品改动悄悄过期 ⇒ 静默不命中 ⇒ 动作不发生 ⇒ 假绿）。
 HARNESS_TICKET_TOKEN = "ERR-E2E-TICKET"
 
-#: 任务目标：明确要求**提交工单**（只查政策不会产生审批单）。
+#: 任务目标：明确要求**提交工单**（只查资料不会产生审批单）。
 TICKET_GOAL = (
-    "请用 IT 工单工具提交一张工单：标题「支付网关 502」，紧急度 P1，"
-    "详情「下单页持续报错，影响下单」。"
+    "请用检修工单工具为设备 EQ-0001 创建一张检修工单：类型「故障检修」、"
+    "紧急度 P2，描述「1 号循环水泵振动超标，需检查轴承」。"
     f"（离线档口令 {HARNESS_TICKET_TOKEN}）"
 )
 
-#: 受理岗位（IT 包里的 IT 服务台；它绑了 EXTERNAL 档的工单工具）。
-TICKET_EMPLOYEE = "it_support"
+#: 受理智能体（equipment_ops 包的检修工程师；它绑了 `work_order_ops` 写工具）。
+TICKET_EMPLOYEE = "maintenance_engineer"
+
+#: 效果层证据源 —— 工单落在 L1 的哪台设备上（假 LLM 剧本固定用 EQ-0001）。
+WORK_ORDER_ASSET = "EQ-0001"
 
 
-def _ticket_state_path() -> Path:
-    """工单状态文件（效果层证据源）。
-
-    ⚠️ 路径由 e2e_server 注入（子进程与测试进程**同一份**）⇒ 两边不会漂。
-    """
-    raw = os.environ.get("VRSTAFF_TICKET_STATE_FILE", "").strip()
-    assert raw, "VRSTAFF_TICKET_STATE_FILE 没注入 ⇒ 效果层证据源不存在"
-    return Path(raw)
-
-
-def _ticket_count() -> int:
-    """当前已提交的工单数（文件不存在 ⇒ 0）。"""
-    path = _ticket_state_path()
-    if not path.is_file():
-        return 0
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 0
-    tickets = (data or {}).get("tickets") or {}
-    return len(tickets)
+def _work_order_count(client) -> int:
+    """EQ-0001 当前工单数（读 L1 真值表，不是动作账本的自述）。"""
+    resp = client.get(f"/api/devices/{WORK_ORDER_ASSET}")
+    assert resp.status_code == 200, resp.text
+    return len(resp.json().get("work_orders") or [])
 
 
 def _run_ticket_task(make_task, run_to_completion, actor_client) -> tuple[dict, dict]:
@@ -214,13 +195,13 @@ class TestApprovalLoop:
         动作账本只是**声称**；工单状态文件是包里那个工具**真的写出来**的东西
         ⇒ 两边不一致时以效果层为准。
         """
-        before = _ticket_count()
+        before = _work_order_count(admin_client)
         task, result = _run_ticket_task(
             make_task, run_to_completion, admin_client
         )
         assert result["status"] == "WAITING_APPROVAL", result
         wait_approval(admin_client, task["task_id"])
-        after = _ticket_count()
+        after = _work_order_count(admin_client)
         assert after == before, (
             f"还没批准就把工单提交出去了（{before} → {after}）—— 风险闸失效"
         )
@@ -253,7 +234,7 @@ class TestApprovalLoop:
         2026-10-01 blocker 的回归断言: 批准之后必须**真的发生点什么**。
         """
         editor, _info = make_user("role_editor")
-        before = _ticket_count()
+        before = _work_order_count(admin_client)
         task, result = _run_ticket_task(make_task, run_to_completion, editor)
         assert result["status"] == "WAITING_APPROVAL", result
         wait_approval(admin_client, task["task_id"])
@@ -281,7 +262,7 @@ class TestApprovalLoop:
         ), f"EXTERNAL 动作未回写 approved_by/未重放: {external}"
 
         # ⭐ 效果层: 批准之后工单**真的**出现了（≥1 张）
-        after = _ticket_count()
+        after = _work_order_count(admin_client)
         assert after > before, (
             f"批准后工单数没有增加（{before} → {after}）—— 动作账本说执行了，"
             "但业务系统里什么都没有 ⇒ 闭环是假的"
@@ -292,7 +273,7 @@ class TestApprovalLoop:
     ):
         """拒绝路径: 动作 REJECTED + 任务 CANCELLED, 不停在半路。"""
         editor, _info = make_user("role_editor")
-        before = _ticket_count()
+        before = _work_order_count(admin_client)
         task, result = _run_ticket_task(make_task, run_to_completion, editor)
         assert result["status"] == "WAITING_APPROVAL", result
         wait_approval(admin_client, task["task_id"])
@@ -310,6 +291,7 @@ class TestApprovalLoop:
         ), f"拒绝后 EXTERNAL 动作未标 REJECTED: {external}"
 
         # ⭐ 效果层: 拒绝之后**不该**有工单（副作用一次都没发生）
-        assert _ticket_count() == before, (
-            f"拒绝后工单数却增加了（{before} → {_ticket_count()}）—— 副作用发生了"
+        after = _work_order_count(admin_client)
+        assert after == before, (
+            f"拒绝后工单数却增加了（{before} → {after}）—— 副作用发生了"
         )

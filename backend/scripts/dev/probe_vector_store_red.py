@@ -52,7 +52,7 @@ GUARD_FILE = "tests/test_vector_store_contract.py"
 
 #: 被变异的产品代码（相对副本根）
 PORTS_REL = "backend/app/storage/ports.py"
-VECTOR_REL = "backend/app/retrieval/vector_store.py"
+VECTOR_REL = "backend/app/knowledge/retrieval/vector_store.py"
 
 #: ── 变异 1~4/6 打在被测函数 build_where_clause 上 ──
 #: 注意：每条变体都必须**能编译**且**语义不同**，否则就是 no-op 变异。

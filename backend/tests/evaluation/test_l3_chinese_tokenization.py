@@ -86,7 +86,7 @@ class TestChineseTokenization:
         """⭐⭐ 分词结果**不许**取决于「之前导入了什么」。
 
         ⚠️ 这条守的是 2026-12-07 verifier 抓出的**顺序依赖**：
-          `app/retrieval/bm25.py` 在 **import 期**调 `jieba.suggest_freq(...)`
+          `app/knowledge/retrieval/bm25.py` 在 **import 期**调 `jieba.suggest_freq(...)`
           改写**全局**词典 ⇒ 同一段文本在导入 bm25 前后分词**不同**
           （实测 `支付网关支持异步回调`：导入前 `支付/网关/...`，
             导入后 `支付网关/...`）

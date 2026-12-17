@@ -38,8 +38,8 @@ from app.api.conversation import (
     set_pending_interrupt,
 )
 from app.api.deps import UserContext, get_current_user
-from app.kernel.state import create_kernel_state
-from app.retrieval.context_index import numbered_entries
+from app.agent.kernel.state import create_kernel_state
+from app.knowledge.retrieval.context_index import numbered_entries
 from app.utils.security import mask_sensitive
 
 # ⭐ 切片 4：迁移期结束 ⇒ **停用闸门机制彻底摘除**。
@@ -72,6 +72,9 @@ class ChatRequest(BaseModel):
     #   用户点开财务专员对话框问"你能干什么", 拿回的是通用知识助手的自述。
     #   前端 EmployeeWorkspace 必须带上它, 否则员工身份在 HTTP 边界就丢了。
     employee_id: str | None = None
+    # ⭐ 多智能体：本轮由哪位 agent 作答（`pack.agents[].id`；空 = 主管）。
+    #   与 `employee_id` 同义，优先取 `agent_id`。
+    agent_id: str | None = None
 
 
 # ============================================================
@@ -104,16 +107,19 @@ async def _stream_with_actions(
        请求上, 把 A 用户的动作事件推给 B 用户。端点用 try/finally 兜住,
        断连(GeneratorExit)也一定复位。
     """
-    from app.actions.bus import action_sink
+    from app.agent.actions.bus import action_sink
+    from app.agent.orchestration.runtime import agent_event_sink
 
     queue: list[dict] = []
+    agent_queue: list[dict] = []
     # ⭐ 用 bus 的**公开** context manager, 不去碰它的私有 _SINK。
     #   契约(token 记账 / 异常不复位)只该由 action_sink 一处维护。
-    with action_sink(queue.append):
+    #   多智能体委派事件同理走 orchestration.runtime 的公开 sink。
+    with action_sink(queue.append), agent_event_sink(agent_queue.append):
         async for chunk in _stream_response(
             message, conversation_id, history, user=user, task_id=task_id,
             employee_id=employee_id, action_queue=queue,
-            task_status=task_status,
+            agent_queue=agent_queue, task_status=task_status,
         ):
             yield chunk
 
@@ -272,97 +278,17 @@ def _transfer_payload(
     }
 
 
-def _employee_busy_status(employee_id: str) -> str:
-    """这个岗位现在**在不在跑**（给受理人条的点用）。
-
-    ⭐ 口径只认**办公室那套判据**（`app/tasks/office.py`）：只有
-    `work_state == "running"` 才算 busy。
-    ⚠️ **为什么不是「有非终态任务就算忙」**：等审批（WAITING_APPROVAL）的人
-    其实**什么都没在做**，他只是被审批闸挡住了 ⇒ 把他画成"在忙"就是
-    「把故障/等待演成日常」—— 本仓库反复警告的那类错误。
-    ⇒ 只有真在跑才给 busy；其余（空闲 / 排队 / 等审批 / 算不出来）
-    **一律不下发 status** ⇒ 前端不画点（不猜）。
-
-    ⚠️ 取不到就**不下发**（返回空串）：宁可没有点，也不要一个错的点。
-    """
-    if not employee_id:
-        return ""
-    try:
-        from app.tasks import repo
-        from app.tasks.office import (
-            WORK_STATE_RUNNING,
-            derive_work_state_from_counts,
-        )
-
-        counts = (repo.employee_status_counts() or {}).get(employee_id) or {}
-        work_state, _waiting = derive_work_state_from_counts(counts)
-        return "busy" if work_state == WORK_STATE_RUNNING else ""
-    except Exception:  # noqa: BLE001 - 取不到就不给点，不让整条流挂掉
-        return ""
-
-
-def _employee_payload(
-    employee_id: str, conversation_id: str, task_id: str | None = None
-) -> dict:
-    """构造一条 `employee` 事件（**受理人条**）。
-
-    ⭐ 为什么要有它（切片 4 · 4-9）：切片 1 之前，后端在「员工受理」时会下发
-    `employee` 事件（见 `master:backend/app/api/chat.py:1206`，当时的注释写着
-    「员工受理就是角色，这里补发」）⇒ 前端的**受理人条**与**角色条**因此亮着。
-    切片 1 换成单 agent 内核后**这条事件没有被补回来** ⇒ 前端那块 UI 变成
-    **永远不会亮起的死 UI**（内核其实知道身份：决策 6/7 的 `current_employee`）。
-
-    ⇒ 现在把它**补回来**：内核换了身份 ⇒ SSE 层认出来 ⇒ 告知前端「现在是谁在答」。
-    ⚠️ **只补 `employee`，不补 `role`**：规约决策 10 已经退役「角色」概念
-    （不再按意图切角色条）⇒ `currentRole` 保持内核那个固定展示名，不复活 role 事件。
-
-    ⭐ 名册字段来自**包**（`app/packs/employees.py`，名册由包派生）⇒
-    换垂类不用改这里。查不到这个 id 时**照实发 id 本身**（前端据此显示 id），
-    不编一个名字。
-    """
-    payload: dict = {
-        "type": "employee",
-        "employee_id": employee_id,
-        "display_name": employee_id,
-        "title": "",
-        "avatar": employee_id,
-        "task_id": task_id or None,
-        "conversation_id": conversation_id,
-    }
-    if not employee_id:
-        # ⭐ 空 id = **回到主管**（`handoff_to: chief` ⇒ 身份切回空串）
-        #   ⇒ 前端据此把受理人条清掉（而不是留着一个已经不受理的人）。
-        payload["display_name"] = ""
-        payload["avatar"] = ""
-        return payload
-    try:
-        from app.packs.employees import load_employees
-
-        view = load_employees().get(employee_id)
-    except Exception:  # noqa: BLE001 - 名册取不到不该让整条流挂掉
-        view = None
-    if view is not None:
-        payload["display_name"] = view.display_name or employee_id
-        payload["title"] = view.title
-        payload["avatar"] = view.avatar or employee_id
-    # ⭐ 忙闲点：只认办公室那套判据（只有真在跑才算 busy，见 _employee_busy_status）
-    busy = _employee_busy_status(employee_id)
-    if busy:
-        payload["status"] = busy
-    return payload
-
-
 async def _get_graph_for_stream():
     """获取流式用图 (模块级 seam — 测试 patch 点)
 
-    ⭐ 切片 1：**对话路径改指单 agent 内核**（`app/kernel/`）。
+    ⭐ 切片 1：**对话路径改指单 agent 内核**（`app/agent/kernel/`）。
       旧编排（`app/graph/`）在 1.8 随「停用 + 清理」一并删除。
 
     生产入口一律 `await get_kernel_graph_async()`（带 AsyncSqliteSaver
     checkpointer，thread_id=conversation_id）；fake router（测试注入的 stub）
     自动回退到同步版。
     """
-    from app.kernel import router as kernel_router
+    from app.agent.kernel import router as kernel_router
 
     if hasattr(kernel_router, "get_kernel_graph_async"):
         return await kernel_router.get_kernel_graph_async()
@@ -558,7 +484,7 @@ async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
         return []
 
     try:
-        from app.ingestion.ingest import list_documents as _list_docs
+        from app.knowledge.ingestion.ingest import list_documents as _list_docs
         from app.permissions.retrieval_filter import compute_permitted_doc_ids
         from app.permissions.row_adapter import to_checkable_doc
         from app.permissions.user_dict import user_dict_for_permissions
@@ -593,7 +519,7 @@ async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
         #   读者视角过**同一条**校验链。此前这里内联的兜底只看密级与状态, 不看
         #   is_public / read_deny_user, 字段缺失还默认公开 —— 降级反而放宽了。
         #   (2026-12-05 评审修复, P1; 与 tasks/runner.py 的兜底同源。)
-        from app.ingestion.ingest import list_documents as _list_docs
+        from app.knowledge.ingestion.ingest import list_documents as _list_docs
         from app.permissions.retrieval_filter import public_fallback_doc_ids
 
         return await asyncio.to_thread(public_fallback_doc_ids, _list_docs())
@@ -618,8 +544,8 @@ def _authorize_task_chat(task_id: str, user: UserContext | None) -> str:
     ⚠️ 不存在与无权**都答 404**: 不给「这个 id 是不是一个真任务」当探针。
     ⚠️ 只在 HTTP 入口调用。同步 SQLite 读, 调用方用 asyncio.to_thread 包。
     """
-    from app.tasks import repo as task_repo
-    from app.tasks.state_machine import normalize_status
+    from app.agent.tasks import repo as task_repo
+    from app.agent.tasks.state_machine import normalize_status
 
     task_repo.ensure_schema()
     task = task_repo.get_task(task_id)
@@ -650,8 +576,8 @@ def _fail_task_record(task_id: str, err: str, actor: str) -> None:
     ⚠️ 落账自身的异常只记日志 —— 它绝不能顶掉真正引发失败的原始异常。
     """
     try:
-        from app.tasks import queue as _task_queue
-        from app.tasks import repo as task_repo
+        from app.agent.tasks import queue as _task_queue
+        from app.agent.tasks import repo as task_repo
 
         if task_repo.compare_and_set_status(
             task_id,
@@ -677,6 +603,7 @@ async def _stream_response(
     #   有它不代表这是任务, 只代表这一轮该由该岗位身份作答。
     employee_id: str = "",
     action_queue: list[dict] | None = None,
+    agent_queue: list[dict] | None = None,
     task_status: str = "",
 ):
     """
@@ -755,7 +682,14 @@ async def _stream_response(
         langgraph_config = None
         try:
             from app.observability.tracer import TraceCallbackHandler
-            trace_handler = TraceCallbackHandler(thread_id=_graph_thread_id)
+            trace_handler = TraceCallbackHandler(
+                thread_id=_graph_thread_id,
+                span_meta={
+                    "agent_id": employee_id,
+                    "delegation_depth": 0,
+                    "parent_agent": "",
+                },
+            )
         except Exception:
             trace_handler = None
         langgraph_config = {
@@ -831,9 +765,11 @@ async def _stream_response(
                 #   task_id 就断言「执行中」, 动作总线的状态闸读的正是这个断言值
                 #   ⇒ 终态任务被洗成执行中、幻影任务也能过闸 (2026-12-05 评审修复)。
                 status=task_status,
-                # ⭐ 当前身份（规约决策 6）：空 = 主管；非空 = 以该岗位作答。
-                #   切片 1 的身份只由**请求侧**喂（员工工作台入口带 employee_id）。
-                current_employee=employee_id,
+                # ⭐ 多智能体：本轮由哪位 agent 作答（空 = 主管）。
+                agent_id=employee_id,
+                user_permissions=list(getattr(user, "permissions", []) or []),
+                delegation_depth=0,
+                delegation_count=0,
             )
             if history and not _has_checkpointer:
                 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -873,19 +809,10 @@ async def _stream_response(
         #   在此之前 task_id 从不出现在任何事件里, 用户在对话里派了单,
         #   切到任务台却找不到对应任务。
         #   task_id 由调用方(worker 派单路径)传入; 普通问答没有, 不推。
-        _announced_employee = ""
         # ⭐ 2026-12-16 评审修复: transfer 事件**每轮只发一次** —— tools 节点的
         #   返回值带着 transfer_requested, 随后的 safety 节点又会带着合并后的
         #   safety_checks ⇒ 同一轮此前会下发两次 transfer 事件。
         _transfer_emitted = False
-        if employee_id:
-            # ⭐ 本轮**一开始**就是某个岗位在答（员工工作台入口带过来，
-            #   见 `_stream_response` 的 `employee_id` 参数）⇒ 立刻通告，
-            #   否则前端在第一轮就不知道「谁在答」。
-            #   ⚠️ 记进 `_announced_employee` ⇒ 后面内核若切到**别的**身份，
-            #     仍会再通告一次（不会重复通告同一个身份）。
-            _announced_employee = employee_id
-            yield _sse(_employee_payload(employee_id, conversation_id, task_id))
         if task_id:
             yield _sse({
                 "type": "task",
@@ -914,6 +841,17 @@ async def _stream_response(
                         action_queue.pop(0), conversation_id, task_id
                     ):
                         yield _sse(_sse_ev)
+            if agent_queue:
+                while agent_queue:
+                    _agent_ev = agent_queue.pop(0)
+                    # ⭐ `type` 写成字面量: SSE 契约守卫按 AST 扫 `"type": "<常量>"`
+                    #   ⇒ 从 `_agent_ev` 透传会让 `agent` 事件从契约快照里消失。
+                    yield _sse({
+                        "type": "agent",
+                        **_agent_ev,
+                        "task_id": task_id or None,
+                        "conversation_id": conversation_id,
+                    })
 
             if kind == "token":
                 streamed_parts.append(payload)
@@ -960,20 +898,6 @@ async def _stream_response(
             # ---- 节点返回值（检索结果 / 合规结果 / 最终答案）----
             if kind == "state":
                 node_output = payload or {}
-                # ⭐ 身份切换的通告（切片 4 · 4-9）：内核换了身份 ⇒ 前端要显示
-                #   「现在是谁在答」。
-                #   ⚠️ 判据落在 **`current_employee` 这个键真的出现了** ——
-                #     `tools` 节点只有在**发生了切换**时才把它写进返回值
-                #     （决策 7）⇒ 出现即"刚换过身份"，不需要另找信号。
-                #   ⚠️ `_announced_employee` 记着**上一轮**通告过的身份 ⇒
-                #     同一个身份不会被反复通告（否则每步都刷一遍）。
-                if "current_employee" in node_output:
-                    _new_employee = str(node_output.get("current_employee") or "")
-                    if _new_employee != _announced_employee:
-                        _announced_employee = _new_employee
-                        yield _sse(
-                            _employee_payload(_new_employee, conversation_id, task_id)
-                        )
                 # 引用溯源：检索节点的 merged 带来源元数据 → 收集
                 # （state 的 retrieval_results 是**覆盖式**的 ⇒ 只留最后一个）
                 retrieval = node_output.get("retrieval_results") or {}
@@ -1279,7 +1203,7 @@ async def chat(
         #   跑在任务对话的 checkpoint 线程上 (历史/挂起态全读得到)。
         #   ⇒ 未带 task_id 时禁止 conversation_id 占用已存在的任务 id。
         def _shadows_task(cid: str) -> bool:
-            from app.tasks import repo as task_repo
+            from app.agent.tasks import repo as task_repo
 
             task_repo.ensure_schema()
             return task_repo.get_task(cid) is not None
@@ -1301,7 +1225,7 @@ async def chat(
             body.history,
             user=user,
             task_id=task_id,
-            employee_id=(body.employee_id or "").strip(),
+            employee_id=(body.agent_id or body.employee_id or "").strip(),
             task_status=task_status,
         ),
         media_type="text/event-stream",
@@ -1361,7 +1285,7 @@ def _resolve_doc_names(doc_ids: list[str]) -> dict[str, str]:
     missing = [d for d in wanted if d not in _DOC_NAME_CACHE]
     if missing:
         try:
-            from app.ingestion.ingest import list_documents as _list_docs
+            from app.knowledge.ingestion.ingest import list_documents as _list_docs
             for doc in _list_docs():
                 did = doc.get("id")
                 if did:
@@ -1382,7 +1306,7 @@ def _resolve_doc_names(doc_ids: list[str]) -> dict[str, str]:
 # ============================================================
 # 引用来源面板载荷 (缺陷 A-4)
 # ============================================================
-# ⭐ 契约: **编号的真相源在检索侧** (app/retrieval/context_index.py),
+# ⭐ 契约: **编号的真相源在检索侧** (app/knowledge/retrieval/context_index.py),
 #   这里只做**转述** —— 每条来源带后端给的 index, 前端照着渲染,
 #   绝不自己用数组下标编一个号出来。
 #
@@ -1418,7 +1342,7 @@ def _build_sources_payload(
     """
     merged = (retrieval or {}).get("merged") or []
     if not merged:
-        # ⭐ 内核形状（`app/kernel/knowledge.py::SearchResult.to_dict`）：
+        # ⭐ 内核形状（`app/agent/kernel/knowledge.py::SearchResult.to_dict`）：
         #   {"entries": [{index, id, title, content, score, doc_id, origin}, ...]}
         #   ⇒ 内核用 `origin` 表示来源，旧形状用 `source` ⇒ 这里做一次映射。
         #   ⚠️ 旧形状（`{"merged": [...]}`）随旧编排在 1.8 一起删除。

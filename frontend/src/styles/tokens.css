@@ -1,9 +1,9 @@
 /* ============================================================
    VRstaff Design Tokens — 中性灰单主题 (2026-10-29 双模块 IA 重塑)
    ------------------------------------------------------------
-   主品牌色 #31363B (近黑冷灰) · 辅助色 #379392 (知识检索) ·
+   主品牌色 #0D7480 (S5 deal · cool-white-slate accent) · 辅助色 #379392 (知识检索) ·
    #635B99 (Agent 数字员工) · 风险四级 #48A878/#D49048/#D1604A/#757575
-   基底 #F7F9FA (画布) / #FFFFFF (面板与卡片)
+   基底 #F7F9FA (画布) / #FFFFFF (面板与卡片) / #ECF0F2 (次级面)
 
    ⭐ 单一来源管线: 本文件 → scripts/gen-tokens.mjs → src/theme/tokens.gen.ts
       → main.tsx (AntD ConfigProvider/XProvider)。本文件是色值的**唯一出处**:
@@ -16,7 +16,8 @@
       之前的浅色单主题 —— 这次是**主动**的单主题, 理由是"中性灰 + 单档"
       让界面退到内容后面, 而不是把主题切换器这种控件挂在顶栏)。
       - `[data-theme="dark"]` 块**整体删除** ⇒ 只有一档;
-      - 主色 深青蓝 #163A4A → **近黑冷灰 #31363B**;
+      - 主色 深青蓝 #163A4A → **近黑冷灰 #31363B** (⚠️ 2026-12-17 S5 又被
+        design-taste deal 推翻为 cool-white-slate accent **#0D7480**, 见「强调色」块);
       - **语义色全部保留** (风险四级 / Agent 紫 / 检索青) ——
         它们表达含义, 不表达品牌, 换掉它们等于换掉语义;
       - 圆角档位放宽: 4/6/8/8 → **6/8/12/16** (跟 ChatGPT 桌面端一致);
@@ -45,21 +46,25 @@
    ============================================================ */
 
 :root {
-  /* ---------- 强调色: 近黑冷灰 #31363B ----------
-     2026-10-29: 深青蓝 #163A4A → 近黑冷灰 #31363B (SPEC §4.1)。
-     理由: 主色越中性, 内容(正文/图表/语义色)越突出; 而"品牌感"由
-     版式与密度承担, 不靠一个大面积的主色块。
+  /* ---------- 强调色: S5 design-taste deal · cool-white-slate accent #0D7480 ----------
+     ⭐ 2026-12-17 S5（推翻 2026-10-29 的「近黑冷灰 #31363B」，推翻记录见下）:
+       skill 顺序 = 先 deal 再 build；`start.mjs deal --page software --trade saas`
+       第一组是 card-pastels（bg #f7f7f5 / accent #d0106f 粉），**粉 accent 与风险四级
+       的 danger #BE123C 撞色**（工作台靠颜色区分风险档）且与现有近黑品牌标相冲 ⇒
+       取第二组 cool-white-slate（bg #f7f9fa / surface #ecf0f2 / ink #1f3038 /
+       accent #0d7480），`start.mjs css --palette cool-white-slate --type instrument
+       --radius soft` 的输出映射到本文件的语义 token 名上。
      ⚠️ **语义色一律不动** (风险四级 / Agent 紫 / 检索青) ——
         它们表达含义, 换掉等于换掉语义。
-     白底对比度 ≈12.0:1 (实心按钮白字 ≈11.1:1) —— 主色够深,
-     所以 --brand-text 只比它略深一档, 供链接/激活态文字用。 */
-  --brand: #31363B;
-  --brand-hover: #3C4249;
-  --brand-active: #24292E;
-  --brand-soft: rgba(49, 54, 59, 0.08);
-  --brand-soft-hover: rgba(49, 54, 59, 0.14);
-  --brand-text: #2B3034;
-  --brand-ring: rgba(49, 54, 59, 0.28);
+     白底对比度 5.49:1（在 --bg-hover #ECF0F2 上 4.79:1 ≥ 4.5 ✓）—— 实心按钮白字 ≈5.5:1,
+     所以 --brand-text 取同色相更深一档 #0A5F69, 供链接/激活态文字用（各表面 ≥ 6.4:1）。 */
+  --brand: #0D7480;
+  --brand-hover: #0B6873;
+  --brand-active: #095B64;
+  --brand-soft: rgba(13, 116, 128, 0.08);
+  --brand-soft-hover: rgba(13, 116, 128, 0.14);
+  --brand-text: #0A5F69;
+  --brand-ring: rgba(13, 116, 128, 0.28);
 
   /* ---------- 辅助色 1: 知识检索 浅青 #379392 ----------
      ⚠️ #379392 在白底 ≈2.9:1 —— 只作图形/大字/soft 底,
@@ -104,11 +109,14 @@
         #F1F4F7 —— 白卡 (--bg-subtle #FFFFFF) 与画布的明度差从 ~2% 提到
         ~4% ⇒ **卡片在画布上看得见**(此前白卡贴在近白画布上, 只有一条
         1px 描边撑着)。色相仍是同一族冷灰, 不引入新颜色相。 */
-  --bg-app: #F4F6F7;
+  /* ⭐ 2026-12-17 S5 deal (cool-white-slate): bg #f7f9fa → --bg-app;
+     surface #ecf0f2 → 次级/凹陷面 --bg-hover（映射到本文件既有 token 名, 不新造名）;
+     白卡 --bg-canvas/--bg-subtle 保持 #FFFFFF（仍靠描边 + 极淡投影浮起）。 */
+  --bg-app: #F7F9FA;
   --bg-canvas: #FFFFFF;
   --bg-subtle: #FFFFFF;
-  --bg-hover: #EEF2F3;
-  --bg-active: #E4E9EB;
+  --bg-hover: #ECF0F2;
+  --bg-active: #E2E8EB;
   --bg-overlay: rgba(13, 23, 34, 0.45);
   --bg-glass: rgba(255, 255, 255, 0.92);
   /* 浅色主题下唯一需要"深面"的场合: 工具提示 / 反色提示条。 */
@@ -120,11 +128,12 @@
         取同色相加深一档 #56636D (白底 6.2:1, hover 面 5.4:1);
         #909CA6 只能作 disabled/占位 (WCAG 豁免), 落在 --text-disabled。
      ⚠️ --text-tertiary 是全站 AA 地板 (≥4.5:1), 不得再降。 */
-  --text-primary: #263238;
+  /* ⭐ 2026-12-17 S5 deal (cool-white-slate ink #1f3038 → --text-primary/--text-high)。 */
+  --text-primary: #1F3038;
   --text-secondary: #56636D;
   --text-tertiary: #5F6C77;
   /* Tag 默认文字色等"高对比中性"场合。保持字面量 (cssToken 消费方)。 */
-  --text-high: #263238;
+  --text-high: #1F3038;
   --text-disabled: #909CA6;
   --text-inverse: #FFFFFF;
   --text-link: var(--brand-text);
@@ -148,27 +157,31 @@
   --info: var(--brand);
 
   /* ---------- 字体 ----------
-     标题: 衬线 (Georgia / 中文宋体) —— macOS Vibrancy 的排版三轨之一;
-     正文: 思源黑体 (Noto Sans SC Variable, unicode-range 子集按需加载)
-           + Inter Variable (拉丁/数字);
-     等宽: JetBrains Mono (Trace/审计/Shell)。
-     ⭐ 2026-12-13: display 从黑体改衬线。规范的 Self-Check 第 5 条是
-        "Serif headings, sans-serif body" —— 标题与正文靠**字族**分层,
-        而不是靠把黑体一路加粗加大 (那是模板化界面的通病)。
-        中文落 Songti SC / SimSun, 只给标题档 (--font-display),
-        正文/表格/按钮仍是黑体, 小字号宋体的可读性问题不出现。 */
-  --font-display: Georgia, 'Times New Roman', 'Songti SC', 'SimSun', 'Noto Serif SC', serif;
-  --font-body: 'Inter Variable', 'Noto Sans SC Variable', -apple-system, BlinkMacSystemFont,
-               'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+     ⭐ 2026-12-17 S5 deal (`--type instrument`): 拉丁显示/正文 = Instrument Sans,
+        等宽 = DM Mono; CJK 由 Noto Sans SC (思源黑体, unicode-range 子集) 兜底;
+        Inter / JetBrains Mono 留作后备族。
+     ⭐ 沿革: 2026-12-13 曾把 display 改成衬线 (Georgia / Songti SC),
+        2026-12-17 被 design-taste 的 dealt type 推翻 (见下)。 */
+  /* ⭐ 2026-12-17 S5 deal (`start.mjs css --type instrument`): 拉丁显示/正文 =
+     Instrument Sans Variable（自托管 @fontsource-variable/instrument-sans）, 等宽 =
+     DM Mono（@fontsource/dm-mono）; CJK 由 Noto Sans SC / 系统黑体兜底
+     （Instrument Sans 无中文字形）。⚠️ 推翻 2026-12-13 的「衬线标题」决策:
+     dealt type 的 display 是无衬线 500（-0.028em 跟踪）, 标题与正文靠字重/字号分层。 */
+  --font-display: 'Instrument Sans Variable', 'Noto Sans SC Variable', 'PingFang SC',
+                  -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'Instrument Sans Variable', 'Inter Variable', 'Noto Sans SC Variable',
+               -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+               'Microsoft YaHei', sans-serif;
+  --font-mono: 'DM Mono', 'JetBrains Mono Variable', 'Fira Code', 'Cascadia Code',
+               Consolas, monospace;
 
   /* ---------- 排版角色 ----------
      ⚠️ 中文标题字重封顶 600: 浅底上 700 的中文字面偏重发硬。 */
   --weight-display: 600;
   --weight-body: 450;
-  /* ⭐ 2026-12-13: 标题改衬线后字距归零 —— -0.02em 的黑体压缩字距
-     用在宋体/Georgia 上会把笔画挤在一起, 衬线标题靠字族与字号分层,
-     不靠负字距"显得紧凑"。 */
+  /* ⚠️ 字距保持 0: dealt type 的 -0.028em 是给**拉丁大字**用的 (hero h1);
+     本工作台的标题多为中文, 负字距会把汉字笔画挤在一起 (2026-12-13 的教训),
+     ⇒ 只采纳 dealt 字族, 不采纳负字距 (报告里记录为适配豁免)。 */
   --tracking-display: 0;
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --tracking-body (0) ——
      全仓零引用 (没有"正文字距"档, 正文一律不设字距)。 */
@@ -289,14 +302,8 @@
        (Neo4j 的实体关系) 是**两件事** ⇒ 用**冷青**一族区分, 一眼能看出
        "这是本体视图, 不是知识图谱"。它不借用知识图谱的蓝紫, 也不借用品牌灰。
      ⚠️ canvas 消费方 (G6) **不解析 var()** ⇒ 这些值必须保持字面量。 */
-  --ontology-accent: #0F6E8C;
-  --ontology-node-fill: #FFFFFF;
-  --ontology-node-fill-alt: #E9F2F6;
-  --ontology-edge: #7FA9BC;
   /* 1px 描边环 (2026-12-13: 原 3px 光晕按 Vibrancy "NO glow" 收敛) */
-  --ontology-ring: 0 0 0 1px rgba(15, 110, 140, 0.16);
   /* 画布网格线浓度: 层级靠网格密度与明度, 不靠扫过画布的渐变光带 */
-  --ontology-grid: rgba(15, 110, 140, 0.07);
 
   /* ---------- 图表分类色板 (G2/AntV) ----------
      ⚠️ 分类色板**不是**品牌色 —— 它要的是"八个能互相区分的色相",
@@ -330,9 +337,6 @@
        随那批美术资产删除, 这些 token 全部变成**死 token**
        (声明了但全仓零引用) ⇒ 一并摘掉, 不留悬空声明。
        现在只剩: 墨线 / 一种肤色 / 一种发色 —— 办公室里的「通用同事」。 */
-  --avatar-ink: #33261D;
-  --avatar-skin-fair: #F0C4A0;
-  --avatar-hair-brown: #4A3323;
 
   /* ---------- 虚拟办公室 · 场景色板 (锁浅色, 不出深色档) ----------
      ⚠️ 装饰色不表达状态, 刻意避开状态色相; 值一律字面量 (canvas 教训)。
@@ -345,38 +349,13 @@
           与全站冷灰白并排时像另一个产品的插画。降饱和、往灰里收, 但**保留一点暖**
           (房间整体冷灰白, 桌面全灰会发冷 —— 这条原有判断不推翻, 只是把"暖"从
           抢眼降到"还在")。 */
-  --office-floor: #EEF1F5;
-  --office-wall: #F8FAFC;
-  --office-baseboard: #C8D1DA;
-  --office-window-frame: #C8D1DA;
-  --office-window-sky: #E4EEF8;
-  --office-door: #DCE2EA;
-  --office-whiteboard: #FFFFFF;
-  --office-whiteboard-frame: #C8D1DA;
-  --office-plant-leaf: #6A9A86;
-  --office-plant-pot: #C8C1B8;
-  --office-carpet: #DCE3EB;
   /* 桌子是暖木色: 房间整体冷灰白, 桌面给一点暖, 画面才不会发冷 */
-  --office-desk-top: #E5DED4;
-  --office-desk-edge: #D0C7BB;
-  --office-desk-front: #B9AFA3;
-  --office-chair: #8E9BAC;
-  --office-monitor-frame: #5A6472;
-  --office-monitor-screen: #33404F;
-  --office-code-bar: #9CC0DC;
-  --office-keyboard: #C9CFD8;
-  --office-mug: #C8937C;
-  --office-paper: #F7F8FA;
-  --office-number-card: #E3DCC4;
-  --office-nameplate-bg: #FFFFFF;
-  --office-nameplate-text: #263238;
   /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --office-board-bg /
      --office-board-frame —— 公告板早已改中性面 (设计 P1-3), 这两个"木牌色"
      只剩 office.css 注释里的一句历史说明, 零引用。 */
   /* 场景里的"通用同事": 中性冷灰, 不借用任何岗位色
      ⭐ 2026-12-07 切片 2 · 2e: 删掉 --office-person-fallback-deep ——
        随 6 位按 employee_id 写死的坐姿像一起退场(那条 deep 只被那些图用)。 */
-  --office-person-fallback-cloth: #8A93A3;
 
   /* ---------- 动效引擎 (动效只服务功能, 无线性缓动) ----------
      ⭐ 2026-11-19 批次 UX-v2: 刻度按 TEAM.md §3 前端美观第 6 条收敛到
@@ -395,10 +374,7 @@
      ⇒ 两套刻度各管一段: **过渡动效仍锁 150/200/250**, 循环动效走本组,
        样式层**零时长字面量** (纪律: 不许留字面量, 留 3 处和留 17 处没区别)。
      ⚠️ 若技术总监裁定"循环也要并进 150/200/250", 改这 7 行即可 (视觉会频闪)。 */
-  --loop-caret: 1.1s;     /* 光标闪烁 */
   --loop-shimmer: 1.4s;   /* 骨架微光 */
-  --loop-scroll: 1.8s;    /* 办公室代码滚动 */
-  --loop-steam: 2.6s;     /* 咖啡蒸汽升腾 */
 
   /* ---------- 交错 / 流动的**延迟步长** ---------- */
   --stagger-step: 40ms;   /* 交错入场: 每张卡片错开一档 */
@@ -412,10 +388,10 @@
      ⭐ 2026-12-13 按 Vibrancy 的 "NO glow effects" 把 3px 半透明光晕收成
         1px 实色环 —— 状态仍由**颜色**表达, 只是不再向外发光。
         环等价于一圈 border, 与全站 1px 哲学一致。 */
-  --glow-live: 0 0 0 1px var(--success);
-  --glow-running: 0 0 0 1px var(--brand);
+  /* ⭐ 2026-12-16 S6: 旧 StatusDot 组件退役 (无人引用) ⇒ 它专用的
+     `--glow-running` / `--glow-danger` 与 `.status-ring-*` 规则一起删除
+     (与 S5 删 `--glow-live` 同款)。只剩 agent-activity-pending 用的这一枚。 */
   --glow-pending: 0 0 0 1px var(--warning);
-  --glow-danger: 0 0 0 1px var(--risk-warn);
 
   /* ---------- 浮层材质 (只给真正的浮层) ----------
      ⭐ 2026-12-13 收敛: 40px 大散射 → 2px 贴合阴影 (规范 shadow 上限)。
@@ -755,8 +731,7 @@ body .ant-input:-webkit-autofill:focus {
 
 /* ⭐ 光影边框: 浅色下白边叠白面等于没有 ⇒ 用"上亮下暗"的 1px 双边
    替代深色风格里的 white/8 描边; 层级由明度差 + --shadow-xs 承担。 */
-.ant-card,
-.panel-hover {
+.ant-card{
   box-shadow: inset 0 1px 0 var(--vibrancy-edge-light),
               inset 0 -1px 0 var(--vibrancy-edge-dark),
               var(--shadow-xs);
@@ -768,11 +743,6 @@ body .ant-input:-webkit-autofill:focus {
 .ant-drawer-content {
   box-shadow: inset 0 1px 0 var(--vibrancy-edge-light),
               var(--shadow-diffusion);
-}
-
-.panel-hover:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
 }
 
 /* ============================================================
@@ -799,42 +769,11 @@ body .ant-input:-webkit-autofill:focus {
 .view-enter {
   animation: view-enter var(--motion-slow) var(--ease-out-expo) both;
 }
-
-/* ---------- 在线状态点: 静态, 不呼吸 ----------
-   ⭐ 2026-12-13 按 Vibrancy "No decorative animations (pulse)" 收掉呼吸动画
-      (原 @keyframes breathe 一并删除)。点的几何与颜色定义在 chat.css,
-      "在线/忙碌"由颜色表达, 不靠周期性缩放闪烁吸引注意力。
-      类名保留 (组件侧语义不变), 只是不再常驻动。 */
-
-/* ============================================================
-   状态环 (仅 4 个允许位置; 1px 描边环, 见 --glow-* 定义)
-   ============================================================ */
-.status-ring-live    { box-shadow: var(--glow-live); }
-.status-ring-running { box-shadow: var(--glow-running); }
 .status-ring-pending { box-shadow: var(--glow-pending); }
-.status-ring-danger  { box-shadow: var(--glow-danger); }
-
-/* ============================================================
-   员工忙碌态: 由静态环表达 (见 employees.css 的 .avatar-pulse)
-   ⭐ 2026-12-13 按 Vibrancy "No decorative animations" 删掉扩散脉冲
-      (@keyframes avatar-pulse 与 --loop-pulse 一并退役)。
-   ============================================================ */
-
-/* ============================================================
-   虚拟办公室 · 场景动效 (锁浅色画板上的四条循环动画)
-   ============================================================ */
-
-.office-code-scroll {
-  animation: office-code-scroll var(--loop-scroll) var(--ease-out-expo) infinite;
-}
 
 @keyframes office-code-scroll {
   0%   { transform: translateX(-26px); }
   100% { transform: translateX(44px); }
-}
-
-.office-caret {
-  animation: office-caret-blink var(--loop-caret) steps(1, end) infinite;
 }
 
 @keyframes office-caret-blink {
@@ -842,21 +781,10 @@ body .ant-input:-webkit-autofill:focus {
   50%, 100% { opacity: 0; }
 }
 
-.office-steam {
-  animation: office-steam-rise var(--loop-steam) var(--ease-out-expo) infinite;
-}
-
 @keyframes office-steam-rise {
   0%   { transform: translateY(0); opacity: 0; }
   25%  { opacity: 0.85; }
   100% { transform: translateY(-12px); opacity: 0; }
-}
-
-/* 待审批徽标: 静态 (2026-12-13 收掉 opacity 呼吸)。
-   "待审批"由徽标的底色/文字表达, 不需要周期性忽明忽暗去提醒。
-   类名保留 (OfficeDesk 的语义不变), 终态即静态 opacity:1。 */
-.office-badge-breathe {
-  opacity: 1;
 }
 
 /* ---------- 用户菜单触发器 ---------- */
@@ -882,28 +810,6 @@ body .ant-input:-webkit-autofill:focus {
 }
 .user-menu-trigger:active {
   transform: translateY(1px) scale(0.98);
-}
-
-/* ============================================================
-   员工工作台的 Tabs 高度链
-   ============================================================ */
-.workspace-tabs,
-.workspace-tabs .ant-tabs-content-holder,
-.workspace-tabs .ant-tabs-content,
-.workspace-tabs .ant-tabs-tabpane {
-  height: 100%;
-  min-height: 0;
-}
-
-.workspace-tabs {
-  display: flex;
-  flex-direction: column;
-}
-
-.workspace-tabs .ant-tabs-content-holder {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
 }
 
 /* ---------- 会话历史侧栏 (AntD X Conversations) ---------- */
@@ -996,23 +902,6 @@ body .ant-input:-webkit-autofill:focus {
   .view-enter {
     opacity: 1;
   }
-  .office-code-scroll {
-    animation: none;
-    transform: translateX(0);
-  }
-  .office-caret {
-    animation: none;
-    opacity: 1;
-  }
-  .office-steam {
-    animation: none;
-    opacity: 0.45;
-    transform: translateY(0);
-  }
-  .office-badge-breathe {
-    animation: none;
-    opacity: 1;
-  }
   /* ---------- 2026-11-21 批次 UX-v6 · C 组收口补充 ----------
      三个**真缺口** (技术总监逐条核 reduced-motion 时发现的):
      ① .ant-x-welcome  —— 空态欢迎页的 rise-in 入场;
@@ -1043,10 +932,8 @@ body .ant-input:-webkit-autofill:focus {
   .module-rail.module-rail-overlay-open,
   .msgdock-fab,
   .rail-item,
-  .module-switch-item,
   .ant-btn,
-  .ant-card,
-  .panel-hover {
+  .ant-card{
     transition: none !important;
   }
 }

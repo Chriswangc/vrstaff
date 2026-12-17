@@ -34,7 +34,6 @@
   "include": [
     "e2e",
     "tests",
-    "preview",
     "playwright.config.ts",
     "vitest.config.ts",
     "vite.config.ts"

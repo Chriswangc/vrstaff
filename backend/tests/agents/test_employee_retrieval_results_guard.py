@@ -17,7 +17,7 @@
 
 切片 1 之后这条路径的**新家**:
   · 旧家: `app/agents/employees.py` 的员工节点（整层已删）
-  · 新家: `app/kernel/graph.py::tools_node` —— 检索结果由工具写进
+  · 新家: `app/agent/kernel/graph.py::tools_node` —— 检索结果由工具写进
     `ToolContext.last_search`，再由 tools 节点回填到 state 的
     `retrieval_results`（工具**不改 state**，节点统一翻译）。
 
@@ -31,6 +31,8 @@
 """
 
 from __future__ import annotations
+
+import asyncio
 
 import pytest
 
@@ -54,9 +56,15 @@ def _no_extension_sources():
 
 def _api():
     """取**当前**的 kernel 符号（conftest 每个用例前后会重载 app.*）。"""
-    from app.kernel import graph, knowledge
+    from app.agent.kernel import graph, knowledge
 
     return graph, knowledge
+
+
+def _run_tools(state: dict) -> dict:
+    """`tools_node` 自 S4 起是 async（委派子智能体要 await）⇒ 这里把它跑完。"""
+    graph, _ = _api()
+    return asyncio.run(graph.tools_node(state))
 
 
 def _patch_retrieval(monkeypatch):
@@ -114,10 +122,9 @@ def _state_with_tool_call(name: str = "knowledge_search", args: dict | None = No
 class TestToolsNodeBackfillsRetrievalResults:
     def test_retrieval_results_are_written_back(self, monkeypatch):
         """K1: 工具节点必须把检索结果回填到 state。"""
-        graph, _ = _api()
         _patch_retrieval(monkeypatch)
 
-        out = graph.tools_node(_state_with_tool_call())
+        out = _run_tools(_state_with_tool_call())
 
         assert "retrieval_results" in out, (
             "tools 节点没有回填 retrieval_results —— "
@@ -132,10 +139,9 @@ class TestToolsNodeBackfillsRetrievalResults:
         ⚠️ 少一个字段的后果: 引用侧车能对上编号, 却报不出"引用的是哪条资料"
            —— 用户看到 `[1]` 却点不出原文。
         """
-        graph, _ = _api()
         _patch_retrieval(monkeypatch)
 
-        out = graph.tools_node(_state_with_tool_call())
+        out = _run_tools(_state_with_tool_call())
         entries = (out["retrieval_results"] or {}).get("entries") or []
 
         for entry in entries:
@@ -158,7 +164,7 @@ class TestSafetySeesTheEvidence:
         graph, _ = _api()
         _patch_retrieval(monkeypatch)
 
-        tools_out = graph.tools_node(_state_with_tool_call())
+        tools_out = _run_tools(_state_with_tool_call())
         retrieval = tools_out["retrieval_results"]
 
         state = {
@@ -190,11 +196,10 @@ class TestNoSearchMeansNoRetrievalResults:
         ⚠️ 如果这里回填了一个空结果, 指标上就分不出"没有可引用的证据"
            与"这条路根本没把证据传上来" ⇒ 引用合规率恒 0 时无从判断。
         """
-        graph, _ = _api()
         _patch_retrieval(monkeypatch)
 
         # transfer_to_human 不检索 ⇒ 不该产生任何检索侧车
-        out = graph.tools_node(_state_with_tool_call("transfer_to_human", {"reason": "需要人工"}))
+        out = _run_tools(_state_with_tool_call("transfer_to_human", {"reason": "需要人工"}))
 
         assert not out.get("retrieval_results"), (
             f"没有检索却回填了检索结果: {out.get('retrieval_results')!r}"

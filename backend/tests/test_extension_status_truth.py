@@ -141,7 +141,7 @@ def test_status_vocabulary_has_no_inactive():
 
 def test_probe_outcome_is_recorded_not_recomputed(auth_client, monkeypatch):
     """⭐ 探活结论**落库** ⇒ 列表读的是**上一次**的结论（不是现算）。"""
-    import app.retrieval.mcp_client as mcp_mod
+    import app.agent.tools.mcp_client as mcp_mod
 
     calls: list[int] = []
 
@@ -183,7 +183,7 @@ def test_broken_declaration_is_unavailable_not_error(monkeypatch):
       把它渲成 unknown ⇒ 用户以为「还没测」⇒ 两种都在骗人。
     """
     import app.api.extensions as ext_mod
-    import app.packs.toolbinding as binding_mod
+    import app.agent.tools.toolbinding as binding_mod
     from app.packs.models import Pack
 
     def _broken(pack, server_id):
@@ -208,7 +208,7 @@ def test_broken_declaration_is_unavailable_not_error(monkeypatch):
 
 def test_probe_failure_is_error(auth_client, monkeypatch):
     """探活失败 ⇒ `error`，且**带原因**。"""
-    import app.retrieval.mcp_client as mcp_mod
+    import app.agent.tools.mcp_client as mcp_mod
 
     async def _fake_probe(config):
         return {"ok": False, "tools": [], "error": "连不上"}
@@ -357,7 +357,7 @@ def test_real_probe_reaches_the_pack_server(auth_client):
       用假探针验它 ⇒ 验的是假探针。
     """
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import server_binding
+    from app.agent.tools.toolbinding import server_binding
 
     pack = get_active_pack()
     if not pack.mcp_servers:

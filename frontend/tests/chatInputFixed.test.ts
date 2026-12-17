@@ -181,9 +181,20 @@ describe('ChatWindow 输入框固定', () => {
     //   不变量原样保留并被**加强**: 文案仍只能来自后端(store → resolveEmptyState),
     //   且新增 chatEmptyState.test.ts 守住"员工空态不得泄漏 IT 域文案"。
     expect(src, '应从 stores/profile 取领域文案').toMatch(/useProfileStore/)
-    // 派生链不能断: store 的值必须真的进了 resolveEmptyState
-    expect(src, '领域文案应经 resolveEmptyState 派生').toMatch(
-      /resolveEmptyState\(\s*employee,\s*domainWelcome,\s*domainSuggestions\s*\)/,
+    // ⭐ 2026-12-16 S5: 多岗位/员工空态退役 ⇒ resolveEmptyState 不再存在;
+    //   不变量不变 —— 文案仍只能来自后端 profile store, 不得在组件里写死:
+    //   store → domainWelcome/domainSuggestions → welcome/suggestions → JSX。
+    expect(src, '欢迎语应直接来自 profile store 的 welcome').toMatch(
+      /const\s+domainWelcome\s*=\s*useProfileStore\(\(s\)\s*=>\s*s\.welcome\)/,
+    )
+    expect(src, '推荐词应直接来自 profile store 的 suggestions').toMatch(
+      /const\s+domainSuggestions\s*=\s*useProfileStore\(\(s\)\s*=>\s*s\.suggestions\)/,
+    )
+    expect(src, 'welcome 应派生自 store 值').toMatch(
+      /const\s+welcome\s*=\s*domainWelcome/,
+    )
+    expect(src, 'suggestions 应派生自 store 值').toMatch(
+      /const\s+suggestions\s*=\s*domainSuggestions/,
     )
     expect(src, '欢迎语标题应来自派生结果而非字面量').toMatch(/title=\{welcome\.title\}/)
     expect(src, '欢迎语说明应来自派生结果而非字面量').toMatch(

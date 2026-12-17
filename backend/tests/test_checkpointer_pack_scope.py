@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import pytest
-from app.kernel.checkpointer import (
+from app.agent.kernel.checkpointer import (
     PackScopedSaver,
     current_pack_scope,
     scope_thread_id,
@@ -118,14 +118,16 @@ async def test_checkpoint_written_through_saver_is_scoped():
     """经 saver 写入的 checkpoint, 用**裸 thread_id** 读不到（只有带前缀的读得到）。"""
     import uuid
 
-    from app.kernel.checkpointer import get_pg_checkpointer
+    from app.agent.kernel.checkpointer import get_pg_checkpointer
     from app.storage.pool import get_async_pool
 
     saver = await get_pg_checkpointer()
     raw = saver._saver  # noqa: SLF001 —— 测试里要看"没加前缀时读不到"
 
+    from app.packs.runtime import active_pack_id
+
     thread_id = f"conv_{uuid.uuid4().hex[:10]}"
-    scoped = f"it_support:{thread_id}"
+    scoped = f"{active_pack_id()}:{thread_id}"
 
     checkpoint = {
         "v": 1,

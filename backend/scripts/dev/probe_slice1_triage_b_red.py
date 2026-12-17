@@ -45,7 +45,7 @@ sys.path.insert(0, str(BACKEND_ROOT))
 MUTATIONS = [
     (
         "节点入口用下标赋值写了一个未声明的 state 键",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         '        "added_notice_ids": added_notice_ids,\n    }\n',
         '        "added_notice_ids": added_notice_ids,\n    }\n'
         '    result["probe_undeclared_key"] = 1\n',
@@ -53,28 +53,28 @@ MUTATIONS = [
     ),
     (
         "schema 里声明了一个谁都不写的键（永远读到空值）",
-        "app/kernel/state.py",
+        "app/agent/kernel/state.py",
         "    added_notice_ids: list[str]\n",
         "    added_notice_ids: list[str]\n    probe_orphan_key: str\n",
         "tests/kernel/test_state_declared_keys_guard.py::test_every_declared_key_is_initialized_or_produced",
     ),
     (
         "同步/异步共用同一张图（异步路径拿到裸图）",
-        "app/kernel/router.py",
+        "app/agent/kernel/router.py",
         "        cp = await get_checkpointer()\n        _graph_async = build_kernel_graph(checkpointer=cp)\n",
         "        cp = await get_checkpointer()\n        _graph_async = get_kernel_graph()\n",
         "tests/kernel/test_kernel_router_cache_separation.py::test_sync_first_async_still_gets_checkpointer",
     ),
     (
         "生产图不挂 checkpointer（多轮记忆静默失效）",
-        "app/kernel/router.py",
+        "app/agent/kernel/router.py",
         "        _graph_async = build_kernel_graph(checkpointer=cp)\n",
         "        _graph_async = build_kernel_graph()\n",
         "tests/kernel/test_kernel_thread_memory.py::test_same_thread_remembers_the_previous_turn",
     ),
     (
         "节点名在 add_node 里被写死（长出第二份清单）",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         "    g.add_node(NODE_AGENT, agent_node)\n",
         '    g.add_node("agent", agent_node)\n',
         "tests/kernel/test_kernel_node_registry_guard.py::test_add_node_references_the_constants_not_literals",

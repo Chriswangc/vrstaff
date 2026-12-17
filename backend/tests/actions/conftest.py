@@ -42,7 +42,7 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 #: 动作总线落脚的表（任务域七张 + 运行时开关表）。
 #:
 #: ⚠️ app_settings 也要清: 总线读 `super_agent.watchdog` 开关来决定
-#:   幂等键的命名空间（app/actions/bus.py::_idempotency_scope_task_id）
+#:   幂等键的命名空间（app/agent/actions/bus.py::_idempotency_scope_task_id）
 #:   ⇒ 上一条用例留下的开关值会让下一条用例的键算错。
 _TASK_TABLES = (
     "tasks",
@@ -50,9 +50,8 @@ _TASK_TABLES = (
     "task_actions",
     "task_approvals",
     "task_queue",
-    "org_facts",
-    "workflows",
     "app_settings",
+    "ops.verification_events",
 )
 
 #: 本进程专属的测试库名（带进程号 ⇒ 并行跑也不会撞）。

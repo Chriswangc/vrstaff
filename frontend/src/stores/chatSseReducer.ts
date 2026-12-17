@@ -19,7 +19,7 @@
  * ⭐⭐ **退役的事件类型不许再处理**（切片 4 · 4-8, 2026-12-08）
  *   `role` / `safety` 这两个事件类型**后端从来不发**:
  *   · `role` —— 切片 1 换掉旧编排时一并退役（后端 SSE 事件类型全集见
- *     `app/api/chat.py`：`action / approval_required / done / employee / error /
+ *     `app/api/chat.py`：`action / agent / approval_required / done / error /
  *     interrupt / reasoning / replace / sources / step / task / thinking_end /
  *     thinking_start / token / tool_call / transfer`）; 旧代码在这里留着分支,
  *     注释还写着"后端 ROLE_MAP 每个角色都备了色值" —— 那是**切片 0 之前的世界**。
@@ -31,13 +31,12 @@
  *   ⇒ 后端守卫 `backend/tests/test_sse_event_contract_guard.py` 钉住这条：
  *     **前端处理的事件类型必须是后端会发的类型**（不许有死分支）。
  *
- * ⭐ `employee` 事件是**恢复**的（切片 4 · 4-9）：它在切片 1 之前是**真的在
- *   下发**的，切片 1 换内核时**没被补回来** ⇒ 前端受理人条成了死 UI。
- *   ⇒ 4-9 让后端在**内核换身份**时重新下发它 ⇒ 这里恢复处理。
+ * ⭐ `employee` 事件随切片 4 的「删多岗位转接」退役 —— 后端不再下发它
+ *   （多智能体改走 `agent` 事件：主管 → 专家的委派轨迹）。
  */
 
 import type {
-  ActiveEmployee,
+  AgentTraceItem,
   ActionEvent,
   ApprovalRequest,
   ThinkingNow,
@@ -65,7 +64,7 @@ export interface SseSlice {
    */
   runId: string | null
   transfer: TransferInfo | null
-  activeEmployee: ActiveEmployee | null
+  agents: AgentTraceItem[]
   actions: ActionEvent[]
   currentTool: string | null
   approvalRequest: ApprovalRequest | null
@@ -90,7 +89,7 @@ export const TRANSIENT_RESET = {
   runId: null,
   error: null,
   stopNotice: false,
-  activeEmployee: null,
+  agents: [],
   actions: [],
   currentTool: null,
   approvalRequest: null,
@@ -180,29 +179,7 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
         },
       }
 
-    // ── 前端重构 P3: 员工与动作事件 ──────────────────────────────────
-    // ⭐ `employee` 事件（切片 4 · 4-9 **恢复**）：
-    //   它在切片 1 之前是**真的在下发**的（`master:backend/app/api/chat.py:1206`
-    //   当时的注释写着「员工受理就是角色，这里补发」）⇒ 前端的受理人条因此亮着。
-    //   切片 1 换内核后这条事件没被补回来 ⇒ 受理人条变成**永远不会亮起的死 UI**。
-    //   ⇒ 4-9 把后端的通告补回来（内核换身份 ⇒ 下发）⇒ 这里恢复处理。
-    //   ⚠️ **空 `employee_id` = 回到主管**（`handoff_to: chief`）⇒ 清掉受理人。
-    case 'employee':
-      if (!data.employee_id) {
-        return { activeEmployee: null }
-      }
-      return {
-        activeEmployee: {
-          employeeId: data.employee_id,
-          displayName: data.display_name ?? '',
-          title: data.title ?? '',
-          // avatar 缺失时回落到 employee_id, 保证头像一定有图可映射
-          avatar: data.avatar ?? data.employee_id,
-          // ⭐ status 不猜: 后端没下发就不显示状态灯（"认不出来时按 undefined, 不猜"）
-          status: data.status === 'busy' || data.status === 'idle' ? data.status : undefined,
-        },
-      }
-
+    // ── 前端重构 P3: 动作事件 ────────────────────────────────────
     case 'task':
       // ⭐ task_id 此前**从不**出现在任何事件里, 前端无法把一条对话和一个
       //   任务对上 —— 用户在对话里派了单, 切到任务台却找不到它。
@@ -227,6 +204,46 @@ export function reduceSseState(state: SseSlice, data: any): Partial<SseSlice> | 
         currentTool: null,
         actions: [...(state.actions ?? []), ev],
         // 后端所有事件都统一回传 task_id, 不必非得是 task 事件
+        ...(data.task_id ? { taskId: data.task_id } : {}),
+      }
+    }
+
+    // ── 多智能体委派轨迹 (2026-12-16 S5; 后端 agent 事件) ──────────
+    case 'agent': {
+      const agentId = data.agent_id ?? ''
+      const parentAgent = data.parent_agent ?? ''
+      if (data.phase === 'start') {
+        return {
+          agents: [
+            ...(state.agents ?? []),
+            { agentId, parentAgent, phase: 'start', task: data.task ?? '' },
+          ],
+          ...(data.task_id ? { taskId: data.task_id } : {}),
+        }
+      }
+      // result: 合并到最近一条同 agentId 的未完成 start; 没有就补一条
+      const list = [...(state.agents ?? [])]
+      let idx = -1
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].agentId === agentId && list[i].phase === 'start') {
+          idx = i
+          break
+        }
+      }
+      const done: AgentTraceItem = {
+        agentId,
+        parentAgent,
+        phase: 'result',
+        task: idx >= 0 ? list[idx].task : undefined,
+        ok: data.ok === true,
+        ms: typeof data.ms === 'number' ? data.ms : undefined,
+        summary: data.summary ?? undefined,
+        error: data.error ?? undefined,
+      }
+      if (idx >= 0) list[idx] = done
+      else list.push(done)
+      return {
+        agents: list,
         ...(data.task_id ? { taskId: data.task_id } : {}),
       }
     }

@@ -31,7 +31,7 @@ from pathlib import Path
 # 让 `python -m data.seed_data` 能 import 到 backend.app.*
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.kg.builder import get_kg_builder
+from app.knowledge.kg.builder import get_kg_builder
 
 # ============================================================
 # Mock 数据加载(优先 JSON,否则用内置 fallback)
@@ -227,7 +227,7 @@ def seed_retrieval() -> bool:
     """把 FAQ 文本写入向量库(pgvector, 本地 bge-m3 嵌入) + BM25 内存索引。失败不致命。"""
     try:
         from app.config import settings
-        from app.retrieval.bm25 import BM25Index
+        from app.knowledge.retrieval.bm25 import BM25Index
 
         # ⚠️ derive_source_name **必须在使用它之前**导入(它在下面的 FAQ 循环里
         #   就要用)。导入语句若留在循环之后, Python 会把整个函数作用域的同名
@@ -236,7 +236,7 @@ def seed_retrieval() -> bool:
         #   where it is not associated with a value")。
         #   后果不是"少一个名字": 异常发生在写向量库 **和** 建 BM25 之前,
         #   两路检索一起废掉, 而外层只打印一句 "retrieval 导入失败"。
-        from app.retrieval.source_names import derive_source_name
+        from app.knowledge.retrieval.source_names import derive_source_name
 
         # 集合常量（取代 Milvus 的集合名拼接）：faqs = seed 写入的问答对。
         from app.storage.ports import COLLECTION_FAQS
@@ -318,7 +318,7 @@ def seed_retrieval() -> bool:
             #     就抛 —— 放在外层会把 BM25 路一起带走, 而 BM25 是"纯内存,
             #     无需任何外部服务"的那一路。它必须能独立活下来。
             from app.packs.runtime import active_pack_id
-            from app.retrieval.vector_store import get_vector_store
+            from app.knowledge.retrieval.vector_store import get_vector_store
 
             pack_id = active_pack_id()
             store = get_vector_store()
@@ -413,7 +413,7 @@ def import_tools() -> bool:
         print("[seed][WARN] tools.json 为空或缺失,跳过工具导入")
         return False
     try:
-        from app.kg.queries import get_neo4j_driver
+        from app.knowledge.kg.queries import get_neo4j_driver
 
         driver = get_neo4j_driver()
         with driver.session() as session:

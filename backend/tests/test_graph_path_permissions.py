@@ -16,7 +16,7 @@ solution ...) 会经 merged → context_text → **prompt**。
 (答案看起来就是"更详细了一些")。
 
 ⚠️ 2026-12-10 (切片 5): 图谱已从**检索融合**里移出（现在是**独立工具**
-   `app/kernel/graph_tool.py::run_graph_query`）⇒ 原来的"图谱召回 worker"
+   `app/agent/kernel/graph_tool.py::run_graph_query`）⇒ 原来的"图谱召回 worker"
    （`graph_rag._recall_graph`）不存在了 ⇒ 下面两条用例（"图谱路必须调用
    权限过滤"、"召回 worker 必须把 permitted 交给批量查询"）**整条删除**。
 
@@ -295,7 +295,7 @@ class TestPermissionRuleMatchesGraphApi:
         return ast.unparse(func)
 
     def test_node_detail_delegates_to_the_single_python_rule(self):
-        from app.kg import queries as kgq
+        from app.knowledge.kg import queries as kgq
 
         code = self._code_without_docstring(kgq.get_node_detail)
         assert "entity_node_visible(" in code, "节点抽屉必须用唯一的 Python 判定"
@@ -306,7 +306,7 @@ class TestPermissionRuleMatchesGraphApi:
             )
 
     def test_every_cypher_entry_builds_on_the_shared_predicate(self):
-        from app.kg import queries as kgq
+        from app.knowledge.kg import queries as kgq
 
         # 图谱页主查询 + 抽屉邻居: 都引用同一个谓词函数
         for fn in (kgq.get_graph_for_visualization, kgq.get_node_detail):
@@ -329,7 +329,7 @@ class TestPermissionRuleMatchesGraphApi:
           谓词成 null, WHERE 会把带黑名单属性的行**全部**滤掉 (表现为图没了)
         · valueType() 返回 'STRING NOT NULL' ⇒ 只能用 STARTS WITH 判形态
         """
-        from app.kg import queries as kgq
+        from app.knowledge.kg import queries as kgq
 
         deny = kgq._not_denied_clause("n")
         assert "$user_id IS NULL OR $user_id = ''" in deny
@@ -372,7 +372,7 @@ class TestRecallPushesThePredicateDown:
     ENTITIES = [{"label": "Product", "canonical": "Project Falcon", "linked": True}]
 
     def test_both_ends_are_filtered_when_permissions_are_given(self):
-        from app.kg import queries as kgq
+        from app.knowledge.kg import queries as kgq
 
         driver = _RecordingDriver()
         kgq.get_entity_neighbors_batch(
@@ -389,7 +389,7 @@ class TestRecallPushesThePredicateDown:
         )
 
     def test_query_is_unchanged_without_permissions(self):
-        from app.kg import queries as kgq
+        from app.knowledge.kg import queries as kgq
 
         driver = _RecordingDriver()
         kgq.get_entity_neighbors_batch(driver, self.ENTITIES)

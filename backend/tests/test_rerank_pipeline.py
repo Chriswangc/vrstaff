@@ -29,7 +29,7 @@
    那个模块随 Milvus 一起退役 ⇒ 被守的调用方不存在 ⇒ 整条删除。
 
    留下来的不变量（精排缺失必须**可观测**、且不得谎报已精排）改写到
-   **活路径** `app/kernel/knowledge.py::_rerank`：
+   **活路径** `app/agent/kernel/knowledge.py::_rerank`：
      · 重排器返回空 ⇒ 上游**保序降级**到 RRF 原序（不是"悄悄排了个原序"）；
      · 重排器抛错 ⇒ 上游保序降级**并留下日志**（降级不许静默）。
 """
@@ -57,7 +57,7 @@ class TestRerankerShimContract:
     """薄壳必须固定下游契约: 上游读的是 relevance_score"""
 
     def test_empty_documents_short_circuit(self):
-        from app.retrieval import reranker
+        from app.knowledge.retrieval import reranker
 
         assert reranker.rerank("q", []) == []
 
@@ -67,7 +67,7 @@ class TestRerankerShimContract:
         r["relevance_score"]。不一致时下游要么 KeyError, 要么读到 0.0
         (后者更糟 —— 重排"看起来没生效"却没有任何报错)。
         """
-        from app.retrieval import reranker
+        from app.knowledge.retrieval import reranker
         from app.utils import embedding_client
 
         monkeypatch.setattr(
@@ -84,7 +84,7 @@ class TestRerankerShimContract:
 
     def test_delegates_to_local_client(self, monkeypatch):
         """薄壳只做契约归一, 实际推理走本地进程内实现"""
-        from app.retrieval import reranker
+        from app.knowledge.retrieval import reranker
         from app.utils import embedding_client
 
         seen = {}
@@ -231,12 +231,12 @@ class TestRerankDegradationIsObservable:
     等于原序, 精排名存实亡。
 
     所以 retrieval/reranker.py 现在在探到后端缺席时**抛 RuntimeError**,
-    把降级交回给调用方 (`app/kernel/knowledge.py::_rerank`) 的 except,
+    把降级交回给调用方 (`app/agent/kernel/knowledge.py::_rerank`) 的 except,
     那里有唯一会打 warning 的地方。
     """
 
     def test_reranker_raises_when_backend_missing(self, monkeypatch):
-        from app.retrieval import reranker
+        from app.knowledge.retrieval import reranker
         from app.utils import embedding_client
 
         monkeypatch.setattr(embedding_client, "_get_reranker", lambda: None)
@@ -244,7 +244,7 @@ class TestRerankDegradationIsObservable:
             reranker.rerank("q", ["a", "b"])
 
     def test_reranker_ok_when_backend_present(self, monkeypatch):
-        from app.retrieval import reranker
+        from app.knowledge.retrieval import reranker
         from app.utils import embedding_client
 
         monkeypatch.setattr(embedding_client, "_get_reranker", lambda: object())
@@ -264,8 +264,8 @@ class TestRerankDegradationIsObservable:
         这是"上游必须自己认一遍退化结果"这条性质的活路径版本：
         重排器抛错时，上游按 RRF 原序返回候选，且**留下日志**。
         """
-        import app.retrieval.reranker as rr
-        from app.kernel.knowledge import _rerank
+        import app.knowledge.retrieval.reranker as rr
+        from app.agent.kernel.knowledge import _rerank
 
         def _boom(query, documents, top_n=None):
             raise RuntimeError("重排后端不可用")
@@ -276,7 +276,7 @@ class TestRerankDegradationIsObservable:
             {"id": f"d{i}_chunk_0", "text": f"c{i}", "score": 0.1 * (3 - i)}
             for i in range(3)
         ]
-        with caplog.at_level(logging.INFO, logger="app.kernel.knowledge"):
+        with caplog.at_level(logging.INFO, logger="app.agent.kernel.knowledge"):
             out = _rerank("q", candidates, 3)
 
         assert [c["text"] for c in out] == ["c0", "c1", "c2"], (
@@ -291,8 +291,8 @@ class TestRerankDegradationIsObservable:
 
         交出空结果 = "检索没查到" —— 系统故障被说成知识缺失。
         """
-        import app.retrieval.reranker as rr
-        from app.kernel.knowledge import _rerank
+        import app.knowledge.retrieval.reranker as rr
+        from app.agent.kernel.knowledge import _rerank
 
         monkeypatch.setattr(rr, "rerank", lambda q, docs, top_n=None: [])
 

@@ -228,7 +228,7 @@ def _active_pack_id() -> str:
 
     ⭐ 为什么向产品要而不是自己拼:
       · 切片 5 之后向量块的定位键是 **(pack_id, collection)** 复合键
-        （`app/storage/ports.py` 的 `COLLECTIONS` 与 `app/retrieval/vector_store.py`
+        （`app/storage/ports.py` 的 `COLLECTIONS` 与 `app/knowledge/retrieval/vector_store.py`
         的读写口径都是这么写的）⇒ pack_id 拼错就是查错命名空间;
       · 包 id 由 loader 强制"清单 id == 目录名" ⇒ 用产品的解析入口
         (`app.packs.runtime.active_pack_id`) 拿到的就是被测进程那一份
@@ -242,7 +242,7 @@ def _active_pack_id() -> str:
 def _count_user_chunks(dsn: str, doc_id: str) -> int:
     """PG `chunks` 表里属于这份文档的块数。
 
-    定位口径 = 摄取侧的写入口径（`app/ingestion/ingest.py`）:
+    定位口径 = 摄取侧的写入口径（`app/knowledge/ingestion/ingest.py`）:
       · collection = `user_documents` —— **摄取管线独占**的那一类语料
         （包自带知识在 `documents`, FAQ 在 `faqs` ⇒ 不该被这条断言算进去）
       · pack_id = 激活包（见 _active_pack_id）
@@ -576,7 +576,7 @@ def _pick_index_term(idx) -> str:
 
     ⚠️ 其次挑 **df 最小**的词: 罕见词 ⇒ IDF 最大 ⇒ 分数最正。
     """
-    from app.retrieval.bm25 import _tokenize
+    from app.knowledge.retrieval.bm25 import _tokenize
 
     df: dict[str, int] = {}
     for text in getattr(idx, "texts", []) or []:
@@ -626,7 +626,7 @@ def test_bm25_keyword_path_is_reachable_after_ingest(admin_client, e2e_server):
     """
     import uuid as _uuid
 
-    from app.retrieval.bm25 import BM25Index
+    from app.knowledge.retrieval.bm25 import BM25Index
 
     # ⭐⭐ 读**被测进程写的那份**索引, 不是测试进程自己 settings 里的路径。
     #
@@ -709,7 +709,7 @@ def test_failed_ingest_does_not_overwrite_existing_bm25(admin_client, e2e_server
     """
     import uuid as _uuid
 
-    from app.retrieval.bm25 import BM25Index
+    from app.knowledge.retrieval.bm25 import BM25Index
 
     # ⭐ 权威路径来自 e2e_server(与子进程 env 同源), 不用自己进程的 settings。
     #   理由见 T6 的注释: 两个进程两个环境, 读错文件 = 假绿或误碰生产数据。

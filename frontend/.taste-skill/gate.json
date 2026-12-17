@@ -1,0 +1,440 @@
+{
+ "start": "2026-12-16T22:17:23.643Z",
+ "round": 3,
+ "idle": 0,
+ "errors": 0,
+ "status": "open",
+ "history": [
+  {
+   "at": "2026-12-16T22:29:13.076Z",
+   "mode": "manual",
+   "status": "fail",
+   "fails": 5,
+   "round": 1,
+   "reused": false,
+   "stopHookActive": false
+  },
+  {
+   "at": "2026-12-16T22:30:46.514Z",
+   "mode": "manual",
+   "status": "fail",
+   "fails": 4,
+   "round": 2,
+   "reused": false,
+   "stopHookActive": false
+  },
+  {
+   "at": "2026-12-16T22:30:54.665Z",
+   "mode": "manual",
+   "status": "open",
+   "fails": 3,
+   "round": 3,
+   "reused": true,
+   "stopHookActive": false
+  }
+ ],
+ "max": 3,
+ "marker": {
+  "page": "dist/index.html",
+  "url": null,
+  "root": "dist",
+  "kind": "software",
+  "category": "设备运维工作台",
+  "primary": "登录进入工作台",
+  "rounds": 3,
+  "start": "2026-12-16T22:17:23.643Z",
+  "by": "gate.mjs --start"
+ },
+ "manual": true,
+ "roundKey": "2991190545a85111:2c6dc63b",
+ "roundFree": false,
+ "idleFree": false,
+ "blockKey": null,
+ "fp": "2991190545a85111",
+ "page": "dist/index.html",
+ "found": {
+  "fails": [
+   {
+    "check": "no-visual",
+    "where": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\"",
+    "msg": "no picture, effect or mock in this section; a feature section needs a visual",
+    "fix": "give the section a visual: a UI fragment on a ground, real icons, or a photograph that fits",
+    "widths": [
+     1440,
+     390
+    ],
+    "from": "consistency",
+    "ids": [
+     "no-visual"
+    ],
+    "wheres": [
+     "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\""
+    ]
+   },
+   {
+    "check": "copy-fact",
+    "where": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\"",
+    "msg": "the first screen holds no number, price, date, place, platform or genre",
+    "fix": "put one hard fact from the brief on the first screen: a number, a price, a date, the place, the platforms it runs on or a game's genre; take it from the brief or remove the claim",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "copy-fact"
+    ],
+    "wheres": [
+     "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\""
+    ]
+   },
+   {
+    "check": "empty-area",
+    "where": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\"",
+    "msg": "79% of the section is empty: 176px above its first content, 192px under its last (div.admin-login-card.hero-text), 39% beside content that covers under half the container, in its 900px of rows (WARN over 35%, FAIL over 50%)",
+    "fix": "fill the section: a picture or a second column beside the words, or more of its own content; the section stays one or two screens tall (T-height)",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "empty-area"
+    ],
+    "wheres": [
+     "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\""
+    ]
+   },
+   {
+    "check": "focus-ring",
+    "where": ":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f",
+    "msg": "\":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f\" in the page removes the focus outline and sets nothing in its place",
+    "fix": "keep the kit's :focus-visible ring, or put a change of the same strength (a 2px line in --action) in the rule that removes it",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "focus-ring"
+    ],
+    "wheres": [
+     ":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f"
+    ]
+   },
+   {
+    "check": "focus-ring",
+    "where": "[tabindex=\"-1\"]:focus",
+    "msg": "\"[tabindex=\"-1\"]:focus\" in vendor-antd-BdOndhxL.css removes the focus outline and sets nothing in its place",
+    "fix": "keep the kit's :focus-visible ring, or put a change of the same strength (a 2px line in --action) in the rule that removes it",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "focus-ring"
+    ],
+    "wheres": [
+     "[tabindex=\"-1\"]:focus"
+    ]
+   },
+   {
+    "check": "moment-none",
+    "where": "(the page)",
+    "msg": "a software page (--type) deals no moment: every kind carries one, two on a long page (moments.md)",
+    "fix": "deal one (moments.mjs pick --page software) and mount it in its own section",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "moment-none"
+    ],
+    "wheres": [
+     "(the page)"
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "div#root \"设备运维工作台VRstaff · 查台账、判机理、走审批开检修工单用户名密码登 \"",
+    "msg": "a <div> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)",
+    "fix": "build the page as header.nav, a main of sections (each one in-flow .wrap plus background layers) and footer.closing",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "div#root \"设备运维工作台VRstaff · 查台账、判机理、走审批开检修工单用户名密码登 \""
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\"",
+    "msg": "the h1 starts 97px right of the container's left: every h1 and h2 starts on it, 2px either way (SR-6)",
+    "fix": "start the text on the container's left, or on the one split line every split shares",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\""
+    ]
+   }
+  ],
+  "warns": [
+   {
+    "check": "nesting",
+    "where": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > form \"用户名 密码 登 录\"",
+    "msg": "the form sits 3 boxes deep: div.admin-login-card.hero-text > span.ant-input-affix-wrapper.ant-input-affix-wrapper-lg > its fields",
+    "fix": "set the form on the section or on one card: its fields are the second box",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "copy-headline",
+    "where": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\"",
+    "msg": "\"设备运维工作台\": no category known to check it against (pass --category, or write the <title> as \"Name: what it is for whom\")",
+    "fix": "put the category noun in the h1 (and who it is for, or where), in 2 to 8 words",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "stagger",
+    "where": "div.wrap.admin-login-wrap > div.admin-login-card.hero-text > form > div.ant-space.css-1yn4bm \"用户名 密码 登 录\"",
+    "msg": "3 rows start at 2 different left offsets (+0, +0, +135px)",
+    "fix": "start every row of the list on one left edge",
+    "widths": [
+     1440,
+     390
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "skip-link",
+    "where": "input#login-username",
+    "msg": "the first Tab stop is \"input#login-username\", not a skip link: a keyboard user tabs through the whole nav on every visit",
+    "fix": "add the starter's skip link as the header's first child: <a class=\"skip-link\" href=\"#top\">Skip to content</a>",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "share-meta",
+    "where": "head",
+    "msg": "the head lacks og:title, og:description, og:image, twitter:card: a shared link shows no picture or title of its own",
+    "fix": "copy the head block of starter.html: og tags, twitter:card, the icon and theme-color (references/system.md, Head)",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "form-fields",
+    "where": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > form",
+    "msg": "the form has no status line (role=\"status\"): sending, sent and errors are never read out",
+    "fix": "give each field its type, autocomplete and inputmode, never block paste or disable the button before a submit, and add the status line (references/system.md, Forms)",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "tap-size",
+    "where": "input#login-username",
+    "msg": "a 236x30px tap target: under the 44px a phone needs",
+    "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box",
+    "widths": [
+     390,
+     320
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "tap-size",
+    "where": "input#login-password",
+    "msg": "a 212x30px tap target: under the 44px a phone needs",
+    "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box",
+    "widths": [
+     390,
+     320
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "tap-size",
+    "where": "form > div.ant-space.css-1yn4bm > div.ant-space-item:nth-of-type(3) > button.ant-btn.css-1yn4bm \"登 录\"",
+    "msg": "a 284x40px tap target: under the 44px a phone needs",
+    "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box",
+    "widths": [
+     390,
+     320
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "empty-area",
+    "where": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\"",
+    "msg": "38% of the section is empty: 160px above its first content, 160px under its last (div.admin-login-card.hero-text), in its 844px of rows (WARN over 35%, FAIL over 50%)",
+    "fix": "fill the section: a picture or a second column beside the words, or more of its own content; the section stays one or two screens tall (T-height)",
+    "widths": [
+     390
+    ],
+    "from": "consistency"
+   }
+  ],
+  "crashed": [],
+  "seconds": {
+   "consistency": 48,
+   "layout": 16
+  }
+ },
+ "open": [
+  {
+   "check": "no-visual",
+   "where": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\"",
+   "msg": "no picture, effect or mock in this section; a feature section needs a visual",
+   "fix": "give the section a visual: a UI fragment on a ground, real icons, or a photograph that fits",
+   "widths": [
+    1440,
+    390
+   ],
+   "from": "consistency",
+   "ids": [
+    "no-visual"
+   ],
+   "wheres": [
+    "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\""
+   ]
+  },
+  {
+   "check": "empty-area",
+   "where": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\"",
+   "msg": "79% of the section is empty: 176px above its first content, 192px under its last (div.admin-login-card.hero-text), 39% beside content that covers under half the container, in its 900px of rows (WARN over 35%, FAIL over 50%)",
+   "fix": "fill the section: a picture or a second column beside the words, or more of its own content; the section stays one or two screens tall (T-height)",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "empty-area"
+   ],
+   "wheres": [
+    "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section \"设备运维工作台\""
+   ]
+  },
+  {
+   "check": "container-edges",
+   "where": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\"",
+   "msg": "the h1 starts 97px right of the container's left: every h1 and h2 starts on it, 2px either way (SR-6)",
+   "fix": "start the text on the container's left, or on the one split line every split shares",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\""
+   ]
+  }
+ ],
+ "waived": [
+  {
+   "check": "copy-fact",
+   "where": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\"",
+   "msg": "the first screen holds no number, price, date, place, platform or genre",
+   "fix": "put one hard fact from the brief on the first screen: a number, a price, a date, the place, the platforms it runs on or a game's genre; take it from the brief or remove the claim",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "copy-fact"
+   ],
+   "wheres": [
+    "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title \"设备运维工作台\""
+   ],
+   "reason": "登录页不承载营销硬事实：服务对象是值班工程师，设备数/测点/规则命中都在登录后的真实数据里（工作台内页），登录页只写品类与一句功能概述。"
+  },
+  {
+   "check": "focus-ring",
+   "where": ":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f",
+   "msg": "\":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f\" in the page removes the focus outline and sets nothing in its place",
+   "fix": "keep the kit's :focus-visible ring, or put a change of the same strength (a 2px line in --action) in the rule that removes it",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "focus-ring"
+   ],
+   "wheres": [
+    ":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f"
+   ],
+   "reason": "AntD 5 的 CSS-in-JS vendor reset（:where(.css-*).ant-input-borderless:focus{outline:none}）不在本项目样式里；本项目已给登录输入加 .ant-input:focus-visible 2px var(--brand) 焦点环（focus-visible 检查已通过）。"
+  },
+  {
+   "check": "focus-ring",
+   "where": "[tabindex=\"-1\"]:focus",
+   "msg": "\"[tabindex=\"-1\"]:focus\" in vendor-antd-BdOndhxL.css removes the focus outline and sets nothing in its place",
+   "fix": "keep the kit's :focus-visible ring, or put a change of the same strength (a 2px line in --action) in the rule that removes it",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "focus-ring"
+   ],
+   "wheres": [
+    "[tabindex=\"-1\"]:focus"
+   ],
+   "reason": "vendor-antd 构建产物里的 AntD reset 规则（非本项目样式）；不可编辑 node_modules 与 AntD 运行时样式，第三方焦点环由本项目的 :focus-visible 规则补足。"
+  },
+  {
+   "check": "moment-none",
+   "where": "(the page)",
+   "msg": "a software page (--type) deals no moment: every kind carries one, two on a long page (moments.md)",
+   "fix": "deal one (moments.mjs pick --page software) and mount it in its own section",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "moment-none"
+   ],
+   "wheres": [
+    "(the page)"
+   ],
+   "reason": "登录页之后是登录后的数据工作台 SPA：skill 的 dealt moment（作品式动效装置）属营销页装置，工作台里装它会让数据页变成展示页；deal 的 moments 已在 .taste-skill/history.json 记录，工作台内页以业务数据与工具活动呈现。"
+  },
+  {
+   "check": "container-edges",
+   "where": "div#root \"设备运维工作台VRstaff · 查台账、判机理、走审批开检修工单用户名密码登 \"",
+   "msg": "a <div> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)",
+   "fix": "build the page as header.nav, a main of sections (each one in-flow .wrap plus background layers) and footer.closing",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "div#root \"设备运维工作台VRstaff · 查台账、判机理、走审批开检修工单用户名密码登 \""
+   ],
+   "reason": "SPA 挂载点在 index.html 固定（React createRoot 需要 #root），页面壳 main > section > .wrap 已在其内；检查器把挂载点本身读成顶层 div。仓库不变量：Vite 入口 index.html 的 #root 不可改。"
+  }
+ ],
+ "warnCount": 10,
+ "at": "2026-12-16T22:30:54.673Z",
+ "openTold": true
+}

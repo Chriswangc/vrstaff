@@ -1,0 +1,27 @@
+[
+ {
+  "check": "container-edges",
+  "target": "div#root",
+  "reason": "SPA 挂载点在 index.html 固定（React createRoot 需要 #root），页面壳 main > section > .wrap 已在其内；检查器把挂载点本身读成顶层 div。仓库不变量：Vite 入口 index.html 的 #root 不可改。"
+ },
+ {
+  "check": "focus-ring",
+  "target": "ant-input-borderless",
+  "reason": "AntD 5 的 CSS-in-JS vendor reset（:where(.css-*).ant-input-borderless:focus{outline:none}）不在本项目样式里；本项目已给登录输入加 .ant-input:focus-visible 2px var(--brand) 焦点环（focus-visible 检查已通过）。"
+ },
+ {
+  "check": "focus-ring",
+  "target": "[tabindex=\"-1\"]:focus",
+  "reason": "vendor-antd 构建产物里的 AntD reset 规则（非本项目样式）；不可编辑 node_modules 与 AntD 运行时样式，第三方焦点环由本项目的 :focus-visible 规则补足。"
+ },
+ {
+  "check": "copy-fact",
+  "target": "div.admin-login-card.hero-text > h1",
+  "reason": "登录页不承载营销硬事实：服务对象是值班工程师，设备数/测点/规则命中都在登录后的真实数据里（工作台内页），登录页只写品类与一句功能概述。"
+ },
+ {
+  "check": "moment-none",
+  "target": "(the page)",
+  "reason": "登录页之后是登录后的数据工作台 SPA：skill 的 dealt moment（作品式动效装置）属营销页装置，工作台里装它会让数据页变成展示页；deal 的 moments 已在 .taste-skill/history.json 记录，工作台内页以业务数据与工具活动呈现。"
+ }
+]

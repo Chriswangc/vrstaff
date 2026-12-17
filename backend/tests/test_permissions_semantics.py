@@ -25,14 +25,14 @@ test_permissions_semantics.py — permitted_doc_ids 的三态语义（内核版�
   旧架构：4 个业务 agent 各转发一次 `permitted_doc_ids`（靠
   `app/agents/retrieval_args.py` 收口），旧守卫守的是"转发点集合 == 内核"。
 
-  新架构：检索只有**一个**入口 —— `app/kernel/knowledge.py::search_documents`
+  新架构：检索只有**一个**入口 —— `app/agent/kernel/knowledge.py::search_documents`
   （决策 14「模型按需调用」），检索范围在**构造期闭包注入**
-  （`app/kernel/tools.py::ToolContext`），模型看不到也填不了它。
+  （`app/agent/tools/builtin.py::ToolContext`），模型看不到也填不了它。
 
   ⇒ 三态语义的**承重墙没变，变的是它的落点**：
     · 旧落点：4 个 agent 的转发 + `app/agents/retrieval_args.py`
-    · 新落点：`app/kernel/knowledge.py`（语义）+ `app/kernel/tools.py`（注入）
-              + `app/kernel/state.py`（state 恒为 list）+ `app/kernel/graph.py`
+    · 新落点：`app/agent/kernel/knowledge.py`（语义）+ `app/agent/tools/builtin.py`（注入）
+              + `app/agent/kernel/state.py`（state 恒为 list）+ `app/agent/kernel/graph.py`
               （构造 ToolContext）
 
   本文件把三态守在新落点上，断言强度与旧版**逐条对应**。
@@ -55,7 +55,7 @@ APP_DIR = BACKEND_ROOT / "app"
 
 
 # ============================================================
-# 检索层的三态（`app/kernel/knowledge.py`）
+# 检索层的三态（`app/agent/kernel/knowledge.py`）
 # ============================================================
 
 
@@ -68,7 +68,7 @@ def _search_with_capture(permitted_doc_ids, *, rows: list[dict] | None = None):
     ⭐ 切片 5.5：向量端口换成 pgvector（行式返回 + (pack_id, collection) 定位），
        替身也必须是**新契约**的替身 —— 旧契约的替身会让这里的断言形同虚设。
     """
-    from app.kernel.knowledge import search_documents
+    from app.agent.kernel.knowledge import search_documents
 
     from tests._retrieval_doubles import FakeVectorStore
 
@@ -79,9 +79,9 @@ def _search_with_capture(permitted_doc_ids, *, rows: list[dict] | None = None):
 
     with (
         patch("app.packs.runtime.active_collection", lambda base: base),
-        patch("app.retrieval.vector_store.get_vector_store", return_value=store),
-        patch("app.retrieval.bm25.get_bm25", return_value=bm25),
-        patch("app.retrieval.reranker.rerank", side_effect=RuntimeError("no rerank")),
+        patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store),
+        patch("app.knowledge.retrieval.bm25.get_bm25", return_value=bm25),
+        patch("app.knowledge.retrieval.reranker.rerank", side_effect=RuntimeError("no rerank")),
     ):
         result = search_documents(
             "ERP-5001",
@@ -190,14 +190,14 @@ def test_read_deep_cannot_bypass_the_retrieval_scope():
     如果读深不校验范围，模型只要拿到一个 doc_id 就能读任意文档，
     权限边界就成了"建议"。
     """
-    from app.kernel.knowledge import read_document_chunks
+    from app.agent.kernel.knowledge import read_document_chunks
 
     from tests._retrieval_doubles import FakeVectorStore
 
     store = FakeVectorStore()
     with (
         patch("app.packs.runtime.active_collection", lambda base: base),
-        patch("app.retrieval.vector_store.get_vector_store", return_value=store),
+        patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store),
     ):
         chunks = read_document_chunks("d1", permitted_doc_ids=[])
 
@@ -214,7 +214,7 @@ def test_read_deep_cannot_bypass_the_retrieval_scope():
 
 
 def _ctx(permitted_doc_ids):
-    from app.kernel.tools import ToolContext
+    from app.agent.tools.builtin import ToolContext
 
     return ToolContext(
         pack=MagicMock(),
@@ -228,7 +228,7 @@ def test_scope_is_not_a_model_fillable_argument():
 
     安全性来自结构，不来自"记得别填"。
     """
-    from app.kernel.tools import build_builtin_tools
+    from app.agent.tools.builtin import build_builtin_tools
 
     tools = {t.name: t for t in build_builtin_tools(_ctx(["d1"]))}
     for name in ("knowledge_search", "document_read"):
@@ -249,7 +249,7 @@ def test_scope_is_not_a_model_fillable_argument():
 
 def test_tool_forwards_the_context_scope_unchanged():
     """⭐ 工具必须把**闭包里的**范围原样交给检索层（不多不少）。"""
-    from app.kernel.tools import ToolContext, _knowledge_search
+    from app.agent.tools.builtin import ToolContext, _knowledge_search
 
     captured: dict = {}
     fake_result = MagicMock()
@@ -262,8 +262,8 @@ def test_tool_forwards_the_context_scope_unchanged():
 
     ctx = ToolContext(pack=MagicMock(), permitted_doc_ids=["d1", "d2"])
     with (
-        patch("app.kernel.knowledge.search_documents", _spy),
-        patch("app.kernel.knowledge.format_entries", lambda result: ""),
+        patch("app.agent.kernel.knowledge.search_documents", _spy),
+        patch("app.agent.kernel.knowledge.format_entries", lambda result: ""),
     ):
         _knowledge_search(ctx, "ERP-5001")
 
@@ -280,7 +280,7 @@ def test_tool_forwards_the_context_scope_unchanged():
 
 def test_kernel_state_always_holds_a_list():
     """⭐ `permitted_doc_ids` **永远是 list，不存在 None**（沿用旧纪律）。"""
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.state import create_kernel_state
 
     empty = create_kernel_state("问题", permitted_doc_ids=None)
     assert empty["permitted_doc_ids"] == [], (
@@ -300,7 +300,7 @@ def test_tool_context_never_coerces_empty_scope_to_none():
     内核里 `None` 态**根本不该出现**：ToolContext 的默认值虽然是 None，
     但生产路径一定显式传 tuple ⇒ 不存在"忘了传 ⇒ 不过滤"的口子。
     """
-    from app.kernel.graph import _tool_context
+    from app.agent.kernel.graph import _tool_context
 
     pack = MagicMock()
     pack.graph_enabled = False
@@ -332,8 +332,10 @@ _RETRIEVAL_CALLEES = {
     "hybrid_retrieve",
 }
 
-#: 生产路径（内核 + API）的扫描范围 —— 旧编排（app/agents、app/graph）已删除。
-_LIVE_ROOTS = ("kernel", "api")
+#: 生产路径（内核 + API + 工具层）的扫描范围 —— 旧编排（app/agents、app/graph）已删除。
+#: ⭐ S4：工具层迁到 `app/agent/tools/`（唯一转发点是 `app/agent/tools/builtin.py`）
+#:   ⇒ 扫描根必须跟着架构走，否则"转发点集合"恒为空 ⇒ 守卫静默失效。
+_LIVE_ROOTS = ("agent", "api")
 
 
 def _callee(node: ast.Call) -> str:
@@ -348,7 +350,7 @@ def _callee(node: ast.Call) -> str:
 def test_retrieval_scope_has_exactly_one_forwarding_point():
     """
     ⭐ 内核 + API 里，把 `permitted_doc_ids` 交给检索的模块**必须恰好是**
-    `app.kernel.tools`（唯一有守卫的点）。
+    `app.agent.tools.builtin`（唯一有守卫的点）。
 
     · 多一个 ⇒ 新增了一条**绕过守卫**的越权通道
     · 少一个 ⇒ 范围没传下去，三态语义无处落地（检索恒不过滤）
@@ -375,11 +377,11 @@ def test_retrieval_scope_has_exactly_one_forwarding_point():
                     forwarding.add(f"app.{mod}")
                     break
 
-    expected = {"app.kernel.tools"}
+    expected = {"app.agent.tools.builtin"}
     assert forwarding == expected, (
         "把 permitted_doc_ids 交给检索的模块集合与预期不符:\n"
         f"  实际: {sorted(forwarding)}\n"
         f"  预期: {sorted(expected)}\n"
-        "· 多出来的 = 绕过守卫的**新越权通道**(app/kernel/tools.py 是唯一被盯住的点)\n"
+        "· 多出来的 = 绕过守卫的**新越权通道**(app/agent/tools/builtin.py 是唯一被盯住的点)\n"
         "· 少掉的 = 范围没传下去, 三态语义无处落地(检索恒不过滤)"
     )

@@ -9,22 +9,28 @@
 发现失败被静默吞掉（工具悄悄消失）—— 而这些**都不会报错**，只会让
 「包里带了工具」这件事变成一句空话。
 
-本脚本对**产品代码**（`app/packs/toolbinding.py` / `app/kernel/pack_tools.py`）
-与**包清单**（`packs/it_support/pack.yaml`）做真实变异：
+本脚本对**产品代码**（`app/agent/tools/toolbinding.py` / `app/agent/tools/pack_tools.py` /
+`app/agent/actions/conversation.py`）与**包清单**（`packs/equipment_ops/pack.yaml`）做真实变异：
 改 → 跑守卫 → 必须变红 → 还原。
 
-十一条变异对应十一条「包带工具会悄悄失效」的路：
-  ① 岗位绑定被放宽（每个岗位都能用全部 server）
-  ② 主管拿不到全部 server
-  ③ 工具名丢掉 server 命名空间
-  ④ 会话作用域不再绑定动作上下文（对话里调不通）
+变异覆盖「包带工具会悄悄失效」的各条路：
+  ① 主管拿不到任何 server
+  ② 岗位绑定被放宽（每个智能体都能用全部 server）
+  ③ 未知 server id 也被绑定
+  ④ 未知智能体也能拿到全部 server
   ⑤ 相对脚本路径不解析到包根（包一搬走就找不到脚本）
   ⑥ `command: python` 不换成当前解释器
   ⑦ 不注入 `VRSTAFF_PACK_ROOT`（包自带脚本找不到包内资源）
-  ⑧ 发现失败不记账（直接抛 ⇒ 拖垮启动）
-  ⑨ 未知 server id 也被绑定
-  ⑩ 包侧：岗位不再绑定取证工具
-  ⑪ 包侧：脚本路径写错（脚本不存在）
+  ⑧ 包声明的风险档被忽略（写操作当成只读放行）
+  ⑨ 会话作用域不再绑定动作上下文（对话里调不通）
+  ⑩ 工具名丢掉 server 命名空间
+  ⑪ 发现失败不记账（直接抛 ⇒ 拖垮启动）
+  ⑫ 包侧：少声明一个 server（四缺一）
+  ⑬ 包侧：脚本路径写错（脚本不存在）
+  ⑭ 包侧：智能体声明了不存在的 server（绑定表漂移）
+
+⚠️ S6 清账更新：旧 `packs/it_support` 已删除、`employees` 名册已改为 `agents`
+   ⇒ 锚点与用例名同步到 `packs/equipment_ops` 与当前守卫 `tests/kernel/test_pack_tool_binding.py`。
 
 运行模式：
   * **默认（隔离副本）**：复制 `app/` + `tests/` + `scripts/` + `packs/` 到
@@ -54,9 +60,9 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/kernel/test_pack_tool_binding.py"
-BINDING_REL = "app/packs/toolbinding.py"
-PACK_TOOLS_REL = "app/kernel/pack_tools.py"
-PACK_YAML_REL = "packs/it_support/pack.yaml"
+BINDING_REL = "app/agent/tools/toolbinding.py"
+PACK_TOOLS_REL = "app/agent/tools/pack_tools.py"
+PACK_YAML_REL = "packs/equipment_ops/pack.yaml"
 
 
 def _node(cls: str, name: str) -> str:
@@ -66,33 +72,46 @@ def _node(cls: str, name: str) -> str:
 #: 每条变异：(名称, 目标文件, [(原文, 替换), ...], 期望变红的用例, 守卫文件)
 MUTATIONS = [
     (
-        "岗位绑定被放宽（每个岗位都能用全部 server）",
+        "主管拿不到任何 server",
         BINDING_REL,
         [(
-            "    return tuple(sid for sid in emp.tools if sid in declared)\n",
-            "    return tuple(declared)  # 变异: 绑定被放宽\n",
+            "    if not agent_id:\n        agent = pack.supervisor_agent\n",
+            "    if not agent_id:\n        return ()  # 变异: 主管拿不到任何 server\n",
         )],
-        _node("TestBindingRules", "test_employee_only_gets_declared_servers"),
+        _node("TestBindingRules", "test_supervisor_gets_declared_servers"),
         TARGET_FILE,
     ),
     (
-        "主管拿不到全部 server",
+        "岗位绑定被放宽（每个智能体都能用全部 server）",
         BINDING_REL,
         [(
-            '        return tuple(s.id for s in pack.mcp_servers) + tuple(pack.builtin_tools)\n',
-            "        return ()  # 变异: 主管没有领域工具\n",
+            "    return tuple(sid for sid in agent.tools if sid in declared)\n",
+            "    return tuple(declared)  # 变异: 绑定被放宽\n",
         )],
-        _node("TestBindingRules", "test_chief_gets_all_declared_servers"),
+        _node("TestBindingRules", "test_agent_only_gets_declared_servers"),
         TARGET_FILE,
     ),
     (
         "未知 server id 也被绑定",
         BINDING_REL,
         [(
-            "    return tuple(sid for sid in emp.tools if sid in declared)\n",
-            "    return tuple(emp.tools)  # 变异: 不校验 server 是否存在\n",
+            "    return tuple(sid for sid in agent.tools if sid in declared)\n",
+            "    return tuple(agent.tools)  # 变异: 不校验 server 是否存在\n",
         )],
         _node("TestBindingRules", "test_unknown_server_id_is_ignored"),
+        TARGET_FILE,
+    ),
+    (
+        "未知智能体也能拿到全部 server",
+        BINDING_REL,
+        [(
+            "    if agent is None:\n"
+            "        # 未知/已下线的智能体 ⇒ 保守：不给领域工具\n"
+            "        return ()\n",
+            "    if agent is None:\n"
+            "        return tuple(declared)  # 变异: 未知身份也给工具\n",
+        )],
+        _node("TestBindingRules", "test_unknown_agent_gets_no_domain_tools"),
         TARGET_FILE,
     ),
     (
@@ -129,15 +148,15 @@ MUTATIONS = [
         "包声明的风险档被忽略（写操作当成只读放行）",
         BINDING_REL,
         [(
-            '        "risk": decl.risk,\n',
-            '        "risk": "READ",  # 变异: 忽略包声明的风险档\n',
+            '        "env": env,\n        "risk": decl.risk,\n',
+            '        "env": env,\n        "risk": "READ",  # 变异: 忽略包声明的风险档\n',
         )],
         _node("TestServerConfig", "test_risk_level_has_exactly_one_source"),
         TARGET_FILE,
     ),
     (
         "会话作用域不再绑定动作上下文",
-        "app/actions/conversation.py",
+        "app/agent/actions/conversation.py",
         [(
             "    with action_scope(ctx):\n        yield ctx\n",
             "    yield ctx  # 变异: 不绑定动作上下文\n",
@@ -168,23 +187,37 @@ MUTATIONS = [
         TARGET_FILE,
     ),
     (
-        "包侧：岗位不再绑定取证工具",
+        "包侧：少声明一个 server（四缺一）",
         PACK_YAML_REL,
         [(
-            "    tools: [it_forensics]\n",
-            "    tools: []\n",
+            "    - id: equipment_data\n",
+            "    - id: equipment_data_renamed\n",
         )],
-        _node("TestItPackShipsForensics", "test_it_support_employee_binds_the_forensics_server"),
+        _node("TestEquipmentPackShipsTools", "test_pack_declares_all_four_servers"),
         TARGET_FILE,
     ),
     (
         "包侧：脚本路径写错（脚本不存在）",
         PACK_YAML_REL,
         [(
-            "          - tools/it_forensics.py\n",
-            "          - tools/it_forensics_missing.py\n",
+            "          - tools/equipment_server.py\n",
+            "          - tools/equipment_server_missing.py\n",
         )],
-        _node("TestItPackShipsForensics", "test_it_pack_ships_the_server_script"),
+        _node("TestEquipmentPackShipsTools", "test_pack_ships_the_server_scripts"),
+        TARGET_FILE,
+    ),
+    (
+        "包侧：智能体声明了不存在的 server（绑定表漂移）",
+        PACK_YAML_REL,
+        [(
+            "    instructions: |\n"
+            "      验收必须对照期望状态与实际状态，不一致时明确标出。\n"
+            "    tools: [equipment_data, ontology_semantic, mechanism_rules]\n",
+            "    instructions: |\n"
+            "      验收必须对照期望状态与实际状态，不一致时明确标出。\n"
+            "    tools: [equipment_data, ontology_semantic, mechanism_rules, ghost_server]\n",
+        )],
+        _node("TestEquipmentPackShipsTools", "test_agent_binding_matches_declaration"),
         TARGET_FILE,
     ),
 ]

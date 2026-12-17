@@ -33,7 +33,8 @@ from pathlib import Path
 from typing import Any
 
 from app.packs.models import (
-    Employee,
+    AGENT_ROLES,
+    AgentSpec,
     FieldError,
     KnowledgeSpec,
     McpServerDecl,
@@ -45,6 +46,7 @@ from app.packs.models import (
     RedactionRule,
     RedactionSpec,
     SafetySpec,
+    ToolDecl,
     TransferGroup,
     TransferSpec,
 )
@@ -250,54 +252,70 @@ def _semantic_errors(data: dict[str, Any]) -> list[FieldError]:
             )
         )
 
-    # ---- 员工 id 唯一 + handoff 目标存在 ----
-    employees = data.get("employees") or []
-    employee_ids = {e.get("id") for e in employees}
-    seen_emp: set[str] = set()
-    for i, e in enumerate(employees):
-        eid = e.get("id")
-        if eid in seen_emp:
+    # ---- 智能体名册（agents）：唯一主管 + 分派白名单 + 工具来源存在 ----
+    agents = data.get("agents") or []
+    agent_ids = [a.get("id") for a in agents]
+    seen_agents: set[str] = set()
+    declared_servers = set(((data.get("tools") or {}).get("builtin") or []))
+    for s in ((data.get("tools") or {}).get("mcp_servers")) or []:
+        declared_servers.add(s.get("id"))
+    for i, a in enumerate(agents):
+        aid = a.get("id")
+        ap = _pointer("agents", i)
+        if aid in seen_agents:
+            errors.append(
+                FieldError(field=_pointer(ap, "id"), message=f"智能体 id 重复: {aid!r}")
+            )
+        seen_agents.add(aid)
+        role = a.get("role", "specialist")
+        if role not in AGENT_ROLES:
             errors.append(
                 FieldError(
-                    field=_pointer(_pointer("employees", i), "id"),
-                    message=f"岗位 id 重复: {eid!r}",
+                    field=_pointer(ap, "role"),
+                    message=f"role 必须是 {list(AGENT_ROLES)} 之一，实际 {role!r}",
                 )
             )
-        seen_emp.add(eid)
-        if eid in (e.get("handoff_to") or []):
+        if role != "supervisor" and (a.get("can_dispatch") or []):
             errors.append(
                 FieldError(
-                    field=_pointer(_pointer("employees", i), "handoff_to"),
-                    message=f"岗位 {eid!r} 把转交目标指向了自己（自环）",
+                    field=_pointer(ap, "can_dispatch"),
+                    message="只有 supervisor 可以声明 can_dispatch（委派深度上限 1）",
                 )
             )
-    # `chief` 是保留 id，表示转回主管 —— 不要求它在 employees 里
-    for i, e in enumerate(employees):
-        for j, target in enumerate(e.get("handoff_to") or []):
-            if target != "chief" and target not in employee_ids:
+        for j, target in enumerate(a.get("can_dispatch") or []):
+            if target == aid:
                 errors.append(
                     FieldError(
-                        field=_pointer(
-                            _pointer(_pointer("employees", i), "handoff_to"), j
-                        ),
+                        field=_pointer(_pointer(ap, "can_dispatch"), j),
+                        message=f"智能体 {aid!r} 不能分派给自己",
+                    )
+                )
+            elif target not in agent_ids:
+                errors.append(
+                    FieldError(
+                        field=_pointer(_pointer(ap, "can_dispatch"), j),
                         message=(
-                            f"转交目标 {target!r} 不存在（已声明: {sorted(employee_ids)}）—— "
-                            "转交会指向空气"
+                            f"分派目标 {target!r} 不存在（已声明: {sorted(x for x in agent_ids if x)}）"
                         ),
                     )
                 )
-
-    # ---- handoff 成环（长度 ≥3 的有向回路）----
-    graph = {e.get("id"): tuple(e.get("handoff_to") or []) for e in employees}
-    cycle = _find_cycle(graph)
-    if cycle:
+        for j, sid in enumerate(a.get("tools") or []):
+            if sid not in declared_servers:
+                errors.append(
+                    FieldError(
+                        field=_pointer(_pointer(ap, "tools"), j),
+                        message=(
+                            f"工具来源 {sid!r} 未在 tools 中声明"
+                            f"（可用: {sorted(x for x in declared_servers if x)}）"
+                        ),
+                    )
+                )
+    supervisors = [a for a in agents if a.get("role", "specialist") == "supervisor"]
+    if agents and len(supervisors) != 1:
         errors.append(
             FieldError(
-                field="employees",
-                message=(
-                    f"转交成环: {' -> '.join(cycle)} —— "
-                    "转来转去回不到起点，必须在加载期拦下"
-                ),
+                field="agents",
+                message=f"必须恰好声明一个 role=supervisor 的主管（实际 {len(supervisors)} 个）",
             )
         )
 
@@ -314,6 +332,35 @@ def _semantic_errors(data: dict[str, Any]) -> list[FieldError]:
                 )
             )
         seen_srv.add(sid)
+
+    # ---- 每个 server 的工具声明：名称唯一 / 权限码非空 / approval 合法 ----
+    for i, s in enumerate(servers):
+        seen_tools: set[str] = set()
+        for j, t in enumerate(s.get("tools") or []):
+            tp = _pointer(_pointer("tools", f"mcp_servers[{i}].tools"), j)
+            tname = t.get("name")
+            if not tname:
+                errors.append(FieldError(field=_pointer(tp, "name"), message="工具名不能为空"))
+            elif tname in seen_tools:
+                errors.append(
+                    FieldError(field=_pointer(tp, "name"), message=f"工具名重复: {tname!r}")
+                )
+            seen_tools.add(tname)
+            if not str(t.get("permission") or "").strip():
+                errors.append(
+                    FieldError(
+                        field=_pointer(tp, "permission"),
+                        message="必须声明 permission（RBAC 权限码，如 equipment:read）",
+                    )
+                )
+            approval = str(t.get("approval") or "").strip()
+            if approval and approval not in ("auto", "required"):
+                errors.append(
+                    FieldError(
+                        field=_pointer(tp, "approval"),
+                        message=f"approval 必须是 auto / required，实际 {approval!r}",
+                    )
+                )
 
     # ---- `${VAR}` 必须能在环境里找到 ----
     for i, s in enumerate(servers):
@@ -343,69 +390,20 @@ def _semantic_errors(data: dict[str, Any]) -> list[FieldError]:
                 )
             )
 
-    # ---- 本体声明：启用就必须给默认连接 ----
-    # ⚠️ 缺 `connection` 的症状是界面上「默认连接」为空, 而"空"与"没配"
-    #   在界面上**长得一样** ⇒ 加载期拦下, 别等到界面上猜。
+    # ---- 本体契约路径必须是包根内相对路径 ----
     ontology = data.get("ontology") or {}
-    if ontology.get("enabled") is True and not (ontology.get("connection") or "").strip():
-        errors.append(
-            FieldError(
-                field="ontology.connection",
-                message=(
-                    "ontology.enabled=true 时必须给 connection（AO 里的连接名）"
-                    " —— 否则界面上「默认连接」是空的, 与「没配本体」无法区分"
-                ),
+    contract_rel = str(ontology.get("contract") or "").strip()
+    if contract_rel:
+        rel_path = Path(contract_rel.replace("\\", "/"))
+        if rel_path.is_absolute() or ".." in rel_path.parts:
+            errors.append(
+                FieldError(
+                    field="ontology.contract",
+                    message="契约路径必须是包根内相对路径（不允许绝对路径或 ..）",
+                )
             )
-        )
 
     return errors
-
-
-def _find_cycle(graph: dict[str, tuple[str, ...]]) -> list[str] | None:
-    """有向图找回路（迭代式 DFS）。
-
-    ⚠️ 长度 2 的往返（a→b→a）**不算**环 —— 那是"两个岗位互相转办"
-    的常见合法形态。真正要拦的是 A→B→C→A。
-    """
-    WHITE, GREY, BLACK = 0, 1, 2
-    color: dict[str, int] = {}
-    parent: dict[str, str | None] = {}
-
-    for start in graph:
-        if color.get(start, WHITE) != WHITE:
-            continue
-        stack: list[tuple[str, int]] = [(start, 0)]
-        color[start] = GREY
-        parent[start] = None
-        while stack:
-            node, idx = stack[-1]
-            nbrs = graph.get(node, ())
-            if idx < len(nbrs):
-                stack[-1] = (node, idx + 1)
-                nxt = nbrs[idx]
-                state = color.get(nxt, WHITE)
-                if state == GREY:
-                    if nxt != parent.get(node):
-                        path = [nxt]
-                        cur: str | None = node
-                        while cur is not None and cur != nxt:
-                            path.append(cur)
-                            cur = parent.get(cur)
-                        path.append(nxt)
-                        return list(reversed(path))
-                if state == WHITE:
-                    color[nxt] = GREY
-                    parent[nxt] = node
-                    stack.append((nxt, 0))
-                continue
-            color[node] = BLACK
-            stack.pop()
-    return None
-
-
-# ============================================================
-# 清单 → 模型
-# ============================================================
 
 
 def _resolve_env(value: str, errors: list[FieldError], field: str) -> str:
@@ -494,20 +492,24 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
         docs=knowledge_raw.get("docs", ""),
         graph_schema=graph_raw.get("schema", ""),
         graph_seed=graph_raw.get("seed", ""),
+        mechanism=knowledge_raw.get("mechanism", ""),
     )
 
-    employees: list[Employee] = []
-    for e in data.get("employees") or []:
-        employees.append(
-            Employee(
-                id=e.get("id", ""),
-                name=e.get("name", ""),
-                title=e.get("title", ""),
-                description=e.get("description", ""),
-                duties=tuple(e.get("duties") or ()),
-                instructions=e.get("instructions", ""),
-                handoff_to=tuple(e.get("handoff_to") or ()),
-                tools=tuple(e.get("tools") or ()),
+    agents: list[AgentSpec] = []
+    for a in data.get("agents") or []:
+        agents.append(
+            AgentSpec(
+                id=a.get("id", ""),
+                name=a.get("name", ""),
+                role=a.get("role", "specialist"),
+                title=a.get("title", ""),
+                description=a.get("description", ""),
+                persona=a.get("persona", ""),
+                duties=tuple(a.get("duties") or ()),
+                instructions=a.get("instructions", ""),
+                tools=tuple(a.get("tools") or ()),
+                can_dispatch=tuple(a.get("can_dispatch") or ()),
+                max_tool_steps=int(a.get("max_tool_steps") or 0),
             )
         )
 
@@ -531,6 +533,18 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
                 args=tuple(stdio.get("args") or ()),
                 env=env,
                 url=http.get("url", ""),
+                tools=tuple(
+                    ToolDecl(
+                        name=t.get("name", ""),
+                        description=t.get("description", ""),
+                        input_schema=dict(t.get("input_schema") or {}),
+                        output_schema=dict(t.get("output_schema") or {}),
+                        permission=str(t.get("permission") or "").strip(),
+                        action=str(t.get("action") or "").strip(),
+                        approval=str(t.get("approval") or "").strip(),
+                    )
+                    for t in (s.get("tools") or [])
+                ),
             )
         )
 
@@ -538,8 +552,7 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
     eval_raw = data.get("eval") or {}
     ontology_raw = data.get("ontology") or {}
     ontology = OntologySpec(
-        enabled=bool(ontology_raw.get("enabled", False)),
-        connection=str(ontology_raw.get("connection") or "").strip(),
+        contract=str(ontology_raw.get("contract") or "").strip(),
     )
 
     pack = Pack(
@@ -553,7 +566,7 @@ def _build_pack(data: dict[str, Any], root: Path) -> tuple[Pack | None, list[Fie
         knowledge=knowledge,
         safety=safety,
         ontology=ontology,
-        employees=tuple(employees),
+        agents=tuple(agents),
         builtin_tools=tuple(tools_raw.get("builtin") or ()),
         mcp_servers=tuple(servers),
         eval_golden_set=eval_raw.get("golden_set", ""),

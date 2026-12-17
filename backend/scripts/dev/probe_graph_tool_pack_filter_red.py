@@ -56,7 +56,7 @@ def _node(name: str) -> str:
 MUTATIONS = [
     (
         "谓词插在最后一个 RETURN 之前（旧实现）",
-        "app/kernel/graph_tool.py",
+        "app/agent/kernel/graph_tool.py",
         [(
             "    return _insert(cypher, boundary.start(), f\"WHERE {predicate}\")\n",
             "    marker = masked.rfind(\"RETURN\")\n"
@@ -69,7 +69,7 @@ MUTATIONS = [
     ),
     (
         "已有 WHERE 时也插在 RETURN 之前",
-        "app/kernel/graph_tool.py",        [(
+        "app/agent/kernel/graph_tool.py",        [(
             "        end = _find_clause_boundary(masked, depths, boundary.end())\n"
             "        pos = end.start() if end is not None else len(cypher)\n"
             "        return _insert(cypher, pos, f\"AND {predicate}\")\n",
@@ -83,7 +83,7 @@ MUTATIONS = [
     ),
     (
         "不屏蔽字符串字面量",
-        "app/kernel/graph_tool.py",
+        "app/agent/kernel/graph_tool.py",
         [(
             "    masked = _mask_literals(cypher)\n",
             "    masked = cypher  # 变异: 不屏蔽字面量\n",
@@ -93,7 +93,7 @@ MUTATIONS = [
     ),
     (
         "谓词挂在 WITH 之后",
-        "app/kernel/graph_tool.py",
+        "app/agent/kernel/graph_tool.py",
         [(
             "    return _insert(cypher, boundary.start(), f\"WHERE {predicate}\")\n",
             "    with_pos = masked.find(\"WITH\")\n"
@@ -106,7 +106,7 @@ MUTATIONS = [
     ),
     (
         "子句边界不看括号深度（谓词插进 any(...) 里面）",
-        "app/kernel/graph_tool.py",
+        "app/agent/kernel/graph_tool.py",
         [(
             "    boundary = _find_clause_boundary(masked, depths, first_match.end())\n",
             "    boundary = _CLAUSE_BOUNDARY.search(masked, first_match.end())  # 变异: 不看深度\n",

@@ -36,7 +36,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 def _api():
     """函数内 import（conftest 会清 sys.modules 里的 app.*）。"""
-    from app.kernel import graph
+    from app.agent.kernel import graph
 
     return graph
 

@@ -40,7 +40,7 @@ def _fake_strategy(texts: list[str]) -> MagicMock:
     给 str 会抛 AttributeError 并被 run_ingest 吞成 status="error" ——
     那样下面所有断言都会以"流水线根本没跑"的方式通过（假绿）。
     """
-    from app.chunking.base import Chunk
+    from app.knowledge.chunking.base import Chunk
 
     strategy = MagicMock()
     strategy.name = "fake"
@@ -52,7 +52,7 @@ def _fake_strategy(texts: list[str]) -> MagicMock:
 
 def test_write_to_graph_basic():
     """_write_to_graph merges Document + entities + relations."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_driver = MagicMock()
     sess = MagicMock()
     mock_driver.session.return_value.__enter__.return_value = sess
@@ -73,7 +73,7 @@ def test_write_to_graph_basic():
 
 def test_write_to_graph_skip_relation_missing_endpoint():
     """Relations with missing endpoints are silently skipped."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_driver = MagicMock()
     sess = MagicMock()
     mock_driver.session.return_value.__enter__.return_value = sess
@@ -91,7 +91,7 @@ def test_write_to_graph_skip_relation_missing_endpoint():
 
 def test_find_label_returns_label_or_none():
     """_find_label returns label for matched entity, None for missing."""
-    from app.ingestion.ingest import _find_label
+    from app.knowledge.ingestion.ingest import _find_label
     entities = [
         {"name": "A", "label": "Product"},
         {"name": "B", "label": "Company"},
@@ -104,7 +104,7 @@ def test_find_label_returns_label_or_none():
 
 def test_rebuild_bm25():
     """_rebuild_bm25 从向量库读回两集合文本, builds BM25, saves to disk."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_store = MagicMock()
     # ⚠️ 调用顺序 = 生产循环顺序: (COLLECTION_FAQS, COLLECTION_USER_DOCUMENTS)
     mock_store.get_all.side_effect = [
@@ -143,7 +143,7 @@ def test_rebuild_bm25_reads_the_two_user_scoped_collections():
     写读口径不一致（写 user_documents、读别的集合）⇒ 用户导入的文档
     在关键词检索里召不回, 且没有任何报错。
     """
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     seen: list[tuple] = []
     mock_store = MagicMock()
@@ -171,7 +171,7 @@ def test_rebuild_bm25_partial_failure_aborts_and_keeps_old_index():
     (faqs 读失败 ⇒ 116 条 FAQ 从关键词检索里消失)。完整的现场与理由见
     tests/test_ingest_bm25_rebuild_guard.py::test_partial_failure_keeps_existing_index。
     """
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_store = MagicMock()
     mock_store.get_all.side_effect = [
         RuntimeError("vector store down"),
@@ -188,7 +188,7 @@ def test_rebuild_bm25_partial_failure_aborts_and_keeps_old_index():
 
 def test_rebuild_bm25_skips_empty_text():
     """_rebuild_bm25 filters out empty-text entries."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_store = MagicMock()
     # Two collections both with same data
     mock_store.get_all.side_effect = [
@@ -219,7 +219,7 @@ def test_rebuild_bm25_skips_empty_text():
 
 def test_run_ingest_happy_path():
     """run_ingest executes full pipeline and updates progress."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_store = MagicMock()
     extraction = {
         "entities": [{"name": "A", "label": "Product"}],
@@ -243,7 +243,7 @@ def test_run_ingest_happy_path():
 
 def test_run_ingest_extract_failure_partial_status():
     """LLM extraction failure → status=partial, pipeline continues."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_store = MagicMock()
     with patch.object(ingest, "parse_document", return_value="text"), \
          patch.object(ingest, "get_strategy", return_value=_fake_strategy(["c1"])), \
@@ -261,7 +261,7 @@ def test_run_ingest_extract_failure_partial_status():
 
 def test_run_ingest_progress_callback():
     """on_extract progress callback updates doc progress between 60-92."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_store = MagicMock()
     extraction = {"entities": [], "relations": []}
     progress_calls = []
@@ -283,7 +283,7 @@ def test_run_ingest_progress_callback():
 
 def test_run_ingest_top_level_exception():
     """Top-level exception sets status=error + error_msg."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     error_updates = []
     def track(d, **kw):
         error_updates.append(kw)
@@ -316,7 +316,7 @@ def _doc_row(file_path: str = "") -> dict:
 
 def test_delete_document_not_found():
     """delete_document returns False when doc_id missing."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     with patch.object(ingest, "_ensure_documents_table"), \
          patch.object(ingest, "_get_db") as mock_gd:
         mock_conn = MagicMock()
@@ -328,7 +328,7 @@ def test_delete_document_not_found():
 
 def test_delete_document_success():
     """delete_document cleans SQLite + 向量库 + neo4j + bm25 + 原件."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchone.return_value = _doc_row()
     mock_driver = MagicMock()
@@ -365,7 +365,7 @@ def test_delete_document_success():
 
 def test_delete_document_removes_original_file():
     """清理链第五处: 磁盘原件随文档一起删除."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchone.return_value = _doc_row(
         file_path="D:/uploads/doc_xyz.pdf"
@@ -383,7 +383,7 @@ def test_delete_document_removes_original_file():
 
 def test_delete_document_vector_store_failure_continues():
     """向量库删除失败 doesn't abort — still deletes neo4j + bm25."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchone.return_value = _doc_row()
     mock_store = MagicMock()
@@ -406,7 +406,7 @@ def test_delete_document_vector_store_failure_continues():
 
 def test_delete_document_neo4j_failure_continues():
     """Neo4j failure doesn't abort — bm25 still rebuilds."""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchone.return_value = _doc_row()
     mock_driver = MagicMock()
@@ -494,7 +494,7 @@ def test_write_to_graph_records_origin_and_sources_in_one_statement():
     ⚠️ ON MATCH 不许打标记: 与种子同名合并的节点走 ON MATCH, 打了标记种子就被
       按文档授权 (P0 修复自己引入的误伤)。
     """
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     driver = _RecordingDriver()
     with patch.object(ingest, "get_neo4j_driver", return_value=driver), \
@@ -525,7 +525,7 @@ def test_write_to_graph_records_origin_and_sources_in_one_statement():
 
 def test_write_to_graph_new_document_is_added_to_an_existing_entity():
     """第二份文档提到同一实体 ⇒ 来源追加 (不是覆盖)。"""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     driver = _RecordingDriver()
     with patch.object(ingest, "get_neo4j_driver", return_value=driver), \
@@ -541,7 +541,7 @@ def test_write_to_graph_new_document_is_added_to_an_existing_entity():
 
 def _delete_with_recording(events, *, detach=None):
     """跑一次 delete_document, 把三步的先后记进 events。"""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     mock_conn = MagicMock()
     mock_conn.execute.return_value.fetchone.return_value = _doc_row()
@@ -589,7 +589,7 @@ def test_delete_document_detaches_entities_before_deleting_the_document_node():
 
 
 def test_delete_document_passes_its_doc_id_and_shared_driver_to_the_detach():
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     seen: dict = {}
     mock_conn = MagicMock()
@@ -627,7 +627,7 @@ def test_delete_document_entity_cleanup_failure_still_deletes_the_document_node(
 def test_backfill_takes_provenance_from_mentions_edges_and_stamps_pure_nodes():
     """回填语句: 来源取自 MENTIONS 边; 只补没有来源的; 出身判定只看属性集;
     标记与来源在**同一条**语句里 (原子)。"""
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     driver = _RecordingDriver(rows={0: {"filled": 2, "stamped": 1}})
     assert ep.backfill_entity_source_doc_ids(driver) == (2, 1)
@@ -647,14 +647,14 @@ def test_backfill_takes_provenance_from_mentions_edges_and_stamps_pure_nodes():
 
 
 def test_backfill_reports_zero_when_nothing_matches():
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     assert ep.backfill_entity_source_doc_ids(_RecordingDriver()) == (0, 0)
 
 
 def test_detach_strips_then_deletes_only_ingest_made_orphans():
     """摘除语句: 只碰来源里带着这份文档的节点; 摘空后按出身分流; 一条语句 (原子)。"""
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     driver = _RecordingDriver(rows={0: {"deleted": 1}})
     assert ep.detach_document_from_entities("doc_abc", driver) == 1
@@ -677,7 +677,7 @@ def test_detach_strips_then_deletes_only_ingest_made_orphans():
 
 def test_ensure_backfill_runs_once_per_process(monkeypatch):
     """幂等: 成功过一次之后不再发查询 (图谱页每个请求都会经过它, 不能次次打库)。"""
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     runs: list[int] = []
     monkeypatch.setattr(ep, "_backfill_state", "pending")
@@ -696,7 +696,7 @@ def test_ensure_backfill_failure_stays_pending_retries_and_says_why(caplog):
     「回填没做成 = 存量私密实体仍可见」, 而不是一句 backfill failed。"""
     import logging
 
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     attempts: list[int] = []
     state = {"fail": True}
@@ -707,7 +707,7 @@ def test_ensure_backfill_failure_stays_pending_retries_and_says_why(caplog):
             raise RuntimeError("neo4j down")
         return (4, 2)
 
-    caplog.set_level(logging.WARNING, logger="app.kg.entity_provenance")
+    caplog.set_level(logging.WARNING, logger="app.knowledge.kg.entity_provenance")
     with patch.object(ep, "_backfill_state", "pending"), \
          patch.object(ep, "backfill_entity_source_doc_ids", _flaky):
         assert ep.ensure_entity_sources_backfilled(attempts=3, delay=0) is False
@@ -728,7 +728,7 @@ def test_ensure_backfill_failure_stays_pending_retries_and_says_why(caplog):
 
 def test_permission_sync_updates_the_existing_graph_node_from_sqlite_values():
     """同步语句: 只 UPDATE 已有节点; 6 个权限字段一个不少; 黑名单保持 JSON 字符串形态。"""
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     driver = _RecordingDriver()
     perms = {"author_id": "u1", "team_id": "t1", "is_public": False, "doc_status": "draft",
@@ -757,13 +757,13 @@ def test_permission_sync_failure_is_logged_and_reported(caplog):
     """同步失败: 返回 False (由 API 层如实下发), 并记 error 说明后果。"""
     import logging
 
-    from app.ingestion import ingest
+    from app.knowledge.ingestion import ingest
 
     driver = MagicMock()
     driver.session.side_effect = RuntimeError("neo4j down")
     with patch.object(ingest, "get_neo4j_driver", return_value=driver), \
          patch.object(ingest, "_load_permission_fields", return_value=dict(_PERMS)):
-        caplog.set_level(logging.ERROR, logger="app.ingestion.ingest")
+        caplog.set_level(logging.ERROR, logger="app.knowledge.ingestion.ingest")
         assert ingest.sync_document_permission_stores("doc_abc") is False
 
     assert "未能同步到 Neo4j" in caplog.text, f"同步失败没有留日志: {caplog.text!r}"

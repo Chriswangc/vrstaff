@@ -137,7 +137,7 @@ class TestAsciiTokenIsNeverSplit:
 
     def test_extracted_pdf_contains_whole_error_codes(self):
         """端到端: 真实 PDF 抽出的文本里错误码必须是完整的一串。"""
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         p = DOCS / PDF_NAME
         if not p.exists():
@@ -201,7 +201,7 @@ class TestPageLayout:
 class TestDocumentStructure:
     def test_has_page_numbers(self, reader):
         """多页文档必须有"第 i 页 / 共 M 页", 否则读者不知道自己丢在哪。"""
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         p = DOCS / PDF_NAME
         if not p.exists():
@@ -213,7 +213,7 @@ class TestDocumentStructure:
             assert f"第 {i} 页 / 共 {total} 页" in text, f"缺第 {i} 页的页码"
 
     def test_page_header_appears_on_continuation_pages(self, reader):
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         p = DOCS / PDF_NAME
         if not p.exists():
@@ -226,7 +226,7 @@ class TestDocumentStructure:
 
     def test_table_header_repeats_across_pages(self, reader):
         """表格翻页后必须重复表头, 否则第 2 页的列名消失、读不懂。"""
-        from app.ingestion.parser import parse_document
+        from app.knowledge.ingestion.parser import parse_document
 
         p = DOCS / PDF_NAME
         if not p.exists():

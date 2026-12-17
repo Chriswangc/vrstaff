@@ -101,16 +101,15 @@ MUTATIONS = [
     (
         "代码里又引用起被删掉的脚本",
         "scripts/dev/_probe_ref.py",
-        [("", "SCRIPT = 'ops_server.py'  # 变异: 引用已删脚本\n")],
+        [("", "SCRIPT = 'mcp_servers/ops_server.py'  # 变异: 引用已删脚本\n")],
         "test_no_code_references_the_deleted_files",
     ),
     (
         "前端又画起手绘头像",
         "frontend/src/components/EmployeeAvatar.tsx",
         [(
-            "/** FNV-1a 32 位哈希 —— 确定性, 跨会话稳定 */\n",
-            "const EMPLOYEE_AVATARS = { it_support: null }  // 变异: 注册表复活\n"
-            "/** FNV-1a 32 位哈希 —— 确定性, 跨会话稳定 */\n",
+            "",
+            "const EMPLOYEE_AVATARS = { it_support: null }  // 变异: 注册表复活\n",
         )],
         "test_frontend_has_no_role_specific_art_assets",
     ),
@@ -118,9 +117,8 @@ MUTATIONS = [
         "前端又写死一整套办公室坐姿像",
         "frontend/src/assets/office/people.tsx",
         [(
-            "/** 一名办公室员工的坐姿像零件 */\n",
-            "const OFFICE_PEOPLE = { it_support: null }  // 变异: 坐姿像注册表复活\n"
-            "/** 一名办公室员工的坐姿像零件 */\n",
+            "",
+            "const OFFICE_PEOPLE = { it_support: null }  // 变异: 坐姿像注册表复活\n",
         )],
         "test_frontend_has_no_role_specific_art_assets",
     ),
@@ -128,8 +126,8 @@ MUTATIONS = [
         "tokens.css 里又出现岗位色",
         "frontend/src/styles/tokens.css",
         [(
-            "  --office-person-fallback-cloth: #8A93A3;\n",
-            "  --office-person-fallback-cloth: #8A93A3;\n"
+            "\n:root {\n",
+            "\n:root {\n"
             "  --emp-it-support: #8A93A3;  /* 变异: 岗位色复活 */\n",
         )],
         "test_tokens_have_no_role_specific_colors",
@@ -138,8 +136,8 @@ MUTATIONS = [
         "变异注册表里又有一条锚在已删文件上",
         "scripts/dev/verify_e2e_catches_regressions.py",
         [(
-            'BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar.tsx"',
-            'BACKEND_ROOT.parent / "frontend" / "src" / "components" / "EmployeeAvatar_GONE.tsx"',
+            '            BACKEND_ROOT / "app" / "api" / "graph.py",\n',
+            '            BACKEND_ROOT / "app" / "api" / "__GONE__.py",  # 变异\n',
         )],
         "test_mutation_registry_targets_all_exist",
     ),
@@ -255,6 +253,8 @@ def main() -> int:
             if missing:
                 continue
             try:
+                if original is None:
+                    path.parent.mkdir(parents=True, exist_ok=True)
                 _write_bytes_retry(path, mutated)
                 code, out = _run(case, cwd, TARGET_FILE)
             finally:

@@ -75,7 +75,7 @@ describe('resolveNavigation · 模块归属', () => {
   it('每个视图都解析到它自己声明的模块', () => {
     for (const v of ALL_VIEWS) {
       const declared = VIEWS[v].module
-      for (const current of ['knowledge', 'workforce'] as Module[]) {
+      for (const current of ['ops'] as Module[]) {
         const r = resolveNavigation(v, current)
         const expected = declared ?? current
         expect(r.module, `${v} 从 ${current} 出发解析到了 ${r.module}, 应为 ${expected}`).toBe(
@@ -85,31 +85,31 @@ describe('resolveNavigation · 模块归属', () => {
     }
   })
 
-  it('⭐ 设置区视图**不切模块** (两模块共享的底部设置区)', () => {
-    expect(resolveNavigation('extensions', 'workforce').module).toBe('workforce')
-    expect(resolveNavigation('admin', 'knowledge').module).toBe('knowledge')
+  it('⭐ 设置区视图归属回落当前模块 (module === null ⇒ 保持 ops)', () => {
+    expect(resolveNavigation('extensions', 'ops').module).toBe('ops')
+    expect(resolveNavigation('admin', 'ops').module).toBe('ops')
   })
 
-  it('⭐ 有明确归属的视图**会切模块** (从虚拟员工跳到对话要回知识库)', () => {
-    expect(resolveNavigation('chat', 'workforce').module).toBe('knowledge')
-    expect(resolveNavigation('office', 'knowledge').module).toBe('workforce')
+  it('⭐ 有明确归属的视图仍解析到本模块 (单模块 ops)', () => {
+    expect(resolveNavigation('chat', 'ops').module).toBe('ops')
+    expect(resolveNavigation('devices', 'ops').module).toBe('ops')
   })
 })
 
 describe('resolveNavigation · 画布 vs 抽屉', () => {
   it('⭐⭐ docs / graph 是抽屉型 —— 画布为 null, 开右抽屉', () => {
-    const d = resolveNavigation('docs', 'knowledge')
+    const d = resolveNavigation('docs', 'ops')
     expect(d.canvas, 'docs 绝不能成为画布').toBeNull()
     expect(d.drawer).toBe('document')
 
-    const g = resolveNavigation('graph', 'knowledge')
+    const g = resolveNavigation('graph', 'ops')
     expect(g.canvas, 'graph 绝不能成为画布').toBeNull()
     expect(g.drawer).toBe('graph')
   })
 
   it('⭐⭐ 解析结果里**永远不出现**抽屉型视图当画布 (对全部 14 个 view 机械核对)', () => {
     for (const v of ALL_VIEWS) {
-      const r = resolveNavigation(v, 'knowledge')
+      const r = resolveNavigation(v, 'ops')
       if (r.canvas === null) continue
       expect(
         VIEWS[r.canvas].nav,
@@ -121,42 +121,34 @@ describe('resolveNavigation · 画布 vs 抽屉', () => {
   it('非抽屉型视图一律: 画布 = 该视图, 不开抽屉', () => {
     for (const v of ALL_VIEWS) {
       if (VIEWS[v].nav === 'drawer') continue
-      const r = resolveNavigation(v, 'knowledge')
+      const r = resolveNavigation(v, 'ops')
       expect(r.canvas, `${v} 应成为画布`).toBe(v)
       expect(r.drawer, `${v} 不该开抽屉`).toBeNull()
     }
   })
 
   it('⭐ 文档抽屉带上 pendingDocId (引用来源点进来的那一份)', () => {
-    const r = resolveNavigation('docs', 'knowledge', 'doc-42')
+    const r = resolveNavigation('docs', 'ops', 'doc-42')
     expect(r.drawerPayload.docId).toBe('doc-42')
   })
 
   it('没有 pendingDocId 时载荷为空 (文档管理总表, 不是某一份)', () => {
-    expect(resolveNavigation('docs', 'knowledge').drawerPayload.docId).toBeUndefined()
-    expect(resolveNavigation('docs', 'knowledge', null).drawerPayload.docId).toBeUndefined()
+    expect(resolveNavigation('docs', 'ops').drawerPayload.docId).toBeUndefined()
+    expect(resolveNavigation('docs', 'ops', null).drawerPayload.docId).toBeUndefined()
   })
 
   it('图谱抽屉不带文档 id (载荷只属于文档抽屉)', () => {
-    expect(resolveNavigation('graph', 'knowledge', 'doc-42').drawerPayload.docId).toBeUndefined()
+    expect(resolveNavigation('graph', 'ops', 'doc-42').drawerPayload.docId).toBeUndefined()
   })
 })
 
-describe('resolveNavigation · 深链折叠', () => {
-  it('⭐ tasks / dashboard 是画布深链 —— 画布仍是编排页/观测页, 由页签承载', () => {
-    const t = resolveNavigation('tasks', 'workforce')
-    expect(t.canvas).toBe('tasks')
-    expect(t.drawer).toBeNull()
-    expect(t.module).toBe('workforce')
-
-    const d = resolveNavigation('dashboard', 'workforce')
-    expect(d.canvas).toBe('dashboard')
-    expect(d.module).toBe('workforce')
-  })
-
-  it('⭐ 深链视图**不会**退化成抽屉 (它们有独立的画布承载)', () => {
-    for (const v of ['tasks', 'dashboard'] as View[]) {
-      expect(resolveNavigation(v, 'workforce').drawer, `${v} 不该走抽屉`).toBeNull()
+describe('resolveNavigation · 画布入口 (S5 单模块)', () => {
+  it('⭐ tasks / devices / ontology 等是画布视图 —— 画布 = 自身, 不开抽屉', () => {
+    for (const v of ['tasks', 'devices', 'ontology', 'alignments', 'mechanism', 'draft-import'] as View[]) {
+      const r = resolveNavigation(v, 'ops')
+      expect(r.canvas, `${v} 应成为画布`).toBe(v)
+      expect(r.drawer).toBeNull()
+      expect(r.module).toBe('ops')
     }
   })
 })

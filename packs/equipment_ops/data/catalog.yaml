@@ -1,0 +1,282 @@
+# ============================================================
+# 设备运维包 · L1 数据目录与血缘（catalog.yaml）
+# ============================================================
+# 描述模拟多源数据：源(schema) → 表 → 字段(单位/口径) → 下游消费者。
+# 以及两个刻意保留的口径冲突（由 L2 对齐映射处理）。
+# ============================================================
+
+version: 1
+
+sources:
+  - id: eam
+    name: 设备台账系统（EAM）
+    schema: eam
+    description: 设备主数据与测点定义
+  - id: scada
+    name: 监控与数据采集系统（SCADA）
+    schema: scada
+    description: 测点时序读数与报警事件
+  - id: work_order
+    name: 工单系统
+    schema: work_order
+    description: 检修工单与巡检记录
+  - id: ops
+    name: 运维运行态
+    schema: ops
+    description: 设备当前状态与执行后复核证据
+
+tables:
+  - name: eam.equipment
+    source: eam
+    description: 设备台账
+    primary_key: [asset_no]
+    fields:
+      - name: asset_no
+        type: text
+        description: 设备台账主键（形如 EQ-0001）
+      - name: name
+        type: text
+        description: 设备名称
+      - name: category
+        type: text
+        description: 设备类别（泵类/电机/压缩机/换热器/风机/阀门）
+      - name: criticality
+        type: text
+        description: 关键度（A/B/C）
+      - name: location
+        type: text
+        description: 安装位置
+      - name: parent_asset_no
+        type: text
+        description: 上级设备台账编号（可空）
+  - name: eam.measurement_points
+    source: eam
+    description: 测点定义
+    primary_key: [point_code]
+    fields:
+      - name: point_code
+        type: text
+        description: 测点编号（形如 EQ-0001-TEMP）
+      - name: asset_no
+        type: text
+        description: 所属设备台账编号
+      - name: medium
+        type: text
+        description: 测量介质（温度/振动/压力）
+      - name: unit
+        type: text
+        description: 单位（℃ / K / mm/s / MPa）
+      - name: normal_min
+        type: double precision
+        description: 正常下限（按 unit 口径）
+      - name: normal_max
+        type: double precision
+        description: 正常上限（按 unit 口径）
+  - name: eam.device_key_map
+    source: eam
+    description: MES 设备键映射表（M-* ↔ EQ-*）
+    primary_key: [device_ref]
+    fields:
+      - name: device_ref
+        type: text
+        description: 工单/采集侧内部设备键（形如 M-1001）
+      - name: asset_no
+        type: text
+        description: 设备台账编号（形如 EQ-0001）
+      - name: note
+        type: text
+        description: 映射说明
+  - name: scada.readings
+    source: scada
+    description: 测点时序读数（按 ts 月分区，1 分钟粒度）
+    primary_key: [point_code, ts]
+    fields:
+      - name: ts
+        type: timestamptz
+        description: 采样时间（UTC）
+      - name: point_code
+        type: text
+        description: 测点编号
+      - name: value
+        type: double precision
+        description: 读数（单位见 eam.measurement_points.unit）
+  - name: scada.alarms
+    source: scada
+    description: 报警事件
+    primary_key: [id]
+    fields:
+      - name: id
+        type: bigint
+        description: 报警 id
+      - name: alarm_time
+        type: timestamptz
+        description: 报警发生时间（UTC）
+      - name: device_key
+        type: text
+        description: 采集侧设备键（形如 M-1001）
+      - name: point_code
+        type: text
+        description: 测点编号
+      - name: alarm_code
+        type: text
+        description: 报警代码（ALM-TEMP-HIGH / ALM-VIB-HIGH / ALM-PRESSURE-HIGH / ALM-PRESSURE-LOW）
+      - name: severity
+        type: text
+        description: 严重级别（critical / major / minor）
+      - name: message
+        type: text
+        description: 报警描述
+      - name: status
+        type: text
+        description: 状态（active / acknowledged / closed）
+  - name: work_order.work_orders
+    source: work_order
+    description: 检修工单
+    primary_key: [id]
+    fields:
+      - name: id
+        type: bigint
+        description: 工单 id
+      - name: device_ref
+        type: text
+        description: 工单侧设备键（形如 M-1001，与 eam.equipment.asset_no 不同源）
+      - name: asset_no
+        type: text
+        description: 设备台账编号（可空；未映射时为空）
+      - name: type
+        type: text
+        description: 工单类型（计划检修 / 故障检修 / 临时停机）
+      - name: priority
+        type: text
+        description: 优先级（P1/P2/P3）
+      - name: status
+        type: text
+        description: 工单状态（open / in_progress / done / cancelled）
+      - name: description
+        type: text
+        description: 工单描述
+      - name: created_at
+        type: timestamptz
+        description: 创建时间
+      - name: closed_at
+        type: timestamptz
+        description: 关闭时间（可空）
+  - name: work_order.inspection_records
+    source: work_order
+    description: 巡检/检修记录
+    primary_key: [id]
+    fields:
+      - name: id
+        type: bigint
+        description: 记录 id
+      - name: work_order_id
+        type: bigint
+        description: 关联工单 id
+      - name: asset_no
+        type: text
+        description: 设备台账编号
+      - name: inspector
+        type: text
+        description: 巡检人
+      - name: inspected_at
+        type: timestamptz
+        description: 巡检时间
+      - name: result
+        type: text
+        description: 巡检结论
+      - name: notes
+        type: text
+        description: 备注
+  - name: ops.device_state
+    source: ops
+    description: 设备当前运行状态（运行态）
+    primary_key: [asset_no]
+    fields:
+      - name: asset_no
+        type: text
+        description: 设备台账编号
+      - name: state
+        type: text
+        description: 设备状态（running/standby/fault/maintenance/decommissioned）
+      - name: last_command_id
+        type: text
+        description: 最近一次执行的动作 id
+      - name: updated_at
+        type: timestamptz
+        description: 最近更新时间（乐观并发条件）
+  - name: ops.verification_events
+    source: ops
+    description: 执行后复核证据
+    primary_key: [id]
+    fields:
+      - name: id
+        type: bigint
+        description: 复核事件 id
+      - name: task_id
+        type: text
+        description: 关联任务 id
+      - name: action_id
+        type: text
+        description: 关联动作 id
+      - name: expected
+        type: jsonb
+        description: 契约声明的期望后置条件
+      - name: actual
+        type: jsonb
+        description: 实际观测状态
+      - name: verdict
+        type: text
+        description: 复核结论（pass / fail）
+      - name: at
+        type: timestamptz
+        description: 复核时间
+
+lineage:
+  - from: eam.equipment
+    to: eam.measurement_points
+    via: asset_no
+    description: 设备台账关联测点定义
+  - from: eam.measurement_points
+    to: scada.readings
+    via: point_code
+    description: 测点定义关联时序读数
+  - from: eam.device_key_map
+    to: work_order.work_orders
+    via: device_ref
+    description: 工单侧设备键经映射表对齐到台账主键
+  - from: eam.device_key_map
+    to: scada.alarms
+    via: device_ref → device_key
+    description: 采集侧设备键经映射表对齐到台账主键
+  - from: eam.equipment
+    to: ops.device_state
+    via: asset_no
+    description: 设备台账关联运行状态
+  - from: work_order.work_orders
+    to: work_order.inspection_records
+    via: work_order_id
+    description: 工单关联巡检/检修记录
+  - from: ops.device_state
+    to: ops.verification_events
+    via: asset_no / action_id
+    description: 执行后状态用于复核证据
+
+conflicts:
+  - id: temp_unit_scada_to_ops
+    title: 温度单位口径冲突（K vs ℃）
+    from: "scada.readings.value(unit=K) / eam.measurement_points.unit=K"
+    to: "equipment.temperature_c（℃）"
+    description: >-
+      部分温度测点（如 EQ-0003-TEMP、EQ-0007-TEMP）在 SCADA 与测点定义中以开尔文（K）存储，
+      而检修规程与台账运行口径为摄氏度（℃）。必须按 K - 273.15 换算后才能与 180℃ 阈值比较；
+      该对齐映射不得标为 equivalent，需人工复核。
+    affected_points: [EQ-0003-TEMP, EQ-0007-TEMP]
+  - id: device_key_eam_vs_wo
+    title: 设备主键口径冲突（M-* vs EQ-*）
+    from: "work_order.work_orders.device_ref / scada.alarms.device_key"
+    to: "eam.equipment.asset_no"
+    description: >-
+      工单系统与采集侧使用内部设备键 M-1001…M-1012，而 EAM 台账主键为 EQ-0001…EQ-0012。
+      两者需要经 eam.device_key_map（MES 映射表）进行别名解析；即使相似度高也不得自动标为等价，
+      映射置信度需打八折并挂人工复核。
+    affected_keys: [M-1001, M-1002, M-1003, M-1004, M-1005, M-1006, M-1007, M-1008, M-1009, M-1010, M-1011, M-1012]

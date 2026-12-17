@@ -75,15 +75,14 @@ FORBIDDEN_AGENTS_HEADINGS = (
     "## ⭐ 引用编号与引用质量",
 )
 
-#: `docs/architecture.md` 必须逐条讲清的五条原则（规约决策 74 / spec §补充说明）
-#: ⭐ 判据落在**表格行**上（`| **<原则>** | ...`）—— 只判"文中出现过这个词"
-#: 会被正文里的一次随口提及满足，删掉整行判据都红不了。
-FIVE_PRINCIPLES = (
-    "简单优先",
-    "上下文工程",
-    "工具设计",
-    "长时运行 harness",
-    "多智能体的成本账",
+#: `docs/architecture.md` 必须逐条讲清的**四层地基**（S6 重写为四层版）
+#: ⭐ 判据落在 **`## ` 标题行**上（`## ... L1 · 工业数据库 ...`）—— 只判"文中出现过这个词"
+#: 会被正文里的一次随口提及满足，删掉整节判据都红不了。
+FOUR_LAYERS = (
+    ("L1", "工业数据库", "backend/app/data/"),
+    ("L2", "工业本体", "backend/app/ontology/"),
+    ("L3", "工业知识库", "backend/app/knowledge/"),
+    ("L4", "工业智能体平台", "backend/app/agent/"),
 )
 
 #: `docs/lessons/` 必须有的两份沉淀
@@ -139,30 +138,38 @@ def test_agents_md_points_to_the_new_document_map():
 # ============================================================
 
 
-def test_architecture_doc_covers_five_principles():
-    """`docs/architecture.md` 必须把五条原则**逐条成行**讲清（规约决策 74）。
+def test_architecture_doc_covers_four_layers():
+    """`docs/architecture.md` 必须把四层地基**逐层成节**讲清（S6 四层版重写）。
 
-    ⭐ 判据落在表格行 `| **<原则>** |` 上 —— 只判"文中出现过"会被
-    正文里的一次随口提及满足 ⇒ 删掉整条原则判据都红不了。
+    ⭐ 判据落在 `## ` 标题行上（含层号 + 层名 + 目录）—— 只判"文中出现过"会被
+    正文里的一次随口提及满足 ⇒ 删掉整节判据都红不了。
     """
     text = _read(ARCHITECTURE_MD)
+    headings = [ln for ln in text.splitlines() if ln.startswith("## ")]
     missing = [
-        p
-        for p in FIVE_PRINCIPLES
-        if not re.search(r"\|\s*\*\*" + re.escape(p), text)
+        f"{code} {name}"
+        for code, name, _dir in FOUR_LAYERS
+        if not any(code in h and name in h for h in headings)
     ]
     assert not missing, (
-        f"docs/architecture.md 的五条原则表里少了这些行: {missing} ⇒ "
-        "「为什么是这个架构」这张表必须逐条完整"
+        f"docs/architecture.md 的四层地基里少了这些层的小节标题: {missing} ⇒ "
+        "「为什么是这个架构」必须逐层完整"
     )
 
 
 def test_architecture_doc_landing_points_exist():
-    """⭐ 落点指向的**代码路径必须真实存在** —— 过期地图比没有地图更坏。"""
+    """⭐ 落点指向的**代码路径必须真实存在** —— 过期地图比没有地图更坏。
+
+    接受两种写法：全路径 `backend/app/...py` 与简写 `app/...py`（按 backend/ 前缀解析）。
+    """
     text = _read(ARCHITECTURE_MD)
-    paths = sorted(set(re.findall(r"`(backend/[A-Za-z0-9_./]+\.py)`", text)))
+    paths = sorted(set(re.findall(r"`((?:backend/)?app/[A-Za-z0-9_./]+\.py)`", text)))
     assert len(paths) >= 15, f"落点路径只找到 {len(paths)} 条 ⇒ 判据可能失效"
-    missing = [p for p in paths if not (REPO_ROOT / p).exists()]
+    missing = [
+        p
+        for p in paths
+        if not (REPO_ROOT / (p if p.startswith("backend/") else f"backend/{p}")).exists()
+    ]
     assert not missing, f"docs/architecture.md 指向了不存在的文件: {missing}"
 
 
@@ -231,8 +238,9 @@ def _pack_golden_count() -> int:
 
 def test_agents_md_golden_set_count_matches_pack_golden():
     """AGENTS.md 声称的黄金集条数必须 == **包**黄金集的真实条数。"""
-    claimed = [int(m) for m in re.findall(r"(\d+)\s*条黄金集", _read(AGENTS_MD))]
-    assert claimed, "AGENTS.md 里找不到「N 条黄金集」的表述 ⇒ 守卫失明"
+    hits = re.findall(r"(?:包黄金集[^\d\n]{0,8}(\d+)\s*条|(\d+)\s*条黄金集)", _read(AGENTS_MD))
+    claimed = [int(a or b) for a, b in hits]
+    assert claimed, "AGENTS.md 里找不到「包黄金集 N 条 / N 条黄金集」的表述 ⇒ 守卫失明"
     actual = _pack_golden_count()
     assert actual > 0, "包黄金集读不出来 ⇒ 守卫失明"
     wrong = sorted({n for n in claimed if n != actual})
@@ -242,7 +250,7 @@ def test_agents_md_golden_set_count_matches_pack_golden():
 def test_agents_md_node_count_matches_kernel_graph():
     """AGENTS.md 说的内核节点数必须 == 编译后内核图的业务节点数。"""
     sys.path.insert(0, str(BACKEND_ROOT))
-    from app.kernel.router import get_kernel_graph
+    from app.agent.kernel.router import get_kernel_graph
 
     nodes = set(get_kernel_graph().get_graph().nodes)
     actual = len(nodes - {"__start__", "__end__"})

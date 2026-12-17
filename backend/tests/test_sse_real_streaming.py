@@ -18,7 +18,7 @@
 ================================================================
   旧落点: `app/agents/base.py::BaseAgent` / `app/agents/knowledge.py`
           + `app/api/chat.py::ANSWER_STREAM_NODES`（按 intent 的白名单）
-  新落点: `app/kernel/graph.py`（内核只有 **agent** 一个节点产 token）
+  新落点: `app/agent/kernel/graph.py`（内核只有 **agent** 一个节点产 token）
           + `app/api/chat.py::_iter_graph_events`
 
   ⭐ 内核的拓扑让"token 白名单"这个概念**整个消失**：
@@ -52,7 +52,7 @@ class TestNoSimulatedStreaming:
         """
         import inspect
 
-        from app.kernel import graph as kernel_graph
+        from app.agent.kernel import graph as kernel_graph
 
         src = inspect.getsource(kernel_graph)
         assert "def astream(" not in src, (
@@ -64,7 +64,7 @@ class TestNoSimulatedStreaming:
         """⭐ 内核不许出现"切块 + asyncio.sleep"的模拟流式。"""
         import inspect
 
-        from app.kernel import graph as kernel_graph
+        from app.agent.kernel import graph as kernel_graph
 
         src = inspect.getsource(kernel_graph)
         assert "asyncio.sleep" not in src, (

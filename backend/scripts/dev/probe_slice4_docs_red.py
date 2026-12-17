@@ -20,7 +20,7 @@
   M2  AGENTS.md 复活旧章节（「编排深化」）
   M3  AGENTS.md 复活第二个旧章节（「主管编排」）
   M4  AGENTS.md 删掉「文档地图」
-  M5  docs/architecture.md 少一条原则
+  M5  docs/architecture.md 少一层地基
   M6  docs/architecture.md 的落点指向不存在的文件
   M7  docs/lessons/ 的沉淀文件被清空
   M8  docs/archive/ 里某份文件没有「描述 v1 架构」头注
@@ -158,26 +158,27 @@ def m4(root: Path) -> None:
 
 
 def m5(root: Path) -> None:
-    """少一条原则（整行删掉 ⇒ 判据必须红）。"""
+    """少一层地基（整节标题删掉 ⇒ 判据必须红）。"""
     text = _read(root, "docs/architecture.md")
-    assert "| **长时运行 harness** |" in text, "architecture.md 里没有该原则行 ⇒ 变异失效"
-    out = "\n".join(
-        ln for ln in text.split("\n") if not ln.startswith("| **长时运行 harness** |")
+    target = [ln for ln in text.split("\n") if ln.startswith("## ") and "L1" in ln and "工业数据库" in ln]
+    assert target, "architecture.md 里没有 L1 工业数据库小节标题 ⇒ 变异失效"
+    out = "\n".join(ln for ln in text.split("\n") if ln != target[0])
+    # ⭐ 自检只看**判据盯的那一处**（`## ` 标题行）——
+    #   词组在正文里还有别的出处（那是别的段落，不是这条判据）。
+    assert not any(ln.startswith("## ") and "L1" in ln and "工业数据库" in ln for ln in out.split("\n")), (
+        "变异没删干净 ⇒ 探针自己失效"
     )
-    # ⭐ 自检只看**判据盯的那一处**（原则表的行）——
-    #   词组在正文/小标题里还有别的出处（那是别的段落，不是这条判据）。
-    assert "| **长时运行 harness**" not in out, "变异没删干净 ⇒ 探针自己失效"
     _write(root, "docs/architecture.md", out)
 
 
 def m6(root: Path) -> None:
     """落点指向不存在的文件。"""
     text = _read(root, "docs/architecture.md")
-    assert "`backend/app/kernel/graph.py`" in text, "architecture.md 里没有该落点 ⇒ 变异失效"
+    assert "`backend/app/agent/kernel/graph.py`" in text, "architecture.md 里没有该落点 ⇒ 变异失效"
     _write(
         root,
         "docs/architecture.md",
-        text.replace("`backend/app/kernel/graph.py`", "`backend/app/kernel/graph_OLD.py`", 1),
+        text.replace("`backend/app/agent/kernel/graph.py`", "`backend/app/agent/kernel/graph_OLD.py`", 1),
     )
 
 
@@ -209,8 +210,10 @@ def m10(root: Path) -> None:
 def m11(root: Path) -> None:
     """黄金集条数吹大。"""
     text = _read(root, "AGENTS.md")
-    assert "48 条黄金集" in text, "AGENTS.md 里没有「48 条黄金集」⇒ 变异失效"
-    _write(root, "AGENTS.md", text.replace("48 条黄金集", "96 条黄金集", 1))
+    m = re.search(r"包黄金集\s*(\d+)\s*条", text)
+    assert m, "AGENTS.md 里没有「包黄金集 N 条」⇒ 变异失效"
+    n = m.group(1)
+    _write(root, "AGENTS.md", text.replace(m.group(0), f"包黄金集 {int(n) * 2} 条", 1))
 
 
 def m12(root: Path) -> None:
@@ -223,8 +226,9 @@ def m12(root: Path) -> None:
 def m13(root: Path) -> None:
     """后端测试条数吹大。"""
     text = _read(root, "AGENTS.md")
-    assert "3400+ 条后端测试" in text, "AGENTS.md 里没有「3400+ 条后端测试」⇒ 变异失效"
-    _write(root, "AGENTS.md", text.replace("3400+ 条后端测试", "99999+ 条后端测试", 1))
+    m = re.search(r"\d+\+\s*条后端测试", text)
+    assert m, "AGENTS.md 里没有「N+ 条后端测试」⇒ 变异失效"
+    _write(root, "AGENTS.md", text.replace(m.group(0), "99999+ 条后端测试", 1))
 
 
 def m14(root: Path) -> None:
@@ -260,7 +264,7 @@ MUTATIONS = [
     ("M2 AGENTS.md 复活「编排深化」", m2),
     ("M3 AGENTS.md 复活「主管编排」", m3),
     ("M4 AGENTS.md 删掉「文档地图」", m4),
-    ("M5 architecture.md 少一条原则", m5),
+    ("M5 architecture.md 少一层地基", m5),
     ("M6 architecture.md 落点指向不存在文件", m6),
     ("M7 lessons 沉淀文件被清空", m7),
     ("M8 归档文件没有头注", m8),

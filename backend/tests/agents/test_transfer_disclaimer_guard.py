@@ -23,7 +23,7 @@
 ================================================================
   旧落点: `app/agents/fusion.py`（在**产出对外答案**的那一层补声明）
   新落点: 内核的 `safety` 节点是**唯一出口** ⇒ 转人工答案必然过合规层。
-          合规声明由 `app/kernel/safety.py::apply_compliance` 补；
+          合规声明由 `app/agent/kernel/safety.py::apply_compliance` 补；
           转人工的**受理组/热线**由 `app/api/chat.py::_transfer_payload`
           从**领域包**下发（`pack.safety.transfer`）。
 
@@ -98,7 +98,7 @@ class TestTransferAnswerHasDisclaimer:
         新内核里这条是**拓扑保证**的：safety 是唯一出口 ⇒ 转人工答案
         必然过合规层。本守卫钉住"这条拓扑不许被绕开"。
         """
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         out = safety.apply_compliance(
             "好的，我来帮您处理。",
@@ -112,7 +112,7 @@ class TestTransferAnswerHasDisclaimer:
 
     def test_transfer_answer_also_carries_the_handoff_text(self):
         """转人工答案必须带**受理文案**（否则用户不知道发生了什么）。"""
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         out = safety.apply_compliance(
             "好的。", pack=_pack(), transfer_requested=True, transfer_group="helpdesk"
@@ -124,7 +124,7 @@ class TestTransferAnswerHasDisclaimer:
 
     def test_not_added_twice_when_compliance_already_added(self):
         """⭐ 不重复叠加声明（过两次闸也不能出现两遍）。"""
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         pack = _pack()
         first = safety.apply_compliance(
@@ -137,7 +137,7 @@ class TestTransferAnswerHasDisclaimer:
 
     def test_keyword_request_in_question_also_triggers_transfer(self):
         """用户明说"转人工" ⇒ 同样走转人工文案（关键词兜底）。"""
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         out = safety.apply_compliance("好的。", pack=_pack(), question="我要转人工。")
         assert out.should_transfer is True, "明确的转人工请求没有被兜底"

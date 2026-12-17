@@ -13,7 +13,7 @@ def _make_response(content: str):
 
 
 def test_validate_keeps_valid_labels():
-    from app.ingestion.extractor import _validate
+    from app.knowledge.ingestion.extractor import _validate
     result = _validate({
         "entities": [
             {"name": "支付网关", "label": "Product", "description": "x"},
@@ -25,7 +25,7 @@ def test_validate_keeps_valid_labels():
 
 
 def test_validate_drops_invalid_labels():
-    from app.ingestion.extractor import _validate
+    from app.knowledge.ingestion.extractor import _validate
     result = _validate({
         "entities": [
             {"name": "X", "label": "Product"},
@@ -40,8 +40,8 @@ def test_validate_drops_invalid_labels():
 
 
 def test_validate_demotes_invalid_relation_types():
-    from app.ingestion.extractor import _validate
-    from app.kg.schema import RelationType
+    from app.knowledge.ingestion.extractor import _validate
+    from app.knowledge.kg.schema import RelationType
     result = _validate({
         "entities": [],
         "relations": [
@@ -52,7 +52,7 @@ def test_validate_demotes_invalid_relation_types():
 
 
 def test_validate_keeps_valid_relation_types():
-    from app.ingestion.extractor import _validate
+    from app.knowledge.ingestion.extractor import _validate
     result = _validate({
         "entities": [],
         "relations": [
@@ -63,7 +63,7 @@ def test_validate_keeps_valid_relation_types():
 
 
 def test_validate_skips_non_dict_entities():
-    from app.ingestion.extractor import _validate
+    from app.knowledge.ingestion.extractor import _validate
     result = _validate({
         "entities": [
             "not a dict",
@@ -75,7 +75,7 @@ def test_validate_skips_non_dict_entities():
 
 
 def test_extract_from_chunk_parses_json():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response(
         '{"entities": [{"name": "网关", "label": "Product", "description": "d"}], "relations": []}'
@@ -87,7 +87,7 @@ def test_extract_from_chunk_parses_json():
 
 
 def test_extract_from_chunk_strips_markdown_fence():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response(
         '```json\n{"entities": [{"name": "X", "label": "Product", "description": "d"}], "relations": []}\n```'
@@ -98,7 +98,7 @@ def test_extract_from_chunk_strips_markdown_fence():
 
 
 def test_extract_from_chunk_returns_empty_on_invalid_json():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response("not json at all")
     with patch.object(extractor, "get_llm", return_value=llm):
@@ -107,7 +107,7 @@ def test_extract_from_chunk_returns_empty_on_invalid_json():
 
 
 def test_extract_from_chunk_returns_empty_on_llm_exception():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.side_effect = Exception("API down")
     with patch.object(extractor, "get_llm", return_value=llm):
@@ -116,7 +116,7 @@ def test_extract_from_chunk_returns_empty_on_llm_exception():
 
 
 def test_extract_from_chunk_returns_empty_on_non_dict():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response('[1, 2, 3]')  # 不是 dict
     with patch.object(extractor, "get_llm", return_value=llm):
@@ -125,7 +125,7 @@ def test_extract_from_chunk_returns_empty_on_non_dict():
 
 
 def test_extract_from_chunks_deduplicates_entities():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response(
         '{"entities": [{"name": "X", "label": "Product", "description": "d"}], "relations": []}'
@@ -136,7 +136,7 @@ def test_extract_from_chunks_deduplicates_entities():
 
 
 def test_extract_from_chunks_skips_invalid_label():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response(
         '{"entities": [{"name": "X", "label": "BAD"}, {"name": "Y", "label": "Feature"}], "relations": []}'
@@ -148,7 +148,7 @@ def test_extract_from_chunks_skips_invalid_label():
 
 
 def test_extract_from_chunks_skips_relation_missing_fields():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response(
         '{"entities": [], "relations": [{"from": "", "to": "B"}, {"from": "A", "to": "", "type": "HAS_FEATURE"}, {"from": "A", "to": "B", "type": "HAS_FEATURE"}]}'
@@ -159,8 +159,8 @@ def test_extract_from_chunks_skips_relation_missing_fields():
 
 
 def test_extract_from_chunks_demotes_unknown_relation():
-    from app.ingestion import extractor
-    from app.kg.schema import RelationType
+    from app.knowledge.ingestion import extractor
+    from app.knowledge.kg.schema import RelationType
     llm = MagicMock()
     llm.invoke.return_value = _make_response(
         '{"entities": [], "relations": [{"from": "A", "to": "B", "type": "WEIRD"}]}'
@@ -171,7 +171,7 @@ def test_extract_from_chunks_demotes_unknown_relation():
 
 
 def test_extract_from_chunks_calls_progress_cb():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response('{"entities": [], "relations": []}')
     calls = []
@@ -185,7 +185,7 @@ def test_extract_from_chunks_calls_progress_cb():
 
 
 def test_extract_from_chunks_progress_cb_exception_swallowed():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response('{"entities": [], "relations": []}')
     def bad_cb(done, total):
@@ -197,7 +197,7 @@ def test_extract_from_chunks_progress_cb_exception_swallowed():
 
 
 def test_extract_from_chunks_respects_max_chunks():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     llm = MagicMock()
     llm.invoke.return_value = _make_response('{"entities": [], "relations": []}')
     with patch.object(extractor, "get_llm", return_value=llm):
@@ -206,6 +206,6 @@ def test_extract_from_chunks_respects_max_chunks():
 
 
 def test_extract_from_chunks_empty_chunks():
-    from app.ingestion import extractor
+    from app.knowledge.ingestion import extractor
     out = extractor.extract_from_chunks([])
     assert out == {"entities": [], "relations": []}

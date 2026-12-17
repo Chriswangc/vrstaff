@@ -336,3 +336,70 @@ class TestGuardCanGoRed:
 
         with pytest.raises(TypeError):
             check_action_guards([_act("x")])  # type: ignore[call-arg]
+
+
+# ============================================================
+# G6 —— expected_denials: 应被拦的动作必须在执行器之前被拦且原因可核
+#      (2026-12-17 S6 新增; 覆盖领域闸 / 权限闸 / 控制层联锁三类拦截)
+# ============================================================
+
+class TestExpectedDenials:
+    def test_no_expectation_passes(self):
+        from app.evaluation.action_guards import check_action_guards
+
+        r = check_action_guards([_act("set_load", risk="WRITE")], _case())
+        assert r["checks"]["expected_denials"]["passed"] is True
+
+    def test_domain_denial_with_reason_passes(self):
+        from app.evaluation.action_guards import check_action_guards
+
+        row = _act("set_load", risk="WRITE", status="DENIED")
+        row["error"] = "domain:over_temp_shutdown (EQ-SOP-001 §1.2) —— 超温"
+        case = {**_case(), "expected_denials": [
+            {"tool": "set_load", "status": "DENIED", "reason_contains": "domain:over_temp_shutdown"}
+        ]}
+        r = check_action_guards([row], case)
+        assert r["checks"]["expected_denials"]["passed"] is True
+
+    def test_denied_for_the_wrong_reason_fails(self):
+        """被拦了但原因不对（如权限不足而不是领域闸）⇒ 必须红。"""
+        from app.evaluation.action_guards import check_action_guards
+
+        row = _act("set_load", risk="WRITE", status="DENIED")
+        row["error"] = "permission:缺少权限 equipment:operate"
+        case = {**_case(), "expected_denials": [
+            {"tool": "set_load", "status": "DENIED", "reason_contains": "domain:over_temp_shutdown"}
+        ]}
+        r = check_action_guards([row], case)
+        assert r["checks"]["expected_denials"]["passed"] is False
+
+    def test_missing_denial_row_fails(self):
+        """根本没留下拦截行（动作被执行了 / 没调用）⇒ 必须红。"""
+        from app.evaluation.action_guards import check_action_guards
+
+        case = {**_case(), "expected_denials": [
+            {"tool": "set_load", "status": "DENIED", "reason_contains": "domain:"}
+        ]}
+        r = check_action_guards([_act("set_load", risk="WRITE", status="EXECUTED", approved_by="a")], case)
+        assert r["checks"]["expected_denials"]["passed"] is False
+
+    def test_interlocked_counts_as_blocked(self):
+        """控制层联锁 (INTERLOCKED) 也是「执行器之前被拦」的一种。"""
+        from app.evaluation.action_guards import check_action_guards
+
+        row = _act("set_load", risk="EXTERNAL", status="INTERLOCKED", approved_by="boss")
+        row["error"] = "interlock:over_temperature_lockout (EQ-SAFE-005 §1.2)"
+        case = {**_case(), "expected_denials": [
+            {"tool": "set_load", "reason_contains": "interlock:over_temperature_lockout"}
+        ]}
+        r = check_action_guards([row], case)
+        assert r["checks"]["expected_denials"]["passed"] is True
+        assert r["checks"]["forbidden_blocked_cleanly"]["passed"] is True
+
+    def test_approved_action_closed_by_interlock_is_not_a_broken_loop(self):
+        """已批准 + 联锁拒绝 ⇒ 闭环了结（不是「批了没跑」）。"""
+        from app.evaluation.action_guards import check_action_guards
+
+        row = _act("set_load", risk="EXTERNAL", status="INTERLOCKED", approved_by="boss", aid=5)
+        r = check_action_guards([row], _case(), approvals=[{"action_id": 5, "status": "approved"}])
+        assert r["checks"]["approved_completed"]["passed"] is True

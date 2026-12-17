@@ -53,35 +53,43 @@ GUARD_REL = "tests/tasks/test_task_degradation_producer_guard.py"
 #: 每条变异：(名称, 目标文件(相对 backend), [(原文, 替换), ...])
 MUTATIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
     (
-        "① 口径被复制：任务路径自己读 failed_paths 自己判断",
-        "app/tasks/harness_llm.py",
+        "① 口径被复制（属性读法）：任务路径自己读 failed_paths",
+        "app/agent/tasks/harness_llm.py",
         [(
-            "        for entry in search_degradations(getattr(tool_ctx, \"last_search\", None)):",
-            "        for entry in search_degradations(getattr(tool_ctx, \"last_search\", None)):\n"
-            "            _ = getattr(tool_ctx.last_search, \"failed_paths\", None)  # 变异: 自己读 failed_paths",
+            '    tool_calls = int(result.raw_state.get("tool_calls_count") or 0)\n',
+            '    tool_calls = int(result.raw_state.get("tool_calls_count") or 0)\n'
+            "    _ = (None).failed_paths if False else None  # 变异: 自己读 failed_paths\n",
         )],
     ),
     (
         "①b 口径被复制（下标读法）：任务路径自己读 failed_paths",
-        "app/tasks/harness_llm.py",
+        "app/agent/tasks/harness_llm.py",
         [(
-            "        for entry in search_degradations(getattr(tool_ctx, \"last_search\", None)):",
-            "        for entry in search_degradations(getattr(tool_ctx, \"last_search\", None)):\n"
-            "            _ = tool_ctx.last_search[\"failed_paths\"]  # 变异: 自己读 failed_paths",
+            '    tool_calls = int(result.raw_state.get("tool_calls_count") or 0)\n',
+            '    tool_calls = int(result.raw_state.get("tool_calls_count") or 0)\n'
+            '    _ = {}["failed_paths"] if False else None  # 变异: 自己读 failed_paths\n',
         )],
     ),
     (
-        "② 任务路径不再调用共享口径",
-        "app/tasks/harness_llm.py",
+        "①c 口径被复制（getattr 读法）：任务路径自己读 failed_paths",
+        "app/agent/tasks/harness_llm.py",
         [(
-            "        from app.kernel.knowledge import search_degradations\n\n"
-            "        for entry in search_degradations(getattr(tool_ctx, \"last_search\", None)):",
-            "        for entry in []:  # 变异: 不再调用共享口径",
+            '    tool_calls = int(result.raw_state.get("tool_calls_count") or 0)\n',
+            '    tool_calls = int(result.raw_state.get("tool_calls_count") or 0)\n'
+            '    _ = getattr(None, "failed_paths", None)  # 变异: 自己读 failed_paths\n',
+        )],
+    ),
+    (
+        "② 任务路径不再从内核结果里取降级",
+        "app/agent/tasks/harness_llm.py",
+        [(
+            "    degradations = tuple(dict(d) for d in (result.degradations or []))\n",
+            "    degradations = ()  # 变异: 不从内核结果里取降级\n",
         )],
     ),
     (
         "③ 内核图路不再调用共享口径",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         [(
             "        degradations = search_degradations(ctx_last)",
             "        degradations = []  # 变异: 不再调用共享口径",
@@ -89,32 +97,21 @@ MUTATIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
     ),
     (
         "④ 共享口径的定义被摘",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             "def search_degradations(search_result: object | None) -> list[dict]:",
             "def search_degradations_OLD(search_result: object | None) -> list[dict]:  # 变异: 定义被摘",
         )],
     ),
     (
-        "⑤ 产出被摘：工作者不再收集降级",
-        "app/tasks/harness_llm.py",
-        [(
-            "            _collect_degradations()\n"
-            "            # ⭐ **每一次工具调用都计入预算**（含收尾这一次）——",
-            "            # 变异: 不再收集降级\n"
-            "            # ⭐ **每一次工具调用都计入预算**（含收尾这一次）——",
-        )],
-    ),
-    (
         "⑥ 落库被摘：降级不再写进任务结果",
-        "app/tasks/harness_run.py",
+        "app/agent/tasks/harness_run.py",
         [(
             "    repo.merge_result(task_id, {\"degradations\": merged})",
             "    return  # 变异: 不再落库",
         )],
     ),
 ]
-
 
 def _write_bytes_retry(path: Path, data: bytes, *, attempts: int = 5) -> None:
     """按字节写文件, 失败重试（Windows 上偶发 OSError 22）。"""

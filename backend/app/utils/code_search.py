@@ -233,6 +233,13 @@ def _validate_file_path(file_path: str, repo_path: str) -> Path:
     返回解析后的绝对路径。
     """
     repo_root = Path(repo_path).resolve()
+    # ⚠️ Windows 盘符路径在 POSIX 上 `Path.is_absolute()` 为 False ⇒
+    #   会把它当相对路径拼进仓库再报「文件不存在」（而不是拒绝）
+    #   ⇒ 跨平台显式识别盘符/UNC（`PureWindowsPath.is_absolute()`）。
+    from pathlib import PureWindowsPath
+
+    if file_path.startswith(("\\\\", "//")) or PureWindowsPath(file_path).is_absolute():
+        raise ValueError(f"absolute path 不允许: {file_path}")
     candidate = Path(file_path)
     if candidate.is_absolute():
         raise ValueError(f"absolute path 不允许: {file_path}")

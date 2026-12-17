@@ -251,33 +251,38 @@ def test_detects_one_mutation_claimed_by_two_cases():
     assert any("一对一" in p for p in problems), problems
 
 
-def test_allows_cross_file_sharing():
+def test_allows_cross_file_sharing(tmp_path):
     """⭐ 跨文件共享**不许**被误报（2026-10-24, 批次 7-V）。
 
-    ⭐ 为什么必须显式钉住这条: 同一个行为被两份守卫文件各自断言时
-    （例如「概览失败 → 显式错误态」在 officeScene 与 virtualOffice 里各有一条）,
+    ⭐ 为什么必须显式钉住这条: 同一个行为被两份守卫文件各自断言时,
     **一条**变异挂两个文件才是诚实的 —— 它在每个文件里各自证明了一件事。
     ⇒ 判据按**文件**分组（见 `_coverage_problems` ④）;
     ⇒ 而「跨文件共享必须被允许」这件事本身, 一旦判据被改回全局一对一
     就会**静默**把共享判成冲突 ⇒ 那时候清单会红, 但红的原因没人看得懂。
-    ⇒ 本条把"共享是合法的"钉成**可执行**的性质。
+
+    ⭐ 2026-12-16 S5: 旧版依赖 officeScene/virtualOffice 两份已删守卫文件的
+    真实共享条目; 现在自家夹具自带两份测试文件 + 一条挂两个文件的变异
+    (判据与产品内容解耦, 不再随某份守卫退役而失效)。
     """
-    manifest = _real_manifest()
-    a, b = "tests/officeScene.test.tsx", "tests/virtualOffice.test.tsx"
-    # 找一条**本来就**跨文件共享的变异（清单里同一 label 出现在两个文件里）
-    shared = next(
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    for name in ("a.test.tsx", "b.test.tsx"):
+        (tests_dir / name).write_text("it('共享用例', () => {})\n", encoding="utf-8")
+    manifest = {
+        "tests/a.test.tsx": {"共享用例": "跨文件共享变异"},
+        "tests/b.test.tsx": {"共享用例": "跨文件共享变异"},
+    }
+    entries = [
         (
-            label
-            for label in set(manifest[a].values()) & set(manifest[b].values())
-        ),
-        None,
-    )
-    assert shared, "清单里应当存在跨文件共享的变异（7-V 起有 5 条）"
-    # ⭐ 判据要**允许**这种共享 ⇒ 真清单（它本来就有 5 条共享）必须**不**报冲突。
-    problems = _coverage_problems(manifest, FRONTEND_ROOT, _real_entries())
-    assert not any("一对一" in p for p in problems), (
-        f"跨文件共享被误判成冲突: {problems}"
-    )
+            "跨文件共享变异",
+            tmp_path / "target.ts",
+            r"^a$",
+            "b",
+            ["tests/a.test.tsx", "tests/b.test.tsx"],
+        )
+    ]
+    problems = _coverage_problems(manifest, tmp_path, entries)
+    assert problems == [], f"跨文件共享被误判成冲突 / 夹具不干净: {problems}"
 
 
 def test_detects_unclaimed_mutation():

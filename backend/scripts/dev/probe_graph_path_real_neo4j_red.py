@@ -48,8 +48,8 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/kg/test_graph_path_real_neo4j_guard.py"
-IMPORTER_REL = "app/kg/pack_importer.py"
-GRAPH_TOOL_REL = "app/kernel/graph_tool.py"
+IMPORTER_REL = "app/knowledge/kg/pack_importer.py"
+GRAPH_TOOL_REL = "app/agent/kernel/graph_tool.py"
 
 
 def _node(cls: str, name: str) -> str:

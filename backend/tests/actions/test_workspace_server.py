@@ -11,7 +11,7 @@
   **切片 2 · 2d 之后**: server 的归属搬进了**领域包**
   （`packs/<id>/pack.yaml` 的 `tools.builtin[]`）⇒ 测试造一个声明了
   `tools.builtin: [workspace]` 的包，用**产品代码**
-  （`app.packs.toolbinding.builtin_server_config`）算出传输配置
+  （`app.agent.tools.toolbinding.builtin_server_config`）算出传输配置
   ⇒ 测试与产品走**同一条**代码路径。
 
 ⭐ 随 2d 删除的断言（**只服务于旧机制**，不是行为退化）
@@ -54,11 +54,11 @@ def seeded_workspace_server(tmp_db_path, tmp_path, monkeypatch):
       的包, 用**产品代码**（`builtin_server_config`）算出传输配置
       ⇒ 测试和产品走**同一条**代码路径, 不再自己拼一份配置。
     """
-    from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-    from app.packs.models import Employee, Pack
-    from app.packs.toolbinding import builtin_server_config
-    from app.retrieval.mcp_client import make_server_executor
-    from app.tasks import repo  # ensure_schema 见 app/tasks/repo.py
+    from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+    from app.packs.models import AgentSpec, Pack
+    from app.agent.tools.toolbinding import builtin_server_config
+    from app.agent.tools.mcp_client import make_server_executor
+    from app.agent.tasks import repo  # ensure_schema 见 app/agent/tasks/repo.py
 
     repo.ensure_schema()  # ⭐ task_actions / tasks 表不存在, 总线读幂等键会 OperationalError
     ws = tmp_path / "workspace"
@@ -79,8 +79,10 @@ def seeded_workspace_server(tmp_db_path, tmp_path, monkeypatch):
         id="it_support",
         name="IT 运维助手",
         builtin_tools=("workspace",),
-        employees=(
-            Employee(id="it_support", name="IT 服务台", tools=("workspace",)),
+        agents=(
+            AgentSpec(
+                id="it_support", name="IT 服务台", role="supervisor", tools=("workspace",)
+            ),
         ),
         root=str(tmp_path),
     )
@@ -115,7 +117,14 @@ def _invoke(seeded, ctx, tool, args, risk="WRITE"):
     ActionContext = seeded["ActionContext"]
     ActionRequest = seeded["ActionRequest"]
     action_scope = seeded["action_scope"]
-    bus = ActionBus(executor=seeded["executor"])
+    from app.agent.validation.action_gate import GateDecision
+
+    bus = ActionBus(
+        executor=seeded["executor"],
+        gate=lambda aid, a: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(aid)
+        ),
+    )
     with action_scope(ActionContext(**ctx)):
         return bus.invoke(
             ActionRequest(
@@ -125,6 +134,7 @@ def _invoke(seeded, ctx, tool, args, risk="WRITE"):
                 tool_name=tool,
                 args=args,
                 declared_risk=risk,
+                action_id=tool,
             )
         )
 
@@ -137,7 +147,7 @@ def test_pack_declared_binding_is_write_risk(seeded_workspace_server):
     ⭐ 风险档**只从 `config["risk"]` 取**（决策 27）⇒ 两处都要是 WRITE,
       否则 ActionBus 读的那份与界面显示的那份会漂。
     """
-    from app.packs.toolbinding import server_configs
+    from app.agent.tools.toolbinding import server_configs
 
     pack = seeded_workspace_server["pack"]
     bindings = {b.server_id: b for b in server_configs(pack)}
@@ -163,7 +173,7 @@ def test_binding_to_a_role_is_declared_in_the_pack(seeded_workspace_server):
       · `allowed_server_ids(pack, employee_id)` —— 某身份能用哪些 server
       两处必须**一致** ⇒ 界面上显示的绑定 = 实际能调用的 server。
     """
-    from app.packs.toolbinding import allowed_server_ids, bound_roles
+    from app.agent.tools.toolbinding import allowed_server_ids, bound_roles
 
     pack = seeded_workspace_server["pack"]
     roles = bound_roles(pack)

@@ -17,7 +17,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import UserContext, get_current_user
-from app.kg.queries import get_graph_for_visualization, get_node_detail
+from app.knowledge.kg.queries import get_graph_for_visualization, get_node_detail
 from app.permissions.retrieval_filter import compute_permitted_doc_ids
 from app.permissions.row_adapter import to_checkable_doc
 from app.permissions.user_dict import user_dict_for_permissions
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/graph", tags=["graph"])
 
 def _get_user_permitted_doc_ids(user: UserContext) -> set[str]:
     """计算当前用户的 permitted_doc_ids (全量文档 → 过滤)."""
-    from app.ingestion.ingest import list_documents as _list_docs
+    from app.knowledge.ingestion.ingest import list_documents as _list_docs
     all_docs = _list_docs()
     # 投影由 permissions.row_adapter 独占(ADR-0003)
     docs_for_perm = [

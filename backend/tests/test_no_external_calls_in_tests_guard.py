@@ -18,7 +18,7 @@
 
   旧架构: 权限语义守卫靠「哨兵」停在检索接缝处（`_RetrievalObserved`），
           外加 `hermetic(...)` 探针 + 扩展源清单替身。
-  新架构: 检索只有**一个**入口 —— `app/kernel/knowledge.py::search_documents`，
+  新架构: 检索只有**一个**入口 —— `app/agent/kernel/knowledge.py::search_documents`，
           它下面才是三条存储后端（向量库 / BM25 / 重排模型）。
           ⇒ 隔离点从"哨兵"搬到了**存储后端**：
              把这三条后端 patch 掉，就不可能碰到真 Milvus / 真索引 / 真模型。
@@ -72,9 +72,9 @@ STORAGE_SEAMS = (
     # ⭐ 切片 5.5：向量库端口由旧的 Milvus 封装换成 vector_store（pgvector）
     #   ⇒ 接缝名跟着实现走，否则这条守卫钉的是一个已不存在的目标
     #   （永远"缺 patch" ⇒ 恒红，或被改成通配后恒绿）。
-    "app.retrieval.vector_store.get_vector_store",
-    "app.retrieval.bm25.get_bm25",
-    "app.retrieval.reranker.rerank",
+    "app.knowledge.retrieval.vector_store.get_vector_store",
+    "app.knowledge.retrieval.bm25.get_bm25",
+    "app.knowledge.retrieval.reranker.rerank",
 )
 
 #: ⭐ 已随切片 1 下线的扩展源检索接口（第五路）。
@@ -122,7 +122,7 @@ def test_permissions_test_must_stub_the_storage_backends():
       ⇒ 覆盖矩阵的「唯一性」判据就废了。
 
     ⚠️ 为什么判据落在**存储后端**而不是"检索接缝"（切片 1 之前）:
-      新架构里检索只有一个入口（`app/kernel/knowledge.py::search_documents`），
+      新架构里检索只有一个入口（`app/agent/kernel/knowledge.py::search_documents`），
       而权限语义守卫**要真的跑它**（它验的就是检索层怎么用范围）⇒
       哨兵式的"停在接缝处"不再适用 ⇒ 隔离点下移到三条存储后端。
     """
@@ -184,8 +184,10 @@ def test_the_tripwire_actually_records_an_external_call():
         )
         try:
             # ⭐ 切片 2 (2d): 「扩展源清单」的真身是**领域包**
-            #   (`app.packs.toolbinding.server_configs`), 不再是 extensions 表。
-            from app.packs import toolbinding
+            #   (`app.agent.tools.toolbinding.server_configs`), 不再是 extensions 表。
+            # ⚠️ S4 目录重组后模块在 `app.agent.tools` ⇒ 旧路径 `app.packs.toolbinding`
+            #   已不存在（ImportError 会被下面 except 吞掉 ⇒ 探针记账为空 ⇒ 假红）。
+            from app.agent.tools import toolbinding
 
             toolbinding.server_configs(None)
         except ExternalCallBlocked:

@@ -149,7 +149,7 @@ class TestUserDisplayNameResolution:
 
 class TestActorNameResolution:
     def test_n3_user_prefixed_actor(self):
-        from app.tasks.display import resolve_actor_names
+        from app.agent.tasks.display import resolve_actor_names
 
         uid = _make_user("sunqi")
         out = resolve_actor_names([f"user:{uid}"])
@@ -159,7 +159,7 @@ class TestActorNameResolution:
 
     def test_n3_user_prefixed_actor_with_username(self):
         """user:<username> 也是历史形态之一。"""
-        from app.tasks.display import resolve_actor_names
+        from app.agent.tasks.display import resolve_actor_names
 
         _make_user("zhouba")
         out = resolve_actor_names(["user:zhouba"])
@@ -170,7 +170,7 @@ class TestActorNameResolution:
 
         ⚠ 若去 users 表里找, 一个恰好叫 "system" 的**人**会被显示成"系统"。
         """
-        from app.tasks.display import resolve_actor_names
+        from app.agent.tasks.display import resolve_actor_names
 
         out = resolve_actor_names(["system", "queue", "unknown"])
         assert out.get("system") == "系统"
@@ -178,23 +178,21 @@ class TestActorNameResolution:
         assert out.get("unknown") == "未知"
 
     def test_n3_employee_actor_resolves_to_display_name(self):
-        # ⚠️ 切片 1: 员工名册的唯一真相源是**领域包** ⇒ 指向
-        #   `app/packs/employees.py`（包 → 名册视图的只读派生）。
-        #   旧的 `app/domain/employees.py`（Python 岗位档案）随旧编排删除。
-        from app.packs.employees import load_employees
-        from app.tasks.display import resolve_actor_names
+        # ⭐ S4: 名册的唯一真相源是**领域包**（`packs/<id>/pack.yaml` 的 agents:）
+        #   `app/packs/employees.py` 已随旧员工机制删除。
+        from app.agent.tasks.display import resolve_actor_names
+        from app.packs.runtime import get_active_pack
 
-        specs = load_employees()
-        assert specs, "员工名册不该是空的 —— 否则这条守卫测不出东西"
-        eid = next(iter(specs))
-        expected = specs[eid].display_name
-        out = resolve_actor_names([f"employee:{eid}"])
-        assert out.get(f"employee:{eid}") == expected, (
-            f"employee:<id> 必须解析成员工显示名。实际: {out!r} 期望: {expected!r}"
+        agents = get_active_pack().agents
+        assert agents, "智能体名册不该是空的 —— 否则这条守卫测不出东西"
+        agent = agents[0]
+        out = resolve_actor_names([f"employee:{agent.id}"])
+        assert out.get(f"employee:{agent.id}") == agent.name, (
+            f"employee:<id> 必须解析成智能体显示名。实际: {out!r} 期望: {agent.name!r}"
         )
 
     def test_n3_unknown_actor_is_absent(self):
-        from app.tasks.display import resolve_actor_names
+        from app.agent.tasks.display import resolve_actor_names
 
         out = resolve_actor_names(["user:no_such_person_xyz", "employee:no_such_emp_xyz"])
         assert out == {}, f"认不出来的 actor 不得进映射(不编名字)。实际: {out!r}"
@@ -207,7 +205,7 @@ class TestActorNameResolution:
 
 def _task_with_approval(*, title: str = "报销差旅", requested_by: str = "u1"):
     """造一个任务 + 一条待审批动作 + 一张审批单。"""
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     tid = repo.create_task(
@@ -225,7 +223,7 @@ def _task_with_approval(*, title: str = "报销差旅", requested_by: str = "u1"
 
 class TestApprovalListCarriesTaskTitle:
     def test_n4_list_approvals_has_task_title(self, tmp_db_path):
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         _task_with_approval(title="采购显示器")
         rows = repo.list_approvals(status="pending")
@@ -236,7 +234,7 @@ class TestApprovalListCarriesTaskTitle:
 
     def test_n4_status_filter_still_applies_after_the_join(self, tmp_db_path):
         """⭐ JOIN 之后过滤条件**必须仍然生效**(否则待批页签会混进已批的单子)。"""
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid, _aid, approval_id = _task_with_approval(title="过滤检查")
         repo.decide_approval(
@@ -252,7 +250,7 @@ class TestApprovalListCarriesTaskTitle:
 
         少一条待办比显示半条更危险 —— 所以退化的是标题, 不是这一行。
         """
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         tid, _aid, _approval_id = _task_with_approval(title="会被删掉的任务")
         conn = repo._conn()
@@ -302,7 +300,7 @@ def _mock_driver(records, total):
 
 class TestGraphTotalNodeCount:
     def test_n6_stats_carry_total_node_count(self):
-        from app.kg import queries
+        from app.knowledge.kg import queries
 
         driver, _sess = _mock_driver(
             [{"src_id": "n1", "src_name": "支付网关", "src_labels": ["Product"], "dst_id": None,
@@ -322,7 +320,7 @@ class TestGraphTotalNodeCount:
         )
 
     def test_n6_not_truncated_when_all_loaded(self):
-        from app.kg import queries
+        from app.knowledge.kg import queries
 
         records = [
             {"src_id": "n1", "src_name": "a", "src_labels": ["Product"], "dst_id": None,
@@ -343,7 +341,7 @@ class TestGraphTotalNodeCount:
 
         0 会被界面读成"图谱是空的" —— 那正是"降级把故障伪装成正常"。
         """
-        from app.kg import queries
+        from app.knowledge.kg import queries
 
         sess = MagicMock()
         main_run = MagicMock()
@@ -366,7 +364,7 @@ class TestGraphTotalNodeCount:
 
         换一套谓词 = 两个口径互相顶替(一个按权限过滤, 另一个不过滤)。
         """
-        from app.kg import queries
+        from app.knowledge.kg import queries
 
         driver, sess = _mock_driver([], total=7)
         with patch.object(queries, "get_neo4j_driver", return_value=driver):
@@ -398,11 +396,11 @@ def _frontend_label_keys(block_name: str) -> set[str]:
 
 class TestFrontendLabelTablesCoverBackendVocabulary:
     def test_n7_action_status_labels_cover_every_backend_status(self):
-        """⭐ 动作状态文案表必须覆盖后端 app/actions/bus.py 的**全部**状态常量。
+        """⭐ 动作状态文案表必须覆盖后端 app/agent/actions/bus.py 的**全部**状态常量。
 
         少一个, 那个状态就会以英文原样漏到界面上(而同表"风险"列已是中文)。
         """
-        from app.actions import bus
+        from app.agent.actions import bus
 
         backend_statuses = {
             getattr(bus, name) for name in dir(bus) if name.startswith("STATUS_")

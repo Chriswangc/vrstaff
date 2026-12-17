@@ -298,14 +298,22 @@ ensure_env_file() {
         | head -n 1 | cut -d= -f2- | tr -d '\r\n' \
         | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
     if [ -z "$_jwt_secret" ]; then
-        _jwt_secret=$(python -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || true)
+        # ⚠️ 解释器名: macOS/Linux 常常只有 `python3` 没有 `python`
+        #   ⇒ 写死 `python` 会静默拿不到随机值/写不进去（guard: test_env_example_bootstrap_guard）。
+        local _py_cmd=""
+        if command -v python3 >/dev/null 2>&1; then
+            _py_cmd="python3"
+        elif command -v python >/dev/null 2>&1; then
+            _py_cmd="python"
+        fi
+        _jwt_secret=$("$_py_cmd" -c "import secrets; print(secrets.token_hex(32))" 2>/dev/null || true)
         if [ -z "$_jwt_secret" ]; then
             _jwt_secret=$(od -An -tx1 -N32 /dev/urandom 2>/dev/null | tr -d ' \n' || true)
         fi
         if [ -n "$_jwt_secret" ]; then
             # 用 python 改写而不是 sed: .env 可能是 CRLF, 且 sed 的转义在
             # Git Bash 与 Linux 上行为不一致 —— 这里要的是"改一行"这件事稳定。
-            python - "$ROOT/backend/.env" "$_jwt_secret" <<'PY' 2>/dev/null || true
+            "$_py_cmd" - "$ROOT/backend/.env" "$_jwt_secret" <<'PY' 2>/dev/null || true
 import io
 import re
 import sys
@@ -532,6 +540,22 @@ ensure_backend_venv() {
     ok "后端 Python 环境就绪"
 }
 
+# L1 工业数据底座种子（设备台账 / 测点 / 报警 / 工单 / 运行态；幂等）
+seed_equipment_ops_data() {
+    local PY
+    PY="$(venv_python)"
+    if [ -z "$PY" ]; then
+        warn "venv 未创建，跳过设备运维数据种子"
+        return 0
+    fi
+    info "写入设备运维 L1 数据（equipment_ops；幂等）..."
+    if (cd "$ROOT/backend" && "$PY" scripts/seed_equipment_ops.py); then
+        ok "设备运维数据种子完成"
+    else
+        warn "设备运维数据种子失败 —— 工业数据查询与演示可能不可用"
+    fi
+}
+
 # 检查 Neo4j 里是否已有数据，没有才执行种子导入
 seed_if_needed() {
     local force="${1:-false}"
@@ -549,6 +573,7 @@ seed_if_needed() {
         fi
         if [ "$count" != "0" ] && [ "$count" != "-1" ]; then
             ok "知识图谱已有 $count 个节点，跳过种子导入（强制重导: ./start.sh seed）"
+            seed_equipment_ops_data
             return 0
         fi
     fi
@@ -556,12 +581,14 @@ seed_if_needed() {
     info "导入知识图谱 + 向量数据..."
     if (cd "$ROOT/backend" && "$PY" -m data.seed_data); then
         ok "数据导入完成"
+        seed_equipment_ops_data
     else
         # ⚠️ 2026-11-06 (8-AH): seed 退出码 1 现在区分两种失败 —— 模块崩了 或
         #   向量路未建成(faqs 回读不等, 8-AG §210 的显式报错出口)。两种都
         #   "warn 但继续启动"(运行时 BM25 降级哲学不变), 但必须说真话。
         warn "数据导入未完全成功 —— 检索可能降级或不可用 (详见上方 [seed] 日志)"
         warn "后端/前端仍会继续启动；修复后强制重导: ./start.sh seed"
+        seed_equipment_ops_data
     fi
 }
 

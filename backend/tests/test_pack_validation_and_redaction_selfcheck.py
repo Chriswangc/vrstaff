@@ -65,13 +65,29 @@ def test_invalid_pack_is_rejected_with_field_level_reason() -> None:
 
     # ⭐ 夹具里埋的问题必须被**逐条**指出 ——
     #   只报"包不合法"的话，实施人员得自己回去找哪一行写错了。
+    # ⚠️ loader 的契约（2026-12-16 评审修复）：schema 不过时**不跑**语义校验
+    #   ⇒ 本夹具只验 schema 层字段级报错；语义层报错见下一条用例的独立夹具。
     fields = {e.field for e in errors.field_errors}
     for expected in (
         "name",
         "welcome.description",
+    ):
+        assert expected in fields, (
+            f"期望报出字段 {expected!r}，实际报了: {sorted(fields)}"
+        )
+
+
+def test_semantic_invalid_pack_reports_field_level_reasons() -> None:
+    """schema 合法但语义不合法 ⇒ 语义层逐条报出字段（条款/委派白名单）。"""
+    from app.packs.loader import PackErrors, load_pack
+
+    errors = load_pack("tests/fixtures/packs/semantic_invalid_pack")
+    assert isinstance(errors, PackErrors), f"语义不合法包竟然被接受: {errors!r}"
+    fields = {e.field for e in errors.field_errors}
+    for expected in (
         "safety.notices[0].keywords",
         "safety.notices[1].id",
-        "employees[0].handoff_to[0]",
+        "agents[0].can_dispatch[0]",
     ):
         assert expected in fields, (
             f"期望报出字段 {expected!r}，实际报了: {sorted(fields)}"
@@ -104,8 +120,8 @@ def test_redaction_must_mask_vectors_are_enforced_at_startup() -> None:
     from app.packs.models import Pack
     from app.packs.redaction import compile_rules, verify_must_mask
 
-    pack = load_pack("packs/it_support")
-    assert isinstance(pack, Pack), f"IT 包加载失败:\n{pack}"
+    pack = load_pack("packs/equipment_ops")
+    assert isinstance(pack, Pack), f"工业包加载失败:\n{pack}"
 
     rules = compile_rules(pack.safety.redaction.rules)
     failed = verify_must_mask(rules, pack.safety.redaction.must_mask)
@@ -134,13 +150,13 @@ def test_startup_selfcheck_rejects_pack_with_unmaskable_vector(tmp_path: Path) -
 
 
 def test_startup_selfcheck_accepts_the_real_it_pack() -> None:
-    """IT 包必须能通过启动期自检（否则整个包起不来）。"""
+    """工业包必须能通过启动期自检（否则整个包起不来）。"""
     from app.packs.loader import load_pack
     from app.packs.models import Pack
     from app.packs.redaction import assert_redaction_ok, compile_rules
 
-    pack = load_pack("packs/it_support")
-    assert isinstance(pack, Pack), f"IT 包加载失败:\n{pack}"
+    pack = load_pack("packs/equipment_ops")
+    assert isinstance(pack, Pack), f"工业包加载失败:\n{pack}"
 
     rules = compile_rules(pack.safety.redaction.rules)
     assert_redaction_ok(pack.id, rules, pack.safety.redaction.must_mask)
@@ -157,7 +173,7 @@ def test_sensitive_digits_are_not_left_in_the_answer(tmp_path: Path) -> None:
     from app.packs.models import Pack
     from app.packs.redaction import compile_rules
 
-    pack = load_pack("packs/it_support")
+    pack = load_pack("packs/equipment_ops")
     assert isinstance(pack, Pack)
 
     rules = compile_rules(pack.safety.redaction.rules)

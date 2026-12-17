@@ -160,7 +160,7 @@ class TestKernelReadsAnswerFromMessages:
 
     def test_kernel_state_has_no_agent_outputs_key(self):
         """⭐ 状态里**没有** `agent_outputs` 键（消息流是唯一事实来源）。"""
-        from app.kernel.state import KernelState
+        from app.agent.kernel.state import KernelState
 
         assert "agent_outputs" not in KernelState.__annotations__, (
             "KernelState 里不该再有 agent_outputs —— "

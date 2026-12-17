@@ -207,8 +207,8 @@ def _install():
 #: 这里登记**内核**模块 —— 清 sys.modules 的条件是 `name.startswith("app."")`,
 #: 本表只是把"必须每次重建的模块"显式列出来给人看。
 _REAL_APP_MODULES = [
-    "app.kernel.state", "app.kernel.graph", "app.kernel.tools",
-    "app.kernel.knowledge", "app.kernel.safety",
+    "app.agent.kernel.state", "app.agent.kernel.graph", "app.agent.tools.builtin",
+    "app.agent.kernel.knowledge", "app.agent.kernel.safety",
 ]
 
 #: ⭐ 当前生效的隔离目标 (由 _isolate_runtime_paths 填写)。
@@ -481,7 +481,7 @@ def trace_db():
 #   "要不要真跑扩展源"。
 #   ⚠️ 这段是**历史**: 第五路随切片 1 下线, extensions 表与它的种子随
 #     切片 2 · 2d 下线 ⇒ 清单的真身换成了**领域包**
-#     （`app.packs.toolbinding.server_configs(pack)`）
+#     （`app.agent.tools.toolbinding.server_configs(pack)`）
 #     ⇒ 局部闸门的名字也跟着换（`no_extensions` → `no_domain_servers`）。
 #   但**症状不变**: 清单非空 ⇒ 逐个真跑 ⇒ 每个拉起一个 **stdio 子进程**。
 #
@@ -544,7 +544,7 @@ def pytest_configure(config):  # noqa: ARG001
     """会话开始时装探针。
 
     ⚠️ 必须在**任何 app 模块被 import 之前**装:
-      `app/retrieval/mcp_client.py` 的三处 `from mcp.client.stdio import
+      `app/agent/tools/mcp_client.py` 的三处 `from mcp.client.stdio import
       stdio_client` 都在**函数体内** ⇒ 调用时才解析 ⇒ 只要装得够早就拦得住。
     """
     if _mcp_guard is not None:

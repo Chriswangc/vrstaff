@@ -63,16 +63,8 @@ const SPACING_PROPS = new Set([
  *   另一档归到刻度) ⇒ 登记时要用**归位后**的值, 否则这条登记会判成"悬空"。
  */
 const EXCEPTIONS: Record<string, string> = {
-  'office.css:.office-nameplate:gap:1px':
-    '办公室名牌: 名牌是"名字 + 状态"两行, 1px 是**发丝线级**的行距 —— 改成 0 会让两行粘在一起, 改成 4px 会把名牌撑高一倍 (名牌高度参与工位排布) ⇒ 保留 1px',
-  'office.css:.office-drawer-duties:padding-left:1.2em':
-    '抽屉里的职责列表是**缩进**: 1.2em 是"一个半字符"的语义缩进, 跟着字号走才是对的 (写死 px 会在大字号下缩进不够) ⇒ 相对单位保留',
   'shell.css:.msgdock-sr:margin:-1px':
     '仅供读屏的视觉隐藏元素: 经典的 "1px 负边距藏起来但保留可聚焦" 写法 ⇒ 改成 0 会让它在页面上露 1px',
-  'views/app.css:.app-view-loading:padding-top:120px':
-    '首屏懒加载占位的**让位高度**: 120px 是"把加载指示器推到视觉中线附近"的位移, 不是元素之间的间距 ⇒ 刻度表里没有对应档, 硬套到 48px 会让占位跑到顶���',
-  'views/employees.css:.employees-roster-chip:padding:1px var(--space-2)':
-    '花名册的能力标签: 1px 垂直内边距让它与 1px 描边对齐 (12px 字号 + 1px×2 = 14px) ⇒ 改成 0 会与描边错开',
   'views/knowledge.css:.knowledge-graph-drawer-loading:padding-top:80px':
     '知识图谱抽屉的**让位高度**: 80px 是"把内容推到抽屉上部、下面留空"的位移, 不是间距 ⇒ 刻度表里没有对应档, 硬套到 48px 会让内容上移一大截',
 }

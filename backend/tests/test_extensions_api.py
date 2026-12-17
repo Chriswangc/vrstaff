@@ -138,9 +138,16 @@ def _write_pack(
         "id": pack_id,
         "name": f"夹具包 {pack_id}",
         "description": "拓展只读守卫用的夹具包",
-        "employees": [
-            {"id": role_id, "name": f"夹具岗位 {role_id}", "tools": list(tools)}
-            for role_id, tools in roles
+        # ⚠️ S4：名册字段升级为 `agents:`（第一名为 supervisor，其余 specialist）
+        "welcome": {"title": "夹具包", "description": "拓展只读守卫夹具包的欢迎说明"},
+        "agents": [
+            {
+                "id": role_id,
+                "name": f"夹具岗位 {role_id}",
+                "role": "supervisor" if i == 0 else "specialist",
+                "tools": list(tools),
+            }
+            for i, (role_id, tools) in enumerate(roles)
         ],
         "tools": {
             "mcp_servers": [
@@ -289,7 +296,7 @@ def test_row_carries_the_four_facts_of_decision_49(auth_client):
 def test_bound_roles_come_from_the_pack(auth_client):
     """⭐ 「绑定岗位」= 包里**声明了它**的岗位（决策 44 的 `employees[].tools`）。"""
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import bound_roles
+    from app.agent.tools.toolbinding import bound_roles
 
     client, headers = auth_client
     rows = client.get("/api/extensions", headers=headers).json()["extensions"]
@@ -304,7 +311,7 @@ def test_bound_roles_come_from_the_pack(auth_client):
 def test_risk_comes_from_the_transport_config(auth_client):
     """⭐ 风险档**只有一份**：传输配置里那一份（ActionBus 真正读的那份）。"""
     from app.packs.runtime import get_active_pack
-    from app.packs.toolbinding import server_configs
+    from app.agent.tools.toolbinding import server_configs
 
     client, headers = auth_client
     rows = client.get("/api/extensions", headers=headers).json()["extensions"]
@@ -403,7 +410,7 @@ def test_probe_records_conclusion_and_list_shows_it(auth_client, monkeypatch):
     ⚠️ 为什么探活要落库（而不是现算）：探活要**起子进程 / 发请求** ⇒
       现算的话打开拓展页就得等 N 个 server 依次起来（旧实现实测卡数秒）。
     """
-    import app.retrieval.mcp_client as mcp_mod
+    import app.agent.tools.mcp_client as mcp_mod
 
     async def _fake_probe(config):
         return {"ok": True, "tools": ["search_code"], "error": None}
@@ -430,7 +437,7 @@ def test_probe_records_conclusion_and_list_shows_it(auth_client, monkeypatch):
 
 def test_probe_failure_is_reported_as_error(auth_client, monkeypatch):
     """探活失败 ⇒ `error`（不是"未检测"，也不是"运行中"）。"""
-    import app.retrieval.mcp_client as mcp_mod
+    import app.agent.tools.mcp_client as mcp_mod
 
     async def _fake_probe(config):
         return {"ok": False, "tools": [], "error": "连不上"}
@@ -506,7 +513,7 @@ def test_status_endpoint_active_counts_only_probed_through(
     ⚠️ 这两个口径混起来 ⇒ 面板上写着"3 个在跑"，实际一个都没测过。
       ⇒ 用**两个** server 的夹具包：探活一个 ⇒ active 必须是 1（不是 2）。
     """
-    import app.retrieval.mcp_client as mcp_mod
+    import app.agent.tools.mcp_client as mcp_mod
 
     async def _fake_probe(config):
         return {"ok": True, "tools": ["tool_a"], "error": None}

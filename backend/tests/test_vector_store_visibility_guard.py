@@ -36,7 +36,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
-from app.retrieval import vector_store as vs
+from app.knowledge.retrieval import vector_store as vs
 
 
 class _FakeCursor:

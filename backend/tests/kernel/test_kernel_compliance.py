@@ -35,7 +35,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 def _api():
-    from app.kernel import safety
+    from app.agent.kernel import safety
 
     return safety
 
@@ -215,8 +215,8 @@ def test_empty_upstream_answer_still_gets_the_always_notice():
     ⭐ 这是承重墙最容易漏的一格：空答案走的是"降级路径"，
        而降级路径经常绕过合规层 ⇒ 用户收到一段裸兜底。
     """
-    from app.kernel.graph import NO_RESULT_TEXT, safety_node
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.graph import NO_RESULT_TEXT, safety_node
+    from app.agent.kernel.state import create_kernel_state
 
     pack = _pack()
     state = create_kernel_state("问题")

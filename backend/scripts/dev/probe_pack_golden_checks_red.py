@@ -111,7 +111,7 @@ MUTATIONS = [
         "条款判据与合规层脱钩（改成严格相等，不 strip）",
         "app/evaluation/pack_golden.py",
         [(
-            "    from app.kernel.safety import contains_notice\n"
+            "    from app.agent.kernel.safety import contains_notice\n"
             "\n"
             "    return contains_notice(answer, text)\n",
             "    return text.strip() == answer.strip()  # 变异: 不再复用合规层语义\n",

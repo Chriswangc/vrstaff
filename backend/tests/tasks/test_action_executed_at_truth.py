@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def _repo(tmp_db_path):
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     return repo
@@ -58,6 +58,13 @@ def _task(repo, employee_id="hr_assistant", created_by="u1"):
     )
 
 
+def _stub_gate(action_id, args):
+    """领域校验闸替身：本文件只验 executed_at 账本事实，不验领域规则。"""
+    from app.agent.validation.action_gate import GateDecision
+
+    return GateDecision(allowed=True, status="OK", reason="stub", action_id=str(action_id))
+
+
 def _invoke(
     repo,
     task_id,
@@ -70,9 +77,9 @@ def _invoke(
     approved_by=None,
 ):
     """走一次动作总线, 返回 outcome。"""
-    from app.actions.bus import ActionBus, ActionRequest
+    from app.agent.actions.bus import ActionBus, ActionRequest
 
-    bus = ActionBus(executor=lambda t, a: "OK-1")
+    bus = ActionBus(executor=lambda t, a: "OK-1", gate=_stub_gate)
     out = bus.invoke(
         ActionRequest(
             task_id=task_id,
@@ -80,6 +87,7 @@ def _invoke(
             args=args,
             server_id=server,
             declared_risk=risk,
+            action_id="probe_action",
             requested_by="u1",
             task_status=task_status,
             approved_by=approved_by,
@@ -144,7 +152,7 @@ def test_rejected_action_has_no_executed_at_after_the_approval_is_rejected(tmp_d
     于是"被拒的动作"在账本里看起来执行过 —— 而"它没执行"
     恰恰是拒绝这条路径要证明的事。
     """
-    from app.actions.resume import resume_after_decision
+    from app.agent.actions.resume import resume_after_decision
 
     repo = _repo(tmp_db_path)
     tid = _task(repo)
@@ -215,13 +223,13 @@ def test_low_risk_action_is_executed_at_insert_and_has_executed_at(tmp_db_path):
 
 def test_approved_action_gets_executed_at_after_it_really_runs(tmp_db_path):
     """E4: 审批通过后真正执行 ⇒ 执行时间由 finish_action 补上。"""
-    from app.actions.bus import ActionBus, ActionRequest
+    from app.agent.actions.bus import ActionBus, ActionRequest
 
     repo = _repo(tmp_db_path)
     tid = _task(repo)
 
     seen: list[str] = []
-    bus = ActionBus(executor=lambda t, a: seen.append(t) or "OK-2")
+    bus = ActionBus(executor=lambda t, a: seen.append(t) or "OK-2", gate=_stub_gate)
     out = bus.invoke(
         ActionRequest(
             task_id=tid,
@@ -229,6 +237,7 @@ def test_approved_action_gets_executed_at_after_it_really_runs(tmp_db_path):
             args={"amount": 7},
             server_id="ext_probe",
             declared_risk="DESTRUCTIVE",
+            action_id="probe_action",
             requested_by="u1",
             task_status="EXECUTING",
         )
@@ -247,6 +256,7 @@ def test_approved_action_gets_executed_at_after_it_really_runs(tmp_db_path):
             args={"amount": 7},
             server_id="ext_probe",
             declared_risk="DESTRUCTIVE",
+            action_id="probe_action",
             requested_by="u1",
             approved_by="boss",
             task_status="EXECUTING",

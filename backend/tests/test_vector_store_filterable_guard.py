@@ -39,7 +39,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from app.retrieval import vector_store as vs
+from app.knowledge.retrieval import vector_store as vs
 from app.storage.ports import build_where_clause
 
 #: 权限相关字段 —— 这些必须能被 where 过滤, 否则权限下推形同虚设。

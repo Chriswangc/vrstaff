@@ -1,15 +1,15 @@
 {
   "backend_e2e": {
-    "cases": 75,
+    "cases": 55,
     "cases_source": "pytest tests_e2e/ --collect-only -q",
-    "files": 12,
-    "lines": 4500
+    "files": 10,
+    "lines": 3838
   },
   "backend_unit": {
-    "cases": 3777,
+    "cases": 3826,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
-    "files": 355,
-    "lines": 85131
+    "files": 359,
+    "lines": 87282
   },
   "domain_literals": {
     "details": [],
@@ -17,17 +17,17 @@
     "hits": 0
   },
   "eval_suites": {
-    "answer_text_pack": 48,
-    "task_action_repo": 9
+    "answer_text_pack": 14,
+    "task_action_repo": 14
   },
   "frontend_e2e": {
-    "files": 51,
-    "lines": 13766
+    "files": 15,
+    "lines": 2830
   },
   "frontend_unit": {
-    "files": 133,
-    "lines": 27109,
-    "static_cases": 1251
+    "files": 102,
+    "lines": 17761,
+    "static_cases": 839
   },
   "judgment_layer": {
     "product_lines": 0,
@@ -38,8 +38,8 @@
     "edges": 5
   },
   "mutation_matrix": {
-    "total": 937,
-    "wall": 101
+    "total": 734,
+    "wall": 72
   },
-  "state_keys": 21
+  "state_keys": 25
 }

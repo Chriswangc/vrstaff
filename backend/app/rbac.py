@@ -51,13 +51,13 @@ _SYSTEM_ROLE_PERMS: dict = {
         # 动作执行权: 驱动任务运行器 / 巡检排空队列。与 action:approve
         # 分离 —— 计划 §3 的第四个权限位, 补齐于实施验证(此前只定义了三个)。
         "action:execute",
-        # ⭐ 自定义工作流的管理权（建/改/停用/删工作流定义）。
-        #   与 task:create 同口径给 editor —— 能建任务的人就能编工作流;
-        #   审批权仍然只归 admin（安全属性不变）。
-        "workflow:manage",
-        # ⭐ 本体（AO 旁路）的管理权：改术语 / 属性 / rules / tags / zones /
-        #   连接 / 触发生成 / 导入导出。与 workflow:manage 同口径给 editor ——
-        #   本体编辑是**内容维护**，不是审批。
+        # ⭐ 设备运维域（L1 设备台账 / 工单工具与写操作）两档：
+        #   equipment:read  = 只读设备/测点/报警/工单查询；
+        #   equipment:operate = 检修工单/报警确认/停机复机等写操作（仍受领域闸与审批闸约束）。
+        "equipment:read",
+        "equipment:operate",
+        # ⭐ L2 本体契约的读/写两档（对象/关系/约束/动作/状态/对齐复核）。
+        #   本体编辑是**内容维护**，不是审批 ⇒ 与 admin 同口径给 editor。
         "ontology:read",
         "ontology:manage",
     },
@@ -74,9 +74,10 @@ _SYSTEM_ROLE_PERMS: dict = {
         "task:read",
         "task:create",
         "action:execute",
-        # ⭐ 自定义工作流的管理权（与 task:create 同口径）。
-        #   ⚠️ 刻意**不给** action:approve —— 审批权与执行权分离不变。
-        "workflow:manage",
+        # ⭐ 设备运维域两档（与 admin 同口径；写操作仍受领域闸与审批闸约束，
+        #   ⚠️ 刻意**不给** action:approve —— 审批权与执行权分离不变）。
+        "equipment:read",
+        "equipment:operate",
         # ⭐ 本体两档（与 admin 同口径, 见上面 admin 段的说明）:
         #   本体编辑是**内容维护**不是审批 ⇒ editor 能读也能改。
         "ontology:read",

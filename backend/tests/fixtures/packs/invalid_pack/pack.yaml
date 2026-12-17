@@ -15,7 +15,9 @@
 #   ① name 为空                  → 包必须有名字
 #   ② welcome 缺 description     → 空态说明来自包，缺了界面就是空的
 #   ③ 条件条款缺 keywords        → 没有兜底路径，模型没附上就没人补
-#   ④ 岗位转交给不存在的目标       → 转交会指向空气
+#   ④ 主管分派给不存在的专家       → 委派会指向空气
+#
+# ⚠️ S4：名册字段从 `employees` 升级为 `agents`（job handoff → 委派白名单）。
 #
 # ⚠️⚠️ 别"顺手把它改成合法的"：这个文件的**价值就是它不合法**。
 #   有人为了"让测试过"而修好它 ⇒ 守卫失去意义，而且**看不出发生了什么**。
@@ -40,11 +42,14 @@ safety:
   transfer:
     handoff_text: 正在为您转接。
 
-employees:
+agents:
+  - id: ghost_lead
+    name: 幽灵主管
+    role: supervisor
+    can_dispatch:
+      - nonexistent_target
   - id: ghost_worker
     name: 幽灵岗位
-    handoff_to:
-      - nonexistent_target
 
 eval:
   golden_set: eval/golden.yaml

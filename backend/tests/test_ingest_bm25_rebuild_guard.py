@@ -37,8 +37,8 @@
 
 import logging
 
-from app.ingestion import ingest as ing
-from app.retrieval.bm25 import BM25Index
+from app.knowledge.ingestion import ingest as ing
+from app.knowledge.retrieval.bm25 import BM25Index
 from app.storage.ports import COLLECTION_FAQS, COLLECTION_USER_DOCUMENTS
 
 
@@ -107,7 +107,7 @@ class TestRebuildNeverOverwritesWithEmpty:
 
         monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreAllRaises())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
-        with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
+        with caplog.at_level(logging.ERROR, logger="app.knowledge.ingestion.ingest"):
             ing._rebuild_bm25()
 
         assert path.stat().st_size == before, "索引被改动了 —— 读不到数据时不得覆盖"
@@ -128,7 +128,7 @@ class TestRebuildNeverOverwritesWithEmpty:
         path = _seed_existing_index(tmp_path)
         monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreAllRaises())
         monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
-        with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
+        with caplog.at_level(logging.ERROR, logger="app.knowledge.ingestion.ingest"):
             ing._rebuild_bm25()
         assert any("BM25 重建中止" in r.getMessage() for r in caplog.records), \
             "中止必须报 ERROR, 不能只 print"
@@ -161,7 +161,7 @@ class TestRebuildStillWorksNormally:
         """
         path = _seed_existing_index(tmp_path)
         before = path.stat().st_size
-        with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
+        with caplog.at_level(logging.ERROR, logger="app.knowledge.ingestion.ingest"):
             monkeypatch.setattr(ing, "get_vector_store", lambda: _StorePartial())
             monkeypatch.setattr(ing.settings, "BM25_INDEX_PATH", str(path))
             ing._rebuild_bm25()
@@ -204,7 +204,7 @@ class TestRebuildInvalidatesProcessCache:
     """
 
     def test_rebuild_invalidates_cache(self, tmp_path, monkeypatch):
-        from app.retrieval import bm25 as bm25_mod
+        from app.knowledge.retrieval import bm25 as bm25_mod
 
         path = _seed_existing_index(tmp_path)
         monkeypatch.setattr(ing, "get_vector_store", lambda: _StoreOK())
@@ -222,7 +222,7 @@ class TestRebuildInvalidatesProcessCache:
         )
 
     def test_invalidate_is_idempotent(self):
-        from app.retrieval import bm25 as bm25_mod
+        from app.knowledge.retrieval import bm25 as bm25_mod
 
         bm25_mod.invalidate_bm25_cache()
         bm25_mod.invalidate_bm25_cache()
@@ -251,7 +251,7 @@ class TestRebuildVerifiesArtifact:
 
         monkeypatch.setattr(ing.BM25Index, "load", staticmethod(_empty_load))
 
-        with caplog.at_level(logging.ERROR, logger="app.ingestion.ingest"):
+        with caplog.at_level(logging.ERROR, logger="app.knowledge.ingestion.ingest"):
             ing._rebuild_bm25()
 
         assert any("回读校验失败" in r.getMessage() for r in caplog.records), \

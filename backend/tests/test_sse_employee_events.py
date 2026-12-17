@@ -69,7 +69,7 @@ def _run_stream(monkeypatch, tmp_db_path, *, task_id, graph_updates=(), yield_to
        **源模块**上; 打 chat 模块上的同名属性会 AttributeError。
     """
     from app.api import chat
-    from app.kernel import router as kernel_router
+    from app.agent.kernel import router as kernel_router
 
     async def _fake_iter(graph, state, config=None):
         for kind, name, out in graph_updates:
@@ -206,11 +206,11 @@ class TestApprovalRequiredPayload:
         "我还有多久不批就作废了"的唯一依据。
         """
         # ⭐ 切片 2 · 2d：server 配置来自**领域包**（不再是 extensions 表）
-        #   ⇒ 打桩点搬到 `app.packs.toolbinding.server_binding`。
-        import app.packs.toolbinding as binding_mod
-        from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+        #   ⇒ 打桩点搬到 `app.agent.tools.toolbinding.server_binding`。
+        import app.agent.tools.toolbinding as binding_mod
+        from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
         from app.api.chat import _action_sse_events
-        from app.tasks import repo
+        from app.agent.tasks import repo
 
         repo.ensure_schema()
         task_id = repo.create_task(title="t", employee_id="finance", source="manual")
@@ -224,22 +224,23 @@ class TestApprovalRequiredPayload:
                 "Binding", (), {"server_id": sid, "config": {}, "error": ""}
             )(),
         )
-        import app.retrieval.mcp_client as mcp_mod
+        import app.agent.tools.mcp_client as mcp_mod
 
         monkeypatch.setattr(mcp_mod, "make_server_executor", lambda cfg: (lambda t, a: "ok"))
 
         seen: list[dict] = []
         ctx = ActionContext(task_id=task_id, requested_by="demo")
-        from app.actions.bus import action_sink
+        from app.agent.actions.bus import action_sink
 
         with action_sink(seen.append):
             with action_scope(ctx):
                 ActionBus(executor=lambda t, a: "ok").invoke(
                     ActionRequest(
                         task_id=task_id,
-                        tool_name="submit_reimbursement",
-                        args={},
-                        server_id="finance_server",
+                        tool_name="mcp_work_order_ops_create_work_order",
+                        action_id="create_work_order",
+                        args={"asset_no": "EQ-0001", "type": "故障检修", "priority": "P2"},
+                        server_id="work_order_ops",
                         declared_risk="EXTERNAL",
                         requested_by="demo",
                     )

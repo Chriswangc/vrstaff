@@ -122,13 +122,13 @@ def test_multiple_conditions_are_anded_with_params_in_order():
 
 
 # ============================================================
-# 向量字面量与元数据拆分（app/retrieval/vector_store.py）
+# 向量字面量与元数据拆分（app/knowledge/retrieval/vector_store.py）
 # ============================================================
 
 
 def test_vector_literal_keeps_full_precision():
     """⭐ 截断精度会让不同块的向量变得几乎一样 ⇒ 召回排序失真。"""
-    from app.retrieval.vector_store import _to_vector_literal
+    from app.knowledge.retrieval.vector_store import _to_vector_literal
 
     v = [0.123456789012345, 1e-9, 0.5]
     literal = _to_vector_literal(v)
@@ -139,7 +139,7 @@ def test_vector_literal_keeps_full_precision():
 
 def test_vector_literal_shape_is_parsable_by_pgvector():
     """pgvector 的文本输入格式：[x,y,z]，逗号分隔、无空格。"""
-    from app.retrieval.vector_store import _to_vector_literal
+    from app.knowledge.retrieval.vector_store import _to_vector_literal
 
     literal = _to_vector_literal([1.0, -0.5, 0.25])
     assert literal == "[1.0,-0.5,0.25]"
@@ -147,7 +147,7 @@ def test_vector_literal_shape_is_parsable_by_pgvector():
 
 def test_split_metadata_puts_permission_columns_in_real_columns():
     """⭐ 权限维度必须落**真列**（可过滤、可索引），其余进 jsonb 兜底。"""
-    from app.retrieval.vector_store import _split_metadata
+    from app.knowledge.retrieval.vector_store import _split_metadata
 
     cols, rest = _split_metadata(
         {
@@ -168,7 +168,7 @@ def test_split_metadata_puts_permission_columns_in_real_columns():
 
 def test_row_to_vector_row_shape():
     """行式结果的四要素：id / document / distance / metadata。"""
-    from app.retrieval.vector_store import _row_to_vector_row
+    from app.knowledge.retrieval.vector_store import _row_to_vector_row
 
     row = (
         "d1_chunk_0",
@@ -211,8 +211,8 @@ def _imported_modules(path: Path) -> set[str]:
 @pytest.mark.parametrize(
     "rel",
     [
-        "app/retrieval/vector_store.py",
-        "app/kernel/knowledge.py",
+        "app/knowledge/retrieval/vector_store.py",
+        "app/agent/kernel/knowledge.py",
         "app/storage/ports.py",
     ],
 )

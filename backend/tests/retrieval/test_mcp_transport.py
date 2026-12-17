@@ -41,7 +41,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 class TestTimeoutConstruction:
     def test_action_default_is_much_longer_than_read_default(self):
         """X1"""
-        from app.retrieval.mcp_client import (
+        from app.agent.tools.mcp_client import (
             DEFAULT_ACTION_TIMEOUT,
             DEFAULT_READ_TIMEOUT,
             _http_timeout,
@@ -57,7 +57,7 @@ class TestTimeoutConstruction:
 
     def test_connect_timeout_is_shorter_than_read(self):
         """X2: 服务器不可达要快速失败。"""
-        from app.retrieval.mcp_client import _http_timeout
+        from app.agent.tools.mcp_client import _http_timeout
 
         t = _http_timeout({}, default_read=300.0)
         assert t.connect < t.read, (
@@ -66,20 +66,20 @@ class TestTimeoutConstruction:
 
     def test_config_can_override_read_timeout(self):
         """X4"""
-        from app.retrieval.mcp_client import _http_timeout
+        from app.agent.tools.mcp_client import _http_timeout
 
         t = _http_timeout({"timeout": 45}, default_read=300.0)
         assert t.read == 45
 
     def test_config_can_override_connect_timeout(self):
-        from app.retrieval.mcp_client import _http_timeout
+        from app.agent.tools.mcp_client import _http_timeout
 
         t = _http_timeout({"connect_timeout": 3}, default_read=300.0)
         assert t.connect == 3
 
     def test_bad_timeout_values_fall_back_without_raising(self):
         """X5: 配置写错不该让整条任务链路挂掉。"""
-        from app.retrieval.mcp_client import _http_timeout
+        from app.agent.tools.mcp_client import _http_timeout
 
         for junk in (0, -1, "abc", None, [], {}, float("nan")):
             t = _http_timeout({"timeout": junk}, default_read=300.0)
@@ -88,7 +88,7 @@ class TestTimeoutConstruction:
 
     def test_extremely_large_timeout_is_capped(self):
         """无上限的 timeout 会被一个慢服务器永久挂住。"""
-        from app.retrieval.mcp_client import MAX_TIMEOUT, _http_timeout
+        from app.agent.tools.mcp_client import MAX_TIMEOUT, _http_timeout
 
         t = _http_timeout({"timeout": 10**9}, default_read=300.0)
         assert t.read == MAX_TIMEOUT
@@ -107,7 +107,7 @@ class TestTimeoutErrorCarriesWarning:
         若错误信息只写 timeout, 操作者看到就会手动重试 —— 不可逆动作执行两次。
         警告必须出现在**会进审计表的 error 字段**里。
         """
-        from app.retrieval.mcp_client import action_timeout_error
+        from app.agent.tools.mcp_client import action_timeout_error
 
         msg = str(action_timeout_error("create_ticket", 300.0))
         assert "create_ticket" in msg
@@ -115,7 +115,7 @@ class TestTimeoutErrorCarriesWarning:
         assert "重试" in msg
 
     def test_timeout_error_says_not_to_auto_retry(self):
-        from app.retrieval.mcp_client import action_timeout_error
+        from app.agent.tools.mcp_client import action_timeout_error
 
         assert "勿" in str(action_timeout_error("t", 1.0)) or "不要" in str(
             action_timeout_error("t", 1.0)
@@ -130,7 +130,7 @@ class TestTimeoutErrorCarriesWarning:
 class TestCallPathUsesConfiguredTimeout:
     def _capture(self, monkeypatch, config):
         """替换 httpx.AsyncClient, 抓下实际传入的 timeout。"""
-        from app.retrieval import mcp_client
+        from app.agent.tools import mcp_client
 
         seen = {}
 
@@ -161,7 +161,7 @@ class TestCallPathUsesConfiguredTimeout:
         return seen["timeout"]
 
     def test_action_path_picks_up_the_action_default(self, monkeypatch):
-        from app.retrieval.mcp_client import DEFAULT_ACTION_TIMEOUT
+        from app.agent.tools.mcp_client import DEFAULT_ACTION_TIMEOUT
 
         t = self._capture(monkeypatch, {"transport": "sse", "url": "https://x.test/mcp"})
         assert t.read == DEFAULT_ACTION_TIMEOUT, f"动作路径仍用着检索的短超时: read={t.read}"
@@ -185,7 +185,7 @@ class TestSseToolErrorFlag:
     工具失败会被总线记成 EXECUTED, 审计说工单建了、实际没建。"""
 
     def test_iserror_result_raises(self):
-        from app.retrieval.mcp_client import _parse_jsonrpc_result
+        from app.agent.tools.mcp_client import _parse_jsonrpc_result
 
         data = {
             "jsonrpc": "2.0",
@@ -199,14 +199,14 @@ class TestSseToolErrorFlag:
             _parse_jsonrpc_result(data)
 
     def test_is_error_snake_case_also_caught(self):
-        from app.retrieval.mcp_client import _parse_jsonrpc_result
+        from app.agent.tools.mcp_client import _parse_jsonrpc_result
 
         data = {"result": {"content": [], "is_error": True}}
         with pytest.raises(RuntimeError):
             _parse_jsonrpc_result(data)
 
     def test_normal_result_still_parses(self):
-        from app.retrieval.mcp_client import _parse_jsonrpc_result
+        from app.agent.tools.mcp_client import _parse_jsonrpc_result
 
         data = {"result": {"content": [{"type": "text", "text": "TKT-1"}]}}
         out = _parse_jsonrpc_result(data)
@@ -292,7 +292,7 @@ class TestStdioToolErrorFlag:
         """工具调用路径必须把 is_error 当失败。"""
         import asyncio
 
-        from app.retrieval.mcp_client import call_mcp_tool
+        from app.agent.tools.mcp_client import call_mcp_tool
 
         _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "工单已存在"))
         with pytest.raises(RuntimeError, match="执行失败"):
@@ -302,7 +302,7 @@ class TestStdioToolErrorFlag:
         """错误文案里必须有真因 —— 只写"执行失败"等于没写。"""
         import asyncio
 
-        from app.retrieval.mcp_client import call_mcp_tool
+        from app.agent.tools.mcp_client import call_mcp_tool
 
         _patch_mcp_sdk(monkeypatch, _FakeCallResult(True, "Unknown tool: search"))
         with pytest.raises(RuntimeError) as ei:
@@ -315,7 +315,7 @@ class TestStdioToolErrorFlag:
         """成功路径不能被误伤 —— 否则就是把谎报换成了"什么都不返回"。"""
         import asyncio
 
-        from app.retrieval.mcp_client import call_mcp_tool
+        from app.agent.tools.mcp_client import call_mcp_tool
 
         _patch_mcp_sdk(monkeypatch, _FakeCallResult(False, "报销口径: ..."))
         out = asyncio.run(call_mcp_tool({"transport": "stdio", "command": "fake"}, "t", {}))
@@ -332,7 +332,7 @@ class TestStdioToolErrorFlag:
         from pathlib import Path
 
         src = (
-            Path(__file__).resolve().parents[2] / "app" / "retrieval" / "mcp_client.py"
+            Path(__file__).resolve().parents[2] / "app" / "agent" / "tools" / "mcp_client.py"
         ).read_text(encoding="utf-8")
         tree = ast.parse(src)
         callers = {

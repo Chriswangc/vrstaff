@@ -1,0 +1,360 @@
+{
+  "nodes": {
+    "Equipment": [
+      {
+        "name": "EQ-0001",
+        "label": "1号主循环泵",
+        "category": "泵类",
+        "criticality": "A",
+        "location": "一号泵房"
+      },
+      {
+        "name": "EQ-0002",
+        "label": "2号主循环泵",
+        "category": "泵类",
+        "criticality": "A",
+        "location": "一号泵房"
+      },
+      {
+        "name": "EQ-0003",
+        "label": "3号工艺循环泵",
+        "category": "泵类",
+        "criticality": "B",
+        "location": "二号泵房"
+      },
+      {
+        "name": "EQ-0004",
+        "label": "1号主电机",
+        "category": "电机",
+        "criticality": "A",
+        "location": "动力间"
+      },
+      {
+        "name": "EQ-0005",
+        "label": "1号空压机",
+        "category": "压缩机",
+        "criticality": "A",
+        "location": "空压站"
+      },
+      {
+        "name": "EQ-0006",
+        "label": "2号空压机",
+        "category": "压缩机",
+        "criticality": "B",
+        "location": "空压站"
+      },
+      {
+        "name": "EQ-0007",
+        "label": "1号板式换热器",
+        "category": "换热器",
+        "criticality": "B",
+        "location": "换热站"
+      },
+      {
+        "name": "EQ-0008",
+        "label": "2号板式换热器",
+        "category": "换热器",
+        "criticality": "C",
+        "location": "换热站"
+      },
+      {
+        "name": "EQ-0009",
+        "label": "1号冷却风机",
+        "category": "风机",
+        "criticality": "B",
+        "location": "冷却塔"
+      },
+      {
+        "name": "EQ-0010",
+        "label": "2号冷却风机",
+        "category": "风机",
+        "criticality": "C",
+        "location": "冷却塔"
+      },
+      {
+        "name": "EQ-0011",
+        "label": "主蒸汽阀门",
+        "category": "阀门",
+        "criticality": "A",
+        "location": "蒸汽管廊"
+      },
+      {
+        "name": "EQ-0012",
+        "label": "循环水阀门",
+        "category": "阀门",
+        "criticality": "B",
+        "location": "循环水管廊"
+      }
+    ],
+    "FaultMode": [
+      {
+        "name": "轴承过热",
+        "risk": "high",
+        "symptom": "轴承温度持续升高并超过阈值"
+      },
+      {
+        "name": "叶轮不平衡",
+        "risk": "high",
+        "symptom": "振动有效值升高并伴随周期性波动"
+      },
+      {
+        "name": "汽蚀",
+        "risk": "medium",
+        "symptom": "泵入口压力低并伴随噪声与振动"
+      },
+      {
+        "name": "密封泄漏",
+        "risk": "medium",
+        "symptom": "密封处泄漏或压力异常下降"
+      },
+      {
+        "name": "润滑失效",
+        "risk": "high",
+        "symptom": "润滑油温升高或油质劣化"
+      }
+    ],
+    "Procedure": [
+      {
+        "name": "EQ-SOP-001",
+        "title": "循环泵温度控制与停机检修规程"
+      },
+      {
+        "name": "EQ-SOP-002",
+        "title": "设备停机与检修工单流程"
+      },
+      {
+        "name": "EQ-SAFE-005",
+        "title": "高温高压设备安全操作制度"
+      }
+    ],
+    "AlarmCode": [
+      {
+        "name": "ALM-TEMP-HIGH",
+        "description": "温度高报警"
+      },
+      {
+        "name": "ALM-VIB-HIGH",
+        "description": "振动高报警"
+      },
+      {
+        "name": "ALM-PRESSURE-HIGH",
+        "description": "压力高报警"
+      },
+      {
+        "name": "ALM-PRESSURE-LOW",
+        "description": "压力低报警"
+      }
+    ]
+  },
+  "relations": [
+    {
+      "from": [
+        "Equipment",
+        "EQ-0004"
+      ],
+      "to": [
+        "Equipment",
+        "EQ-0001"
+      ],
+      "type": "FEEDS"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0002"
+      ],
+      "to": [
+        "Equipment",
+        "EQ-0001"
+      ],
+      "type": "FEEDS"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0005"
+      ],
+      "to": [
+        "Equipment",
+        "EQ-0009"
+      ],
+      "type": "FEEDS"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0011"
+      ],
+      "to": [
+        "Equipment",
+        "EQ-0007"
+      ],
+      "type": "FEEDS"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0012"
+      ],
+      "to": [
+        "Equipment",
+        "EQ-0008"
+      ],
+      "type": "FEEDS"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0001"
+      ],
+      "to": [
+        "FaultMode",
+        "轴承过热"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0001"
+      ],
+      "to": [
+        "FaultMode",
+        "叶轮不平衡"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0002"
+      ],
+      "to": [
+        "FaultMode",
+        "汽蚀"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0003"
+      ],
+      "to": [
+        "FaultMode",
+        "轴承过热"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0004"
+      ],
+      "to": [
+        "FaultMode",
+        "润滑失效"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0005"
+      ],
+      "to": [
+        "FaultMode",
+        "轴承过热"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0007"
+      ],
+      "to": [
+        "FaultMode",
+        "密封泄漏"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "Equipment",
+        "EQ-0009"
+      ],
+      "to": [
+        "FaultMode",
+        "叶轮不平衡"
+      ],
+      "type": "HAS_FAULT_MODE"
+    },
+    {
+      "from": [
+        "FaultMode",
+        "轴承过热"
+      ],
+      "to": [
+        "Procedure",
+        "EQ-SOP-001"
+      ],
+      "type": "RECOMMENDS"
+    },
+    {
+      "from": [
+        "FaultMode",
+        "轴承过热"
+      ],
+      "to": [
+        "Procedure",
+        "EQ-SOP-002"
+      ],
+      "type": "RECOMMENDS"
+    },
+    {
+      "from": [
+        "FaultMode",
+        "叶轮不平衡"
+      ],
+      "to": [
+        "Procedure",
+        "EQ-SOP-002"
+      ],
+      "type": "RECOMMENDS"
+    },
+    {
+      "from": [
+        "AlarmCode",
+        "ALM-TEMP-HIGH"
+      ],
+      "to": [
+        "FaultMode",
+        "轴承过热"
+      ],
+      "type": "TRIGGERS"
+    },
+    {
+      "from": [
+        "AlarmCode",
+        "ALM-VIB-HIGH"
+      ],
+      "to": [
+        "FaultMode",
+        "叶轮不平衡"
+      ],
+      "type": "TRIGGERS"
+    },
+    {
+      "from": [
+        "Procedure",
+        "EQ-SOP-001"
+      ],
+      "to": [
+        "Procedure",
+        "EQ-SAFE-005"
+      ],
+      "type": "RELATES_TO"
+    }
+  ]
+}

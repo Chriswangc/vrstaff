@@ -36,12 +36,12 @@ def tmp_sqlite():
     finally:
         conn.close()
     db_name = str(row[0]) if row else ""
-    assert db_name.endswith("_test"), (
-        f"documents 的连接落在 {db_name!r} 而不是测试库 ⇒ 用例会写生产库"
+    assert db_name.endswith("_test") or "_test_" in db_name, (
+        f"documents 的连接落在 {db_name!r} 而不是测试库（应以 '_test' 结尾或含 '_test_' 段）⇒ 用例会写生产库"
     )
 
     # 建表已不是业务模块的职责（schema 归 Alembic）⇒ 这里只保留调用点覆盖
-    from app.ingestion import ingest as ingest_mod
+    from app.knowledge.ingestion import ingest as ingest_mod
 
     ingest_mod._ensure_documents_table()
     yield db_name
@@ -52,7 +52,7 @@ def tmp_sqlite():
 # ============================================================
 
 def test_create_document_record_basic(tmp_sqlite):
-    from app.ingestion.ingest import create_document_record, get_document
+    from app.knowledge.ingestion.ingest import create_document_record, get_document
     doc_id = create_document_record(
         filename="test.txt", file_type="txt", size=1024,
     )
@@ -71,7 +71,7 @@ def test_create_document_record_basic(tmp_sqlite):
 
 
 def test_create_document_record_with_perms(tmp_sqlite):
-    from app.ingestion.ingest import create_document_record, get_document
+    from app.knowledge.ingestion.ingest import create_document_record, get_document
     doc_id = create_document_record(
         filename="secret.md", file_type="md", size=512,
         author_id="user_42", team_id="team_alpha",
@@ -91,7 +91,7 @@ def test_list_documents_isolated_issue(tmp_sqlite):
     （生产库有残留时 `== 3` 断言必挂, 当时选择改名禁用而非修根因）。
     2026-09-28 已修 conftest, 重新启用 — 它再挂就说明隔离又坏了.
     """
-    from app.ingestion.ingest import create_document_record, list_documents
+    from app.knowledge.ingestion.ingest import create_document_record, list_documents
     for i in range(3):
         create_document_record(f"f{i}.txt", "txt", 100 * (i + 1))
     docs = list_documents()
@@ -103,12 +103,12 @@ def test_list_documents_isolated_issue(tmp_sqlite):
 
 
 def test_get_document_nonexistent(tmp_sqlite):
-    from app.ingestion.ingest import get_document
+    from app.knowledge.ingestion.ingest import get_document
     assert get_document("doc_nope") is None
 
 
 def test_get_document_by_field(tmp_sqlite):
-    from app.ingestion.ingest import create_document_record, get_document_by
+    from app.knowledge.ingestion.ingest import create_document_record, get_document_by
     create_document_record("hello.txt", "txt", 100)
     create_document_record("world.md", "md", 200)
     doc = get_document_by("name", "hello.txt")
@@ -119,7 +119,7 @@ def test_get_document_by_field(tmp_sqlite):
 
 
 def test_find_by_name(tmp_sqlite):
-    from app.ingestion.ingest import create_document_record, find_by_name
+    from app.knowledge.ingestion.ingest import create_document_record, find_by_name
     create_document_record("findme.txt", "txt", 100)
     doc = find_by_name("findme.txt")
     assert doc is not None
@@ -128,8 +128,8 @@ def test_find_by_name(tmp_sqlite):
 
 def test_update_doc_via_update_doc(tmp_sqlite):
     """_update_doc 更新字段成功."""
-    from app.ingestion import ingest as ingest_mod
-    from app.ingestion.ingest import (
+    from app.knowledge.ingestion import ingest as ingest_mod
+    from app.knowledge.ingestion.ingest import (
         create_document_record,
         get_document,
     )
@@ -143,8 +143,8 @@ def test_update_doc_via_update_doc(tmp_sqlite):
 
 def test_update_doc_noop_when_empty(tmp_sqlite):
     """_update_doc 无字段时不报错."""
-    from app.ingestion import ingest as ingest_mod
-    from app.ingestion.ingest import (
+    from app.knowledge.ingestion import ingest as ingest_mod
+    from app.knowledge.ingestion.ingest import (
         create_document_record,
         get_document,
     )
@@ -156,7 +156,7 @@ def test_update_doc_noop_when_empty(tmp_sqlite):
 
 def test_update_doc_silent_on_missing(tmp_sqlite):
     """_update_doc 对不存在的 doc_id 静默失败 (OperationalError)."""
-    from app.ingestion import ingest as ingest_mod
+    from app.knowledge.ingestion import ingest as ingest_mod
     # 不应抛异常
     ingest_mod._update_doc("doc_nonexistent", status="x")
 
@@ -167,7 +167,7 @@ def test_update_doc_silent_on_missing(tmp_sqlite):
 
 def test_sweep_marks_orphan_processing_failed(tmp_sqlite):
     """processing 记录在启动清扫后变为 error/失败."""
-    from app.ingestion.ingest import create_document_record, get_document, sweep_stale_processing
+    from app.knowledge.ingestion.ingest import create_document_record, get_document, sweep_stale_processing
     doc_id = create_document_record("stuck.txt", "txt", 100)
     assert sweep_stale_processing() == 1
     doc = get_document(doc_id)
@@ -178,8 +178,8 @@ def test_sweep_marks_orphan_processing_failed(tmp_sqlite):
 
 def test_sweep_keeps_finished_rows(tmp_sqlite):
     """清扫只动 processing, ok/error 记录不受影响."""
-    from app.ingestion import ingest as ingest_mod
-    from app.ingestion.ingest import create_document_record, get_document, sweep_stale_processing
+    from app.knowledge.ingestion import ingest as ingest_mod
+    from app.knowledge.ingestion.ingest import create_document_record, get_document, sweep_stale_processing
     ok_id = create_document_record("done.txt", "txt", 100)
     ingest_mod._update_doc(ok_id, status="ok", progress=100, stage="完成")
     err_id = create_document_record("failed.txt", "txt", 100)
@@ -191,7 +191,7 @@ def test_sweep_keeps_finished_rows(tmp_sqlite):
 
 def test_sweep_idempotent(tmp_sqlite):
     """重复清扫是幂等的（第二次 0 条）."""
-    from app.ingestion.ingest import create_document_record, sweep_stale_processing
+    from app.knowledge.ingestion.ingest import create_document_record, sweep_stale_processing
     create_document_record("a.txt", "txt", 100)
     create_document_record("b.txt", "txt", 100)
     assert sweep_stale_processing() == 2
@@ -215,7 +215,7 @@ def _milvus_available() -> bool:
 
 
 def test_delete_document_success(tmp_sqlite):
-    from app.ingestion.ingest import (
+    from app.knowledge.ingestion.ingest import (
         create_document_record,
         delete_document,
         get_document,
@@ -236,12 +236,12 @@ def test_delete_document_success(tmp_sqlite):
 
 def test_ensure_documents_table_idempotent(tmp_sqlite):
     """重复调 _ensure_documents_table 不报错."""
-    from app.ingestion import ingest as ingest_mod
+    from app.knowledge.ingestion import ingest as ingest_mod
     ingest_mod._ensure_documents_table()
     ingest_mod._ensure_documents_table()  # 第二次应不报错
     ingest_mod._ensure_documents_table()
     # 表能查
-    from app.ingestion.ingest import list_documents
+    from app.knowledge.ingestion.ingest import list_documents
     assert isinstance(list_documents(), list)
 
 
@@ -250,7 +250,7 @@ def test_ensure_documents_table_idempotent(tmp_sqlite):
 # ============================================================
 
 def test_created_at_isoformat(tmp_sqlite):
-    from app.ingestion.ingest import create_document_record, get_document
+    from app.knowledge.ingestion.ingest import create_document_record, get_document
     doc_id = create_document_record("t.txt", "txt", 100)
     doc = get_document(doc_id)
     # ⭐ 切片 5.5：PG 的 timestamptz 读出来是 **datetime 对象**

@@ -17,12 +17,12 @@ scripts/dev/probe_tool_span_latency.py — 工具耗时采样探针
   1. **不编数字**: 没有样本就写「未采到样本」+ 缺什么;
      拿读操作冒充写操作、把空样本写成 p50=0 ⇒ 一律不许。
   2. **不污染生产库**: 审计行与 span 全部落**临时库**
-     (app/tasks/repo.py::using_db 改的是 settings.SQLITE_PATH,
+     (app/agent/tasks/repo.py::using_db 改的是 settings.SQLITE_PATH,
       tracer.record_span 读的也是它 ⇒ 两者一起被带走)。
   3. **两种传输都要量**:
      · stdio  —— 每次调用**拉起一个子进程**（进程启动成本在耗时里）;
      · http   —— `call_mcp_tool` 的 SSE/HTTP 分支, **300s 客户端超时
-                  (app/retrieval/mcp_client.py:407) 只管这一条分支**;
+                  (app/agent/tools/mcp_client.py:407) 只管这一条分支**;
                   stdio 分支**根本没有客户端超时**。
      ⇒ 只量 stdio 就给 300s 提建议, 是在给一条**没走那个超时**的路提建议。
 
@@ -52,7 +52,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 # ⚠️ `VRSTAFF_ALLOW_PRIVATE_NETWORK` **必须**在 main() 里设（而不是模块导入期）:
-#   app/retrieval/custom_api_client.py::_validate_url 默认拒绝 127.0.0.1
+#   app/agent/tools/custom_api_client.py::_validate_url 默认拒绝 127.0.0.1
 #   (SSRF 防护) ⇒ 不放开就量不到本地 http 传输。
 #   ⚠️ 但它在**模块导入期**被读进 `_ALLOW_PRIVATE_NETWORK` 常量 ⇒ 在模块级
 #   设这个环境变量会**污染整个测试进程**（别的用例会以为回环地址是放行的）
@@ -157,7 +157,7 @@ def _start_http_server(module_name: str, port: int) -> threading.Thread:
 
     ⚠️ 为什么是 streamable-http 而不是 sse:
       `call_mcp_tool` 的 "sse" 分支实际发的是「POST + JSON-RPC」
-      （app/retrieval/mcp_client.py:662-677）⇒ 对应的是 MCP 的
+      （app/agent/tools/mcp_client.py:662-677）⇒ 对应的是 MCP 的
       streamable-http 传输（classic SSE 要 GET /sse + POST /messages/,
       协议形状对不上）。
     ⚠️ `json_response=True`: 默认的 streamable-http 用 SSE 流回响应体,
@@ -220,8 +220,8 @@ def _invoke(
     step_index: int,
 ) -> tuple[str, float, str]:
     """走**生产埋点那条路**调一次工具。返回 (outcome.status, 耗时ms, 错误)。"""
-    from app.actions.bus import ActionBus, ActionRequest
-    from app.retrieval.mcp_client import make_server_executor
+    from app.agent.actions.bus import ActionBus, ActionRequest
+    from app.agent.tools.mcp_client import make_server_executor
 
     bus = ActionBus(executor=make_server_executor(cfg))
     req = ActionRequest(
@@ -233,7 +233,7 @@ def _invoke(
         declared_risk=plan.risk,
         requested_by="probe",
         task_status="EXECUTING",
-        # DESTRUCTIVE 档要审批才放行（app/actions/bus.py 的风险闸）
+        # DESTRUCTIVE 档要审批才放行（app/agent/actions/bus.py 的风险闸）
         approved_by="probe-approver" if plan.needs_approval else None,
     )
     t0 = time.perf_counter()
@@ -319,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
 
     import tempfile
 
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     workdir = Path(tempfile.mkdtemp(prefix="vrstaff-tool-span-"))
     db_path = str(workdir / "probe.db")
@@ -490,7 +490,7 @@ def _build_report(
         "timeout_semantics": {
             "DEFAULT_ACTION_TIMEOUT_s": 300.0,
             "applies_to": "http(sse) 分支",
-            "stdio_branch": "**没有客户端超时**（app/retrieval/mcp_client.py:685-721 不设 read 超时）",
+            "stdio_branch": "**没有客户端超时**（app/agent/tools/mcp_client.py:685-721 不设 read 超时）",
         },
         "classes": {
             key: quantiles(values) for key, values in sorted(groups.items())

@@ -36,7 +36,7 @@ sys.path.insert(0, str(BACKEND_ROOT))
 API_REL = "tests/test_extensions_api.py"
 TRUTH_REL = "tests/test_extension_status_truth.py"
 EXT_REL = "app/api/extensions.py"
-BIND_REL = "app/packs/toolbinding.py"
+BIND_REL = "app/agent/tools/toolbinding.py"
 
 #: ⭐ 探针跑测试时**注入**的环境变量（**不复制 `.env`** —— 里面有真凭据）。
 #:

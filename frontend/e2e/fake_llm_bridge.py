@@ -48,6 +48,7 @@ def main() -> int:
         DIAG_TRIGGER_TOKEN,
         HARNESS_KB_TOKEN,
         HARNESS_TICKET_TOKEN,
+        KERNEL_DISPATCH_TOKEN,
         DEFAULT_SCRIPTS,
         FakeLLMServer,
         ScriptedToolCall,
@@ -158,6 +159,11 @@ def main() -> int:
                     #   ⇒ 同样**只交一份**（Python 常量 → 端口文件 → globalSetup
                     #     → 环境变量 → 用例）⇒ 用例侧不复制口令。
                     "kb_trigger": HARNESS_KB_TOKEN,
+                    # ⭐ S5：委派专家口令（`dispatch_to_agent` 的条件键）——
+                    #   对话里「主管 → 专家」那条多智能体轨迹用例要往提问里塞它。
+                    #   同样是**单一真相源**：Python 常量 → 端口文件 → globalSetup
+                    #   → `E2E_DISPATCH_TRIGGER` → 用例（用例侧不手抄口令）。
+                    "dispatch_trigger": KERNEL_DISPATCH_TOKEN,
                     # ⭐ 统计文件路径 —— 用例靠它读「KB_UNRELIABLE 计数」等证据。
                     "stats_path": stats_path,
                 }

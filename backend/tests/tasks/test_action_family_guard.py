@@ -52,7 +52,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def repo_env(tmp_db_path):
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     return repo
@@ -189,7 +189,7 @@ class TestTerminalStatesSingleSource:
         """
         import ast
 
-        src = (BACKEND_ROOT / "app" / "tasks" / "repo.py").read_text(encoding="utf-8")
+        src = (BACKEND_ROOT / "app" / "agent" / "tasks" / "repo.py").read_text(encoding="utf-8")
         tree = ast.parse(src)
         fn = next(
             n
@@ -292,7 +292,7 @@ class TestConcurrentRunIsSkipped:
         """
         import threading
 
-        import app.tasks.harness_run as harness_run
+        import app.agent.tasks.harness_run as harness_run
 
         repo = repo_env
         tid = _mk_task(repo)

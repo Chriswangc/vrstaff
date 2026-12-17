@@ -1,6 +1,6 @@
 """一次性探针: 量 BM25 在不同语料规模下的实际得分, 验证"小语料退化"假设。"""
 
-from app.retrieval.bm25 import BM25Index, _tokenize
+from app.knowledge.retrieval.bm25 import BM25Index, _tokenize
 
 
 def probe(n: int):

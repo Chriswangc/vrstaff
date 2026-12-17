@@ -123,7 +123,7 @@ def main() -> int:
     rr = step("reranker 加载", lambda: embedding_client._get_reranker())
 
     # ---- 3) 真实检索 ----
-    from app.retrieval.graph_rag import hybrid_retrieve
+    from app.knowledge.retrieval.graph_rag import hybrid_retrieve
 
     # permitted_doc_ids=[] 表示"谁都看不到用户文档", 与 E2E 后端一致
     # (它的 documents 表是空的)。faqs 按 FAQ_SCOPE_POLICY 豁免, 应仍有结果。

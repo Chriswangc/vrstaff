@@ -72,7 +72,7 @@ def _final_response(text: str):
 
 
 def _initial_state(question: str):
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.state import create_kernel_state
 
     return create_kernel_state(
         user_message=question,
@@ -82,7 +82,7 @@ def _initial_state(question: str):
 
 
 def _graph_with_checkpointer():
-    from app.kernel.graph import build_kernel_graph
+    from app.agent.kernel.graph import build_kernel_graph
     from langgraph.checkpoint.memory import MemorySaver
 
     return build_kernel_graph(checkpointer=MemorySaver())

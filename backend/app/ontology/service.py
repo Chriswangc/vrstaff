@@ -1,429 +1,418 @@
 """
 ================================================================
 模块名: app/ontology/service.py
-作用: 本体业务层 —— 状态聚合 / 生成单飞 / 重建闸门 / 快照兜底
-级别: 知识库 · 本体
+作用: L2 契约读侧服务 + 契约修订管线（校验→快照→原子写→刷新缓存）
+级别: L2 · 本体契约层
+对应 SPEC: VRstaff 工业垂类四层架构重构计划 §2.4 / S2
 ================================================================
 
 设计思路:
-  1. ⭐ **业务层只管「有副作用的那几件事」**。纯读接口（术语 / 属性 /
-     图 / rules / tags …）在 `app/api/ontology.py` 里直接转发给
-     `AoClient` —— 给它们各包一层 service 只会多出「两处都能改」的面。
-  2. ⭐ **生成前必先快照**（Q10）: 「重新编译是否覆盖人工编辑」至今
-     **未核实**（AO 的 `docs/architecture.md` 抓取超时）⇒ 在核实之前,
-     触发生成是一个**可能毁掉人工编辑且没有任何报错**的动作 ⇒
-     没有快照就不许生成。
-  3. ⭐ **全量重建要二次确认 + 强制先导出**: 增量生成是日常操作,
-     重建是"把语义层整个删掉重来" ⇒ 两者的闸门不该一样。
-  4. ⭐ **单飞**: 同一进程里两次触发生成会把 AO 的后台任务叠起来,
-     而 AO 的 reset 只有一个 `_reset_lock`、ingest 却是裸线程 ⇒
-     叠加的结果是"删到一半又开始写"。这里用进程内锁 + AO 的
-     `running` 双重判据。
-
-⚠️⚠️ 已知的上游限制（**不要在代码里假装解决**）
-----------------------------------------------
-  AO 的 `POST /ingest` / `/ingest/delete` / `/semantic/reset` 全部是
-  **非阻塞**的（各自起后台线程 / task）。VRstaff 只能保证**按顺序发出**,
-  **不能保证 AO 侧按顺序执行**。其中 `/semantic/reset` 自己做了
-  「停 → 等停 → 删 → 重建」的严格排序（AO 的 `_reset_lock`），
-  而 `ingest` 与 `reset` 之间**没有**互斥。
-  ⇒ 重建的语义层是否被并发 ingest 污染, **必须在首次人工验收时专门验**
-  （见实施计划的待核实项）。本模块不掩盖这一点。
+  1. ⭐ **运行时只读契约、不连 AO**：本模块不 import `app/ontology/client.py`，
+     也不发任何网络请求（AO 只通过 `draft_import` 的离线路径访问）。
+  2. ⭐ **保存管线四步，顺序不可换**：
+       校验（不合法 ⇒ 原文件不动）
+       → 快照旧版本（落 `<数据根>/ontology/snapshots/`；快照失败 ⇒ 中止保存）
+       → 临时文件 + 原子替换（`os.replace`，不留半截文件）
+       → 刷新缓存并记录版本历史。
+  3. ⭐ **版本哈希乐观并发**：`base_version` 与当前 sha256 不一致 ⇒
+     `VersionConflict`（API 映射 409，带 `current_version` 让前端刷新）。
+  4. ⭐ **冻结语义**：`freeze()` 返回不可变 `ContractBundle`；
+     已开始的对话轮/任务持有该引用即冻结在旧版本，新轮次调用 `bundle()`
+     拿到新版本。服务保留最近若干版本（`get_version`）供对账/测试。
+  5. ⭐ 读侧服务（对象/关系/对齐解析/规则预检）供随包 MCP 工具与
+     S4 领域校验闸调用 —— 判定全部委托给 `rules.py` 纯函数。
 
 抽象映射:
-  `OntologyService` ──▶ `AoClient`（传输）+ `SnapshotStore`（文件）
-  `get_service()` / `set_service()` —— 进程级装配点（测试注入桩）
+  `ContractService` ──▶ `loader`（读/哈希/缓存）+ `rules`（纯判定）
+                    + `alignment`（对齐闸门/换算）+ `snapshots`（旧版快照）
+                    + `draft_import`（离线初稿）
 
-运行方式: 无独立入口。
+运行方式: 由 `app/api/ontology_contract.py` 装配；进程级单例
+`get_contract_service()` / `set_contract_service()`（测试可注入）。
+================================================================
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import threading
+import uuid
+from pathlib import Path
 from typing import Any
 
-from app.ontology.client import AoClient, AoNotConfigured, AoResponse, AoUpstreamError
-from app.ontology.snapshots import FORMATS, Snapshot, SnapshotStore
+from app.ontology import alignment as alignment_mod
+from app.ontology import loader, rules
+from app.ontology.alignment import REVIEW_STATES
+from app.ontology.loader import ContractBundle
+from app.ontology.snapshots import SnapshotStore
 
 logger = logging.getLogger(__name__)
 
+#: 进程内保留的版本历史条数（冻结对账/测试用）
+DEFAULT_HISTORY_LIMIT = 8
 
-class GenerationBusy(RuntimeError):
-    """已经有一次生成在跑（VRstaff 侧锁 / AO 侧 `running`）。"""
-
-
-class GenerationFailed(RuntimeError):
-    """触发生成失败 —— **快照没落盘就不许生成**，所以这类失败必须阻断。"""
+#: 快照保留份数（文件层清理上限；快照是兜底不是归档）
+SNAPSHOT_KEEP = 50
 
 
-class RebuildRejected(RuntimeError):
-    """全量重建被闸门拦下。
+class VersionConflict(RuntimeError):
+    """乐观并发冲突：`base_version` 与当前契约 sha256 不一致 ⇒ 409。"""
 
-    `code` 是给前端用的机器可读原因:
-      · `rebuild_requires_confirm`  —— 没做二次确认
-      · `rebuild_requires_snapshot` —— 没给快照 id / 快照不存在
-      · `rebuild_snapshot_expired`  —— 快照超出新鲜度窗口
-    """
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
+    def __init__(self, current_version: str) -> None:
+        super().__init__(
+            f"契约版本冲突：当前版本 {current_version[:12]}… 与提交的 base_version 不一致"
+        )
+        self.current_version = current_version
 
 
-class OntologyService:
-    """本体业务层。
+class MissingBaseVersion(ValueError):
+    """保存/复核请求缺少 `base_version`（必须带版本，不允许盲写）。"""
 
-    :param client: AO 传输层
-    :param store: 快照文件层
-    :param rebuild_snapshot_ttl_s: 重建要求的快照新鲜度窗口
-    :param snapshot_keep: 快照保留份数
-    """
+
+class UnknownAlignment(LookupError):
+    """对齐映射 id 不存在。"""
+
+
+class SnapshotFailed(RuntimeError):
+    """保存前快照旧版本失败 —— 必须中止保存（原契约保持不动）。"""
+
+
+class SaveFailed(RuntimeError):
+    """原子替换落盘失败。"""
+
+
+class ContractService:
+    """契约的读侧服务 + 修订管线。"""
 
     def __init__(
         self,
         *,
-        client: AoClient,
-        store: SnapshotStore,
-        rebuild_snapshot_ttl_s: float = 3600.0,
-        snapshot_keep: int = 20,
+        pack_root: str | Path | None = None,
+        snapshot_root: str | Path | None = None,
+        draft_root: str | Path | None = None,
+        snapshot_store: SnapshotStore | None = None,
+        history_limit: int = DEFAULT_HISTORY_LIMIT,
     ) -> None:
-        self._client = client
-        self._store = store
-        self._rebuild_ttl = float(rebuild_snapshot_ttl_s)
-        self._snapshot_keep = int(snapshot_keep)
-        self._generate_lock = threading.Lock()
+        self._pack_root = Path(pack_root) if pack_root is not None else None
+        self._snapshot_root = Path(snapshot_root) if snapshot_root is not None else None
+        self._draft_root = Path(draft_root) if draft_root is not None else None
+        self._snapshot_store_override = snapshot_store
+        self._history_limit = max(1, int(history_limit))
+        self._history: dict[str, ContractBundle] = {}
+        self._lock = threading.RLock()
+        self._ao_client: Any = None
 
     # ------------------------------------------------------------------
-    # 只读属性
+    # 路径与装配
     # ------------------------------------------------------------------
 
     @property
-    def client(self) -> AoClient:
-        return self._client
+    def pack_root(self) -> Path | None:
+        return self._pack_root
 
-    @property
-    def store(self) -> SnapshotStore:
-        return self._store
+    def _data_root(self) -> Path:
+        from app.config import settings
+
+        return Path(settings.VRSTAFF_DATA_DIR)
+
+    def snapshot_dir(self) -> Path:
+        if self._snapshot_root is not None:
+            return self._snapshot_root
+        return self._data_root() / "ontology" / "snapshots"
+
+    def draft_dir(self) -> Path:
+        if self._draft_root is not None:
+            return self._draft_root
+        return self._data_root() / "ontology" / "drafts"
+
+    def _snapshot_store(self) -> SnapshotStore:
+        if self._snapshot_store_override is not None:
+            return self._snapshot_store_override
+        return SnapshotStore(self.snapshot_dir())
+
+    def set_ao_client(self, client: Any) -> None:
+        """注入 AO 客户端（仅离线初稿导入用；测试可传打桩 client）。"""
+        self._ao_client = client
 
     # ------------------------------------------------------------------
-    # 状态
+    # 当前版本 / 冻结
     # ------------------------------------------------------------------
+
+    def _remember(self, bundle: ContractBundle) -> None:
+        self._history[bundle.version] = bundle
+        while len(self._history) > self._history_limit:
+            oldest = next(iter(self._history))
+            if oldest == bundle.version:
+                break
+            self._history.pop(oldest, None)
+
+    def bundle(self) -> ContractBundle:
+        """取当前契约（文件哈希变化时自动刷新缓存）。"""
+        current = loader.get_bundle(self._pack_root)
+        self._remember(current)
+        return current
+
+    def freeze(self) -> ContractBundle:
+        """冻结一个版本给当前对话轮/任务持有（之后保存新版本不影响它）。"""
+        return self.bundle()
+
+    def get_version(self, version: str) -> ContractBundle | None:
+        """按版本哈希取历史/当前 bundle（不存在 ⇒ None）。"""
+        if not version:
+            return None
+        if version in self._history:
+            return self._history[version]
+        current = self.bundle()
+        if current.version == version:
+            return current
+        return None
 
     def status(self) -> dict[str, Any]:
-        """`GET /api/ontology/status` 的负载。
-
-        ⭐ **永远 200**（除非鉴权失败）: 「没配」「不可达」都是**状态**,
-          不是错误 —— 让前端能如实画出来, 而不是靠 503 的形状猜。
-        """
-        pack = _active_pack()
-        spec = pack.ontology
-        configured = self._client.configured
-        reachable = False
-        reason = ""
-
-        if not spec.enabled:
-            reason = "当前领域包没有声明本体（pack.ontology.enabled = false）"
-        elif not configured:
-            reason = "AO 未配置（AO_BASE_URL / AO_API_TOKEN 至少缺一个）"
-        else:
-            try:
-                resp = self._client.get("/api/semantic-compilation/status", timeout=5.0)
-                reachable = resp.ok
-                if not resp.ok:
-                    reason = f"AO 返回 {resp.status}"
-            except AoUpstreamError as exc:
-                reason = f"AO 不可达: {exc}"
-            except AoNotConfigured as exc:  # pragma: no cover - configured 已判过
-                reason = str(exc)
-
+        b = self.bundle()
+        contract = b.contract
         return {
-            "enabled": bool(spec.enabled),
-            "configured": bool(configured),
-            "reachable": bool(reachable),
-            "base_url": self._client.base_url,
-            "default_connection": spec.connection,
-            "pack_id": pack.id,
-            "reason": reason,
-        }
-
-    def generation_status(self) -> dict[str, Any]:
-        """AO 的语义编译状态（`running` / `last_success_at` / `last_failure_at`）。
-
-        ⚠️ 读的是 **ingestion** 服务的 `/semantic/status` —— AO 的 API 服务
-          会转发它, 但直接问 owner 更少一跳。
-        """
-        resp = self._client.get("/semantic/status", base="ingestion")
-        if not resp.ok:
-            raise AoUpstreamError(f"AO 生成状态返回 {resp.status}", status=resp.status)
-        body = resp.json()
-        return {
-            "running": bool(body.get("running")),
-            "last_success_at": body.get("last_success_at"),
-            "last_failure_at": body.get("last_failure_at"),
-            "source": "ao",
-        }
-
-    # ------------------------------------------------------------------
-    # 快照
-    # ------------------------------------------------------------------
-
-    def list_snapshots(self) -> dict[str, Any]:
-        snapshots = self._store.list()
-        return {
-            "snapshots": [s.to_dict() for s in snapshots],
-            "count": len(snapshots),
-        }
-
-    def export_model(
-        self,
-        *,
-        databases: list[str],
-        fmt: str = "auto_ontology",
-        include_ontology: bool = True,
-        snapshot: bool = False,
-    ) -> tuple[AoResponse, Snapshot | None]:
-        """导出模型；`snapshot=True` 时**顺手落一份快照**。
-
-        :raises ValueError: `fmt` 不是已知格式（快照落不下去 ⇒ 拒绝,
-            否则会出现"界面说存了、盘上没有"的静默不一致）。
-        """
-        if fmt not in FORMATS:
-            raise ValueError(f"未知的导出格式 {fmt!r}（已知: {list(FORMATS)}）")
-        resp = self._client.post(
-            "/api/model/export",
-            json_body={
-                "databases": list(databases or []),
-                "format": fmt,
-                "include_ontology": bool(include_ontology),
+            "version": b.version,
+            "path": b.source_path,
+            "counts": {
+                "objects": len(contract.objects),
+                "relations": len(contract.relations),
+                "constraints": len(contract.constraints),
+                "actions": len(contract.actions),
+                "states": len(contract.states),
+                "alignments": len(contract.alignments),
+                "interlocks": len(contract.interlocks),
             },
-        )
-        if not resp.ok or not snapshot:
-            return resp, None
-        saved = self._store.write(
-            resp.content,
-            kind="export",
-            database_name=",".join(databases or []) or "<all>",
-            fmt=fmt,
-        )
-        self._store.prune(self._snapshot_keep)
-        return resp, saved
+            "pending_alignments": [a.id for a in contract.alignments if a.review == "pending"],
+            "unverified_alignments": [
+                a.id
+                for a in contract.alignments
+                if not alignment_mod.is_effective_equivalent(a)
+            ],
+        }
 
     # ------------------------------------------------------------------
-    # 生成
+    # 读侧查询（对象 / 关系 / 对齐 / 规则预检）
     # ------------------------------------------------------------------
 
-    def _guard_can_generate(self) -> None:
-        """生成前的两道闸: 进程内单飞 + AO 侧 `running`。"""
-        if not self._generate_lock.acquire(blocking=False):
-            raise GenerationBusy("本进程已经发起过一次生成")
-        try:
-            state = self.generation_status()
-        except Exception:
-            self._generate_lock.release()
-            raise
-        if state["running"]:
-            self._generate_lock.release()
-            raise GenerationBusy("AO 正在编译语义层")
+    def list_objects(self) -> list[dict[str, Any]]:
+        return [o.to_dict() for o in self.bundle().contract.objects]
 
-    def start_generation(self, database_name: str) -> dict[str, Any]:
-        """增量生成: **先快照** → ingest → 编译。
+    def get_object(self, object_id: str) -> dict[str, Any] | None:
+        obj = self.bundle().contract.object(object_id)
+        return obj.to_dict() if obj is not None else None
 
-        :raises GenerationBusy: 已有一趟在跑
-        :raises GenerationFailed: 快照没落盘（**不许**继续生成）
-        """
-        self._guard_can_generate()
-        try:
-            snapshot = self._snapshot_before_generate(database_name, kind="pre-generate")
-            self._trigger_ingest(database_name)
-            self._trigger_compile()
-            return {
-                "accepted": True,
-                "database_name": database_name,
-                "snapshot": snapshot.to_dict(),
-            }
-        finally:
-            self._generate_lock.release()
+    def list_relations(self) -> list[dict[str, Any]]:
+        return [r.to_dict() for r in self.bundle().contract.relations]
 
-    def rebuild(
+    def list_constraints(self) -> list[dict[str, Any]]:
+        return [c.to_dict() for c in self.bundle().contract.constraints]
+
+    def list_actions(self) -> list[dict[str, Any]]:
+        return [a.to_dict() for a in self.bundle().contract.actions]
+
+    def list_states(self) -> dict[str, dict[str, Any]]:
+        return {key: sm.to_dict() for key, sm in self.bundle().contract.states.items()}
+
+    def list_interlocks(self) -> list[dict[str, Any]]:
+        return [i.to_dict() for i in self.bundle().contract.interlocks]
+
+    def list_alignments(self) -> list[dict[str, Any]]:
+        """全部对齐映射（附解析标记：是否等价 / 待复核 / 低置信度 / 提示语）。"""
+        out: list[dict[str, Any]] = []
+        for spec in self.bundle().contract.alignments:
+            item = spec.to_dict()
+            res = alignment_mod.resolve_alignment(spec)
+            item["is_equivalent"] = res.is_equivalent
+            item["pending_review"] = res.pending_review
+            item["low_confidence"] = res.low_confidence
+            item["unverified"] = res.unverified
+            item["usable"] = res.usable
+            item["warning"] = alignment_mod.warning_text(res)
+            out.append(item)
+        return out
+
+    def resolve_alignment(self, alignment_id: str, value: Any = None) -> dict[str, Any]:
+        spec = self.bundle().contract.alignment(alignment_id)
+        if spec is None:
+            raise UnknownAlignment(f"对齐映射不存在: {alignment_id}")
+        res = alignment_mod.resolve_alignment(spec, value)
+        payload = res.to_dict()
+        payload["warning"] = alignment_mod.warning_text(res)
+        return payload
+
+    def evaluate_constraints(
+        self, scope: str, values: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        triggered = rules.evaluate_constraints(self.bundle().contract, scope, values)
+        return [t.to_dict() for t in triggered]
+
+    def precheck_action(
         self,
-        database_name: str,
-        *,
-        confirm: bool,
-        snapshot_id: str,
+        action_id: str,
+        params: dict[str, Any] | None = None,
+        subject_ref: str = "",
+        state: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """全量重建: **必须有新鲜的人工快照** → 删 catalog → ingest → 重置语义层。
+        verdict = rules.check_action(
+            self.bundle().contract, action_id, params or {}, subject_ref, state or {}
+        )
+        payload = verdict.to_dict()
+        payload["action_id"] = action_id
+        payload["subject_ref"] = subject_ref
+        return payload
 
-        :raises RebuildRejected: 三种闸门（见 `RebuildRejected.code`）
-        :raises GenerationBusy: 已有一趟在跑
-        :raises GenerationFailed: 快照没落盘
-        """
-        if not confirm:
-            raise RebuildRejected("rebuild_requires_confirm", "全量重建需要二次确认")
-        snapshot = self._store.get(snapshot_id or "")
-        if snapshot is None:
-            raise RebuildRejected(
-                "rebuild_requires_snapshot",
-                "全量重建前必须先导出快照（Ossie / Auto Ontology 均可）",
-            )
-        if snapshot.age_seconds > self._rebuild_ttl:
-            raise RebuildRejected(
-                "rebuild_snapshot_expired",
-                f"快照已超过 {int(self._rebuild_ttl)} 秒, 不足以兜底重建",
-            )
-        # ⭐ 2026-12-16 评审修复: 快照必须**属于要重建的库** (或 <all> 全库快照) ——
-        #   此前只验"存在且新鲜" ⇒ 库 A 的快照能给库 B 的破坏性重建背书 (兜底无效)。
-        snap_dbs = {d.strip() for d in (snapshot.database_name or "").split(",") if d.strip()}
-        if snapshot.database_name != "<all>" and database_name not in snap_dbs:
-            raise RebuildRejected(
-                "rebuild_snapshot_database_mismatch",
-                f"快照属于库 {snapshot.database_name!r}, 不能为 {database_name!r} 的重建兜底",
-            )
-
-        self._guard_can_generate()
-        try:
-            fresh = self._snapshot_before_generate(database_name, kind="pre-rebuild")
-            # ⭐ 2026-12-16 评审修复: 检查 /ingest/delete 的响应 —— 删除失败继续
-            #   ingest/reset 会把"没清干净"当成功报 202 (其余触发点都检查了)。
-            delete_resp = self._client.post(
-                "/ingest/delete",
-                params={"database_name": database_name},
-                base="ingestion",
-            )
-            if not delete_resp.ok:
-                raise AoUpstreamError(
-                    f"删除 catalog 失败（AO 返回 {delete_resp.status}）",
-                    status=delete_resp.status,
-                )
-            self._trigger_ingest(database_name)
-            self._trigger_reset(database_name)
-            return {
-                "accepted": True,
-                "database_name": database_name,
-                "snapshot": fresh.to_dict(),
-                "backing_snapshot": snapshot.to_dict(),
-            }
-        finally:
-            self._generate_lock.release()
+    def is_legal_transition(
+        self,
+        object_id: str,
+        from_state: str,
+        to_state: str,
+        via_action_id: str | None = None,
+    ) -> bool:
+        return rules.is_legal_transition(
+            self.bundle().contract, object_id, from_state, to_state, via_action_id
+        )
 
     # ------------------------------------------------------------------
-    # 内部
+    # 修订管线
     # ------------------------------------------------------------------
 
-    def _snapshot_before_generate(self, database_name: str, *, kind: str) -> Snapshot:
-        """生成前落一份快照；**失败即阻断**（`GenerationFailed`）。"""
+    def _write_snapshot(self, current: ContractBundle) -> str:
+        """保存旧版本快照；失败即抛 `SnapshotFailed`（调用方中止保存）。"""
+        pack_name = Path(current.source_path).parent.name or "contract"
         try:
-            resp, saved = self.export_model(
-                databases=[database_name],
+            snapshot = self._snapshot_store().write(
+                current.raw_text.encode("utf-8"),
+                kind="ontology_contract",
+                database_name=pack_name,
                 fmt="auto_ontology",
-                include_ontology=True,
-                snapshot=True,
             )
-        except (AoNotConfigured, AoUpstreamError) as exc:
-            raise GenerationFailed(f"生成前导出快照失败, 已中止生成: {exc}") from exc
-        if not resp.ok:
-            raise GenerationFailed(
-                f"生成前导出快照失败（AO 返回 {resp.status}）, 已中止生成"
-            )
-        if saved is None:  # pragma: no cover - snapshot=True 时不会为 None
-            raise GenerationFailed("生成前快照没有落盘, 已中止生成")
-        logger.info("[ontology.service] %s 前已落快照 %s", kind, saved.id)
-        return saved
+        except Exception as exc:  # noqa: BLE001 - 任何快照失败都必须中止保存
+            raise SnapshotFailed(
+                f"保存前快照旧版本失败，已中止（原契约未被修改）: {type(exc).__name__}: {exc}"
+            ) from exc
+        try:
+            self._snapshot_store().prune(SNAPSHOT_KEEP)
+        except Exception:  # noqa: BLE001 - 清理失败不影响已落盘的快照
+            logger.warning("[ontology.service] 清理旧快照失败（忽略）")
+        return snapshot.id
 
-    def _trigger_ingest(self, database_name: str) -> None:
-        """触发一次 ingest。
+    def _atomic_replace(self, path: Path, text: str) -> None:
+        tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}")
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:  # pragma: no cover - 清理失败不掩盖原始异常
+                pass
+            raise SaveFailed(f"契约落盘失败（原文件保持不变）: {exc}") from exc
 
-        ⚠️ AO 的 `trigger_ingest` **只用 body 里的 `database` 字段**去已加载的
-          connector 里找（凭据不回传）⇒ 这里只发 `{"database": ...}`。
-          找不到 connector 时 AO 只会打一条 error 日志并**静默跳过** ——
-          那种情况下 `accepted: true` 是**假成功**, 首次人工验收必须确认。
+    def save_yaml(self, yaml_text: str, *, base_version: str, actor: str = "") -> ContractBundle:
+        """保存契约：校验 → 快照旧版 → 原子写 → 刷新缓存。
+
+        :raises MissingBaseVersion: 未带 base_version
+        :raises VersionConflict: base_version 与当前版本不一致
+        :raises ContractError: 新契约不合法（原文件不动、不落快照）
+        :raises SnapshotFailed: 快照失败（原文件不动）
+        :raises SaveFailed: 落盘失败
         """
-        resp = self._client.post(
-            "/ingest",
-            json_body={"database": database_name},
-            base="ingestion",
-        )
-        if not resp.ok:
-            raise AoUpstreamError(f"触发 ingest 失败（AO 返回 {resp.status}）", status=resp.status)
-
-    def _trigger_compile(self) -> None:
-        resp = self._client.post("/semantic/compile", base="ingestion")
-        if not resp.ok:
-            raise AoUpstreamError(
-                f"触发语义编译失败（AO 返回 {resp.status}）", status=resp.status
+        if not isinstance(base_version, str) or not base_version.strip():
+            raise MissingBaseVersion("保存契约必须带 base_version（当前版本哈希）")
+        with self._lock:
+            current = self.bundle()
+            if base_version.strip() != current.version:
+                raise VersionConflict(current.version)
+            # 1) 先校验：不合法 ⇒ 直接抛 ContractError（不落快照、不动文件）
+            new_bundle = loader.load_contract_text(
+                yaml_text, source_path=current.source_path
             )
-
-    def _trigger_reset(self, database_name: str) -> None:
-        resp = self._client.post(
-            "/semantic/reset",
-            params={"database_name": database_name},
-            base="ingestion",
-        )
-        if not resp.ok:
-            raise AoUpstreamError(
-                f"重置语义层失败（AO 返回 {resp.status}）", status=resp.status
+            # 2) 快照旧版本（失败即中止）
+            snapshot_id = self._write_snapshot(current)
+            # 3) 原子替换
+            path = Path(current.source_path)
+            self._atomic_replace(path, yaml_text)
+            # 4) 刷新缓存 + 版本历史
+            loader.remember(new_bundle)
+            self._remember(current)
+            self._remember(new_bundle)
+            logger.info(
+                "[ontology.service] 契约已保存 %s → %s（snapshot=%s, actor=%s）",
+                current.version[:12],
+                new_bundle.version[:12],
+                snapshot_id,
+                actor or "unknown",
             )
+            return new_bundle
+
+    def review_alignment(
+        self, alignment_id: str, review: str, *, base_version: str, actor: str = ""
+    ) -> ContractBundle:
+        """修改一条对齐映射的复核状态，并走完整保存管线。"""
+        if review not in REVIEW_STATES:
+            raise ValueError(f"review 必须是 {list(REVIEW_STATES)} 之一，实际 {review!r}")
+        if not isinstance(base_version, str) or not base_version.strip():
+            raise MissingBaseVersion("复核必须带 base_version（当前版本哈希）")
+        with self._lock:
+            current = self.bundle()
+            if base_version.strip() != current.version:
+                raise VersionConflict(current.version)
+            if current.contract.alignment(alignment_id) is None:
+                raise UnknownAlignment(f"对齐映射不存在: {alignment_id}")
+            data = current.contract.to_dict()
+            for item in data["alignments"]:
+                if item.get("id") == alignment_id:
+                    item["review"] = review
+                    break
+            import yaml
+
+            yaml_text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+            return self.save_yaml(yaml_text, base_version=base_version, actor=actor)
+
+    def draft_import(
+        self,
+        *,
+        database_name: str = "",
+        base_version: str | None = None,
+        client: Any = None,
+    ) -> dict[str, Any]:
+        """AO 离线初稿导入（只产草案，不覆盖正式契约）。"""
+        current = self.bundle()
+        if base_version is not None and base_version.strip() != current.version:
+            raise VersionConflict(current.version)
+        from app.ontology import draft_import as draft_mod
+
+        active_client = client if client is not None else self._ao_client
+        return draft_mod.import_draft(
+            contract=current.contract,
+            base_version=current.version,
+            draft_root=self.draft_dir(),
+            client=active_client,
+            database_name=database_name,
+        )
 
 
 # ============================================================
 # 进程级装配点
 # ============================================================
 
-_SERVICE: OntologyService | None = None
+_SERVICE: ContractService | None = None
 _SERVICE_LOCK = threading.Lock()
 
 
-def _active_pack():
-    from app.packs.runtime import get_active_pack
-
-    return get_active_pack()
-
-
-def _build_default_service() -> OntologyService:
-    """按 `settings` 装配（**延迟**到第一次用 —— 不在 import 期读配置）。"""
-    from app.config import settings
-
-    client = AoClient(
-        base_url=settings.AO_BASE_URL,
-        ingestion_url=settings.AO_INGESTION_URL,
-        api_token=settings.AO_API_TOKEN,
-        user_id=settings.AO_USER_ID,
-        timeout_s=settings.AO_TIMEOUT_S,
-    )
-    store = SnapshotStore(_snapshot_root(settings.VRSTAFF_DATA_DIR))
-    return OntologyService(
-        client=client,
-        store=store,
-        rebuild_snapshot_ttl_s=settings.AO_REBUILD_SNAPSHOT_TTL_S,
-        snapshot_keep=settings.AO_SNAPSHOT_KEEP,
-    )
-
-
-def _snapshot_root(data_root: str) -> str:
-    """快照根 = `<数据根>/ontology/snapshots`。
-
-    ⚠️ **不新增派生配置字段**: config 的 `_derive_runtime_paths` 有一条
-      「根被显式设置 ⇒ 整棵树按根重算」的规则, 新增派生字段要同时改那棵树
-      与它的守卫; 而快照根只有这一个读者 ⇒ 在这里现算更省, 也更好测。
-    """
-    # ⚠️ 反斜杠不能写在 f-string 表达式里（Python 3.11 语法禁止）⇒ 先算好再拼。
-    trimmed = str(data_root).rstrip("/" + chr(92))
-    return f"{trimmed}/ontology/snapshots"
-
-
-def get_service() -> OntologyService:
-    """进程级单例（第一次调用时按 settings 装配）。"""
+def get_contract_service() -> ContractService:
+    """进程级单例（第一次调用时按 settings 默认路径装配）。"""
     global _SERVICE
     if _SERVICE is None:
         with _SERVICE_LOCK:
             if _SERVICE is None:
-                _SERVICE = _build_default_service()
+                _SERVICE = ContractService()
     return _SERVICE
 
 
-def set_service(service: OntologyService | None) -> None:
-    """注入/清空进程级服务（**测试用**; 传 None 恢复按 settings 装配）。"""
+def set_contract_service(service: ContractService | None) -> None:
+    """注入/清空进程级服务（测试用；传 None 恢复按 settings 装配）。"""
     global _SERVICE
     with _SERVICE_LOCK:
         _SERVICE = service

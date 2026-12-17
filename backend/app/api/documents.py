@@ -34,7 +34,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import UserContext, get_current_user, require_permission
-from app.ingestion.ingest import (
+from app.knowledge.ingestion.ingest import (
     create_document_record,
     delete_document,
     get_document,
@@ -42,7 +42,7 @@ from app.ingestion.ingest import (
     run_ingest,
     save_original_file,
 )
-from app.ingestion.parser import MAX_FILE_SIZE, get_file_type
+from app.knowledge.ingestion.parser import MAX_FILE_SIZE, get_file_type
 from app.permissions.retrieval_filter import compute_permitted_doc_ids
 from app.permissions.row_adapter import to_checkable_doc
 
@@ -110,7 +110,7 @@ def upload_document(
     #   该文档之后点预览会得到明确的"未保留原件"提示。
     file_path = save_original_file(doc_id, filename, content)
     if file_path:
-        from app.ingestion.ingest import _update_doc
+        from app.knowledge.ingestion.ingest import _update_doc
         _update_doc(doc_id, file_path=file_path)
 
     t = threading.Thread(
@@ -307,7 +307,7 @@ def preview_document(doc_id: str, user: UserContext = Depends(get_current_user))
     raw = path.read_bytes()
 
     if file_type == "docx":
-        from app.ingestion.docx_to_html import docx_to_html
+        from app.knowledge.ingestion.docx_to_html import docx_to_html
         try:
             html_body = docx_to_html(raw)
         except Exception as e:
@@ -381,7 +381,7 @@ def update_document_permissions(
             raise HTTPException(400, "team_id 不能为空")
         updates["team_id"] = req.team_id.strip()
     if updates:
-        from app.ingestion.ingest import _update_doc, sync_document_permission_stores
+        from app.knowledge.ingestion.ingest import _update_doc, sync_document_permission_stores
         _update_doc(doc_id, **updates)
         # ⭐ SQLite 是定义层, 但图谱里的 Document 节点自带一份权限标签 (AGENTS.md #8):
         #   只写 SQLite ⇒ 图谱页/抽屉的黑名单判定读的是旧值。同步失败不回滚 SQLite

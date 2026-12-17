@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-TOOLBINDING = BACKEND_ROOT / "app" / "packs" / "toolbinding.py"
+TOOLBINDING = BACKEND_ROOT / "app" / "agent" / "tools" / "toolbinding.py"
 EXTENSIONS = BACKEND_ROOT / "app" / "api" / "extensions.py"
 
 sys.path.insert(0, str(BACKEND_ROOT))

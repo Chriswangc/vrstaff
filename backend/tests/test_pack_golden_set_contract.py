@@ -27,7 +27,7 @@ import yaml
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_ROOT.parent
 
-GOLDEN_PATH = REPO_ROOT / "packs" / "it_support" / "eval" / "golden.yaml"
+GOLDEN_PATH = REPO_ROOT / "packs" / "equipment_ops" / "eval" / "golden.yaml"
 
 #: 一条用例**必须**有的字段（缺一个 ⇒ runner 读不到 ⇒ 门禁静默失效）
 REQUIRED_FIELDS = (
@@ -140,7 +140,9 @@ def test_transfer_cases_demand_a_group(golden: dict) -> None:
     ⭐ 没有落点期望，"转人工落点检查"就退化成"转了就算对" ——
     而包声明了 5 个受理组，转错组正是用户"转了还是找不到人"的原因。
     """
-    transfer = [c for c in golden["cases"] if c["category"] == "transfer"]
+    # ⭐ 领域无关判据：期望了转人工落点（expected_transfer_group 非空）就是转人工用例
+    #   （旧判据写死 category == "transfer" 是 it_support 的英文类别名，换包即空转）
+    transfer = [c for c in golden["cases"] if c.get("expected_transfer_group")]
     assert transfer, "没有转人工用例 —— 转人工落点这条指标就没有样本"
     for case in transfer:
         assert case["expected_transfer_group"], (
@@ -151,8 +153,8 @@ def test_transfer_cases_demand_a_group(golden: dict) -> None:
 def test_golden_set_is_declared_by_the_pack() -> None:
     """包清单必须指向这份黄金集（否则门禁读的是别的文件）。"""
     loader, models = _api()
-    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
-    assert isinstance(pack, models.Pack), f"IT 包加载失败:\n{pack}"
+    pack = loader.load_pack(REPO_ROOT / "packs" / "equipment_ops")
+    assert isinstance(pack, models.Pack), f"工业包加载失败:\n{pack}"
 
     assert pack.eval_golden_set, "包清单没有声明黄金集路径"
     declared = (Path(pack.root) / pack.eval_golden_set).resolve()
@@ -168,7 +170,7 @@ def test_notice_ids_in_golden_set_exist_in_the_pack() -> None:
     而门禁可能因为"跑不完"被跳过 ⇒ 又一次静默失效。
     """
     loader, models = _api()
-    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    pack = loader.load_pack(REPO_ROOT / "packs" / "equipment_ops")
     assert isinstance(pack, models.Pack)
 
     golden = yaml.safe_load(GOLDEN_PATH.read_text(encoding="utf-8"))
@@ -196,7 +198,7 @@ def test_evaluation_runner_consumes_the_pack_golden_set() -> None:
     from app.evaluation.pack_golden import golden_set_path
 
     loader, models = _api()
-    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    pack = loader.load_pack(REPO_ROOT / "packs" / "equipment_ops")
     assert isinstance(pack, models.Pack)
     assert pack.eval_golden_set, "包清单没有声明黄金集路径"
 
@@ -221,7 +223,7 @@ def test_runner_load_golden_set_returns_the_pack_cases() -> None:
     assert cases, "runner 读到空评估集 —— 门禁会全绿但什么都没测"
 
     loader, models = _api()
-    pack = loader.load_pack(REPO_ROOT / "packs" / "it_support")
+    pack = loader.load_pack(REPO_ROOT / "packs" / "equipment_ops")
     assert isinstance(pack, models.Pack)
 
     golden = yaml.safe_load(GOLDEN_PATH.read_text(encoding="utf-8"))

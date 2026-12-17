@@ -115,7 +115,7 @@ class Settings(BaseSettings):
     #   在 `app/` 下**零读者** ⇒ 留着就是「改了不起任何事的旋钮」
     #   （规约决策 70：随功能同生共死）。
     #   ⭐ 转接岗位的**现行**口径 = 包的 `employees[].handoff_to`
-    #     （内核 `transfer_to_employee` 工具，见 `app/kernel/tools.py`）——
+    #     （内核 `transfer_to_employee` 工具，见 `app/agent/tools/builtin.py`）——
     #     它不读任何 config 旋钮。
     #
     # ⚠️ `DIAGNOSTIC_ROUND_TIMEOUT` / `DIAGNOSTIC_TOTAL_TIMEOUT`
@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     #   · 8 轮 × p90 ≈ 32s ⇒ **总预算 45s 会在第 7~8 轮把合法任务掐断** ⇒ 上调
     #   · 单轮 T = 30s（与诊断侧同一把尺子）：p99 模型(13.5s)下仍给工具留 ~16s
     #   · 单轮闸的真正职责: **掐断挂死的 MCP 工具**（其默认超时 300s，见
-    #     app/retrieval/mcp_client.py）⇒ 30s 相当于把它提前 10 倍
+    #     app/agent/tools/mcp_client.py）⇒ 30s 相当于把它提前 10 倍
     # ⭐ 总预算取 **60s**（QA 评审建议 75s，这里取更紧的一个，理由三条）:
     #   1) 8 轮 × p90(4.04s) ≈ 32s ⇒ 60s 仍有 ~1.9 倍余量，合法任务不会被掐断
     #      （45s 只有 1.4 倍 ⇒ 那就是 QA 指出的"第 7~8 轮误杀"）
@@ -166,7 +166,7 @@ class Settings(BaseSettings):
     #   依据：生产 agent_traces 的 llm span p90=4.04s / p99=13.49s
     #     ⇒ 30s ≈ 2.2× p99，合法慢轮不会误杀；而"MCP 服务不可达"那种挂死
     #     会被 30s 掐断，而不是吃满客户端的 300s
-    #     （app/retrieval/mcp_client.py:407 DEFAULT_ACTION_TIMEOUT）。
+    #     （app/agent/tools/mcp_client.py:407 DEFAULT_ACTION_TIMEOUT）。
     # 总预算 = 60s：8 轮 × p90(4.04s) ≈ 32s ⇒ 仍有 ~1.9 倍余量；
     #   8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满整个等待窗口。
     # ⚠️ 已知的残留风险（不在本批范围）：已经开始的那一个写工具若自己挂死，
@@ -343,7 +343,7 @@ class Settings(BaseSettings):
     # ⚠️ 值是**相对仓库根的目录**（绝对路径也接受）。
     #   包 id = 目录名 —— `app/packs/loader.py` 会校验清单里的 `id` 与目录名一致,
     #   不一致就是字段级错误、拒绝加载（存储命名空间由 id 决定）。
-    VRSTAFF_DOMAIN_PACK: str = "packs/it_support"
+    VRSTAFF_DOMAIN_PACK: str = "packs/equipment_ops"
 
     # ========== 激活包 id（派生）==========
     # ⚠️ **派生字段, 不接受外部设置** —— 它是 `VRSTAFF_DOMAIN_PACK` 的目录名。
@@ -368,7 +368,7 @@ class Settings(BaseSettings):
     #: 所以留运行时开关；其余机制（内核拓扑等）不留开关（决策 69/71）。
     HISTORY_COMPACTION_ENABLED: bool = True
     # ========== 长时运行 harness 预算（规约决策 67）==========
-    # ⚠️ 这三个键的默认值与 `app/tasks/harness.py` 的常量**必须一致**：
+    # ⚠️ 这三个键的默认值与 `app/agent/tasks/harness.py` 的常量**必须一致**：
     #    harness 层是纯函数（不 import config ⇒ 不被配置污染），
     #    配置层是运维可调的那一份 ⇒ 两份数字之间由**守卫**钉住
     #    （tests/tasks/test_harness_budget_guard.py 同时断言两边 = 字面量）。
@@ -434,7 +434,7 @@ class Settings(BaseSettings):
     # 上下文长度预算(字符): Inline&Spill 的 Inline 档上限; 开关关闭时无预算
     CONTEXT_CHAR_BUDGET: int = 6000
 
-    # ========== 文本分块（可插拔策略，见 app/chunking/）==========
+    # ========== 文本分块（可插拔策略，见 app/knowledge/chunking/）==========
     # 默认值与重构前 chunker.py 的模块常量逐字一致, 保证换策略是纯重构
     CHUNK_STRATEGY: str = "sliding_window"
     CHUNK_SIZE: int = 500

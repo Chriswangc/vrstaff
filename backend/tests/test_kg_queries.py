@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 def test_get_neo4j_driver_singleton():
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     with patch.object(queries, "GraphDatabase") as gd:
@@ -23,20 +23,20 @@ def test_get_neo4j_driver_singleton():
 
 
 def test_close_driver_no_op_when_none():
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     queries.close_driver()  # 不报错
 
 
 def test_close_driver_closes_and_resets():
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = MagicMock()
     queries.close_driver()
     assert queries._driver is None
 
 
 def test_get_entity_by_name_returns_none_when_no_record():
-    from app.kg.queries import get_entity_by_name
+    from app.knowledge.kg.queries import get_entity_by_name
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -45,14 +45,14 @@ def test_get_entity_by_name_returns_none_when_no_record():
 
 
 def test_search_entities_empty_labels_returns_empty():
-    from app.kg.queries import search_entities
+    from app.knowledge.kg.queries import search_entities
     driver = MagicMock()
     # labels=[] 提前 return [] — driver 不被调用
     assert search_entities(driver, [], "anything") == []
 
 
 def test_get_full_graph_context_calls_session():
-    from app.kg.queries import get_full_graph_context
+    from app.knowledge.kg.queries import get_full_graph_context
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -63,7 +63,7 @@ def test_get_full_graph_context_calls_session():
 
 
 def test_get_graph_for_visualization_calls_session():
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -77,7 +77,7 @@ def test_get_graph_for_visualization_calls_session():
 
 
 def test_get_node_detail_returns_none_when_no_record():
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -91,7 +91,7 @@ def test_get_node_detail_returns_none_when_no_record():
 
 def test_get_entity_by_name_returns_props():
     """get_entity_by_name returns dict when record exists."""
-    from app.kg.queries import get_entity_by_name
+    from app.knowledge.kg.queries import get_entity_by_name
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -102,7 +102,7 @@ def test_get_entity_by_name_returns_props():
 
 def test_get_entity_neighbors_outgoing_default():
     """get_entity_neighbors default direction=outgoing."""
-    from app.kg.queries import get_entity_neighbors
+    from app.knowledge.kg.queries import get_entity_neighbors
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -116,7 +116,7 @@ def test_get_entity_neighbors_outgoing_default():
 
 def test_get_entity_neighbors_incoming():
     """get_entity_neighbors direction=incoming uses <-[r]- pattern."""
-    from app.kg.queries import get_entity_neighbors
+    from app.knowledge.kg.queries import get_entity_neighbors
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -129,7 +129,7 @@ def test_get_entity_neighbors_incoming():
 
 def test_get_entity_neighbors_both():
     """get_entity_neighbors direction=both uses -[r]- pattern."""
-    from app.kg.queries import get_entity_neighbors
+    from app.knowledge.kg.queries import get_entity_neighbors
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -141,7 +141,7 @@ def test_get_entity_neighbors_both():
 
 def test_get_entity_neighbors_with_rel_types_filter():
     """When rel_types given, WHERE type(r) IN [...] added."""
-    from app.kg.queries import get_entity_neighbors
+    from app.knowledge.kg.queries import get_entity_neighbors
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -153,7 +153,7 @@ def test_get_entity_neighbors_with_rel_types_filter():
 
 def test_search_entities_with_label_filter():
     """search_entities builds OR clause across labels."""
-    from app.kg.queries import search_entities
+    from app.knowledge.kg.queries import search_entities
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -175,7 +175,7 @@ def test_get_full_graph_context_with_paths():
     In real Neo4j, dict(node) returns a frozendict-like proxy. We patch
     dict() to return a hashable wrapper so the set can dedupe.
     """
-    from app.kg.queries import get_full_graph_context
+    from app.knowledge.kg.queries import get_full_graph_context
     driver = MagicMock()
     sess = MagicMock()
     driver.session.return_value.__enter__.return_value = sess
@@ -232,7 +232,7 @@ def test_get_graph_for_visualization_with_permitted_empty():
       · 权限谓词**必须**在 Cypher 里 (Document 节点照常被挡住)
       · 空列表原样传下去 —— `doc_id IN []` 在 Cypher 里恒为 false
     """
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -253,7 +253,7 @@ def test_get_graph_for_visualization_with_permitted_empty():
 
 def test_get_graph_for_visualization_with_permitted_list():
     """get_graph_for_visualization with permitted list adds filter + user_id param."""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -270,7 +270,7 @@ def test_get_graph_for_visualization_with_permitted_list():
 
 def test_get_graph_for_visualization_no_filter():
     """get_graph_for_visualization with permitted=None uses default 1=1."""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -286,7 +286,7 @@ def test_get_graph_for_visualization_no_filter():
 
 def test_get_graph_for_visualization_with_records():
     """get_graph_for_visualization aggregates nodes + edges (dst sub-query empty)."""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -313,7 +313,7 @@ def test_get_graph_for_visualization_with_records():
 
 def test_get_node_detail_with_record():
     """get_node_detail returns dict when record found (no permitted filter)."""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -341,7 +341,7 @@ def test_get_node_detail_with_record():
 
 def test_get_node_detail_no_record_returns_none():
     """get_node_detail returns None when not found."""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()

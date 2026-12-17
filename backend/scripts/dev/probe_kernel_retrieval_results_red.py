@@ -5,7 +5,7 @@
 
 被证红的守卫：
   · tests/agents/test_employee_retrieval_results_guard.py
-    （app/kernel/graph.py::tools_node 必须回填 retrieval_results）
+    （app/agent/kernel/graph.py::tools_node 必须回填 retrieval_results）
 
 变异点：tools 节点里"工具产物 → state"的翻译那两行 ——
 检索结果不回填 ⇒ 引用溯源/来源面板在这一条路径上整体失效，
@@ -48,7 +48,7 @@ def _write_bytes(path: Path, data: bytes, attempts: int = 5) -> None:
 MUTATIONS = [
     (
         "M1 检索结果不回填（引用溯源与来源面板整体失效）",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         """    ctx_last = getattr(ctx, "last_search", None)
     if ctx_last:
         result["retrieval_results"] = ctx_last""",
@@ -57,7 +57,7 @@ MUTATIONS = [
     ),
     (
         "M2 回填成空结果（'没跑'与'跑了是 0'变得不可区分）",
-        "app/kernel/graph.py",
+        "app/agent/kernel/graph.py",
         '        result["retrieval_results"] = ctx_last',
         '        result["retrieval_results"] = {}',
         2,

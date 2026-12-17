@@ -65,7 +65,7 @@ MUTATIONS = [
     # ---------- ① 归属判定只问"是不是包文档" ----------
     (
         "检索层只判「是不是包文档」，不问「是不是当前包的」",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             "    if owner.startswith(PACK_DOC_PREFIX):\n"
             "        return _is_pack_knowledge(owner)\n",
@@ -78,7 +78,7 @@ MUTATIONS = [
     # ---------- ② 归属判定直接放行 ----------
     (
         "归属判定对任何包文档都放行",
-        "app/kernel/knowledge.py",
+        "app/agent/kernel/knowledge.py",
         [(
             '        return owner.startswith(f"{PACK_DOC_PREFIX}{active_pack_id()}_")\n',
             "        return True  # 变异: 不判包 id\n",
@@ -101,7 +101,7 @@ MUTATIONS = [
     # ---------- ④ 两个包共用一个索引文件 ----------
     (
         "两个包共用同一个 BM25 索引文件（后写的覆盖先写的）",
-        "app/kernel/importer.py",
+        "app/agent/kernel/importer.py",
         [(
             "    paths = pack_paths(root, pack.id)\n",
             '    paths = pack_paths(root, "shared")  # 变异: 两个包共用一个索引文件\n',

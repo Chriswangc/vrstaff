@@ -19,8 +19,8 @@
 ================================================================
   旧落点: `app/agents/`（4 个业务 agent + safety + fusion）
           + `app/domain/employees.py`（岗位档案）
-  新落点: `app/kernel/`（3 个节点）+ `app/packs/`
-          + `app/ingestion/`（不变）
+  新落点: `app/agent/kernel/`（3 个节点）+ `app/packs/`
+          + `app/knowledge/ingestion/`（不变）
 
   ⭐ 旧实现里的具体踩坑点（`dict(state.get('agent_outputs', {}))` 在值为
      None 时 = `dict(None)` = TypeError）**在切片 1 里已经无处可守** ——
@@ -28,7 +28,7 @@
 
   ⇒ 但 §11.2 这条**形态**纪律仍然成立, 且仍在新代码里有活的落点:
      · 内核节点的 `state.get(...)` 一律必须是 `(state.get(k) or default)` 形态
-     · `app/ingestion/extractor.py` 的 None 容错（与旧编排无关，一直有效）
+     · `app/knowledge/ingestion/extractor.py` 的 None 容错（与旧编排无关，一直有效）
      · `app/packs/employees.py` 的派生（包声明缺字段时不炸）
 """
 
@@ -97,7 +97,7 @@ class TestNoUnsafeStateGetInProductionPaths:
         ⚠️ 为什么这条仍然重要: 内核节点每个都读十几个 state 键,
            漏一个就是"这一轮答案读不到某个字段", 而症状是**静默的**。
         """
-        offenders = _scan([APP_DIR / "kernel", APP_DIR / "packs"])
+        offenders = _scan([APP_DIR / "agent" / "kernel", APP_DIR / "packs"])
         assert not offenders, (
             "AGENTS.md §11.2 陷阱的形态仍然存在于生产路径:\n  "
             + "\n  ".join(offenders)
@@ -108,7 +108,7 @@ class TestNoUnsafeStateGetInProductionPaths:
 
     def test_ingestion_uses_the_safe_form(self):
         """⭐ 摄取流水线（与旧编排无关，一直有效）也不许有这个形态。"""
-        offenders = _scan([APP_DIR / "ingestion"])
+        offenders = _scan([APP_DIR / "knowledge" / "ingestion"])
         assert not offenders, (
             "AGENTS.md §11.2 陷阱的形态存在于摄取路径:\n  "
             + "\n  ".join(offenders)
@@ -124,7 +124,7 @@ class TestNoUnsafeStateGetInProductionPaths:
            而且 default 的类型无关紧要 —— `.get(k, 0)` 拿到 None 后
            `int(None)` 一样炸。
         """
-        offenders = _scan_state_get([APP_DIR / "kernel"])
+        offenders = _scan_state_get([APP_DIR / "agent" / "kernel"])
         assert not offenders, (
             "LangGraph state 上出现了 `state.get(k, default)` 形态:\n  "
             + "\n  ".join(offenders)
@@ -134,7 +134,7 @@ class TestNoUnsafeStateGetInProductionPaths:
 
     def test_scan_is_not_vacuous(self):
         """⭐ 防空转: 扫描必须真的扫到文件（否则"扫不到东西"也能绿）。"""
-        kernel_files = list((APP_DIR / "kernel").rglob("*.py"))
+        kernel_files = list((APP_DIR / "agent" / "kernel").rglob("*.py"))
         assert len(kernel_files) >= 5, (
             f"内核只扫到 {len(kernel_files)} 个文件 —— 判据可能空转"
         )
@@ -168,7 +168,7 @@ class TestNoUnsafeStateGetInProductionPaths:
 class TestKernelNodesSurviveNoneValuedKeys:
     def _state_with_none_values(self):
         """构造一个 §11.2 触发场景: 键在 dict 中存在, 但值为 None。"""
-        from app.kernel.state import create_kernel_state
+        from app.agent.kernel.state import create_kernel_state
 
         state = create_kernel_state("测试问题")
         # ⚠️ 关键: 键在、值是 None —— 正是 §11.2 描述的陷阱
@@ -187,7 +187,7 @@ class TestKernelNodesSurviveNoneValuedKeys:
            它一炸，整轮问答的安全合规强制收敛点就失效，
            而敏感信息会直接到达用户。
         """
-        from app.kernel.graph import safety_node
+        from app.agent.kernel.graph import safety_node
 
         out = safety_node(self._state_with_none_values())
         assert isinstance(out, dict), f"safety 返回的不是 dict: {type(out)}"
@@ -196,17 +196,19 @@ class TestKernelNodesSurviveNoneValuedKeys:
 
     def test_tools_node_survives_none_valued_sidecars(self):
         """⭐ 工具节点: 侧车全为 None 时不许炸（否则整轮对话变成 500）。"""
-        from app.kernel.graph import tools_node
+        import asyncio
+
+        from app.agent.kernel.graph import tools_node
 
         state = self._state_with_none_values()
-        # 没有工具调用 ⇒ 节点直接返回
-        out = tools_node(state)
+        # 没有工具调用 ⇒ 节点直接返回（tools_node 是 async coroutine）
+        out = asyncio.run(tools_node(state))
         assert isinstance(out, dict), f"tools 返回的不是 dict: {type(out)}"
         assert "messages" in out
 
     def test_agent_node_survives_none_valued_history_summary(self):
         """⭐ agent 节点: `history_summary=None` 时不许炸。"""
-        from app.kernel.graph import agent_node
+        from app.agent.kernel.graph import agent_node
 
         state = self._state_with_none_values()
         # 只断言"不抛 TypeError/AttributeError" ——
@@ -232,14 +234,14 @@ class TestExtractorSurvivesNoneValuedFields:
         _validate 立即抛 ⇒ 整条摄取流水线中断, 文档/图谱那一步半途而废
         —— 而且**没有重试入口**。
         """
-        from app.ingestion.extractor import _validate
+        from app.knowledge.ingestion.extractor import _validate
 
         result = _validate({"entities": None, "relations": []})
         assert result["entities"] == [], f"entities=None 应降级为 [], 得到 {result['entities']!r}"
 
     def test_validate_survives_relations_none(self):
         """§11.2: _validate 在 result['relations']=None 时同款。"""
-        from app.ingestion.extractor import _validate
+        from app.knowledge.ingestion.extractor import _validate
 
         result = _validate({"entities": [], "relations": None})
         assert result["relations"] == [], f"relations=None 应降级为 [], 得到 {result['relations']!r}"
@@ -251,39 +253,24 @@ class TestExtractorSurvivesNoneValuedFields:
 
 
 class TestRosterDerivationSurvivesMissingFields:
-    def test_employee_view_tolerates_missing_optional_fields(self):
-        """⭐ 名册视图的派生: 包里只声明 id/name 时也必须能派生出来。
+    def test_agent_spec_tolerates_missing_optional_fields(self):
+        """⭐ 智能体声明只给 id/name 时, 可选字段必须是空元组（不是 None 炸掉）。"""
+        from app.packs.models import AgentSpec
 
-        ⚠️ 旧实现里这一格是 `dict(declared.get('risk_overrides', {}))` ——
-           `risk_overrides=None` 时 = `dict(None)` = TypeError，
-           后果是**启动期就炸**，整张名册都进不来（名册首屏直接 500）。
-        """
-        from app.packs.employees import EmployeeView
+        agent = AgentSpec(id="t", name="T")
+        assert agent.duties == ()
+        assert agent.tools == ()
+        assert agent.can_dispatch == ()
+        assert agent.max_tool_steps == 0
 
-        view = EmployeeView(employee_id="t", display_name="T")
-        assert view.risk_overrides == {}, (
-            f"缺省风险覆盖应为空 dict, 得到 {view.risk_overrides!r}"
-        )
-        assert view.duties == ()
-        assert view.handoff_targets == ()
+    def test_packed_agents_derive_a_full_roster(self):
+        """⭐ 当前领域包声明的智能体必须能派生出完整名册。"""
+        from app.packs.runtime import get_active_pack
 
-    def test_packed_employee_derives_a_full_view(self, monkeypatch):
-        """⭐ 包声明的岗位必须能派生出完整的名册视图（且缺失项是空值不是炸）。"""
-        from app.packs import employees as employees_mod
-        from app.packs.models import Employee
-
-        pack = type("P", (), {})()
-        pack.id = "demo"
-        pack.employees = (Employee(id="it_support", name="IT 服务台"),)
-
-        monkeypatch.setattr(
-            employees_mod, "get_active_pack", lambda: pack
-        )
-        specs = employees_mod.load_employees()
-        assert "it_support" in specs, f"包声明的岗位没进名册: {list(specs)}"
-        view = specs["it_support"]
-        assert view.display_name == "IT 服务台"
-        assert view.risk_overrides == {}
+        pack = get_active_pack()
+        assert pack.agents, "当前领域包没有声明任何智能体"
+        assert pack.supervisor_agent is not None
+        assert pack.supervisor_agent.id in pack.agent_ids
 
 
 if __name__ == "__main__":

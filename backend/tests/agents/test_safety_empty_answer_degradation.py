@@ -27,8 +27,8 @@
 切片 1 的落点迁移(2026-12-06)
 ================================================================
   旧落点: `app/agents/safety.py::SafetyComplianceAgent.__call__`
-  新落点: `app/kernel/graph.py::safety_node`（内核的**唯一出口**）
-          + `app/kernel/safety.py::apply_compliance`
+  新落点: `app/agent/kernel/graph.py::safety_node`（内核的**唯一出口**）
+          + `app/agent/kernel/safety.py::apply_compliance`
 
   ⭐ 新内核里这条不变量**更强**了:
     旧实现需要"空答案时不要 return"（靠一个 if 撑着，忘了就漏）；
@@ -96,8 +96,8 @@ def empty_answer_out(monkeypatch):
     ⚠️ 用 pytest 的 `monkeypatch` 夹具（不是手搓 MonkeyPatch）——
        手搓的那个不会在用例结束时还原 ⇒ 会污染后续用例的激活包。
     """
-    from app.kernel import graph
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel import graph
+    from app.agent.kernel.state import create_kernel_state
     from app.packs import runtime
 
     monkeypatch.setattr(runtime, "get_active_pack", lambda: _pack())
@@ -135,7 +135,7 @@ class TestEmptyUpstreamAnswer:
           后者太弱: 摘掉兜底之后答案只剩免责声明, 照样"非空" ——
           守卫看不见这个变异。
         """
-        from app.kernel.graph import NO_RESULT_TEXT
+        from app.agent.kernel.graph import NO_RESULT_TEXT
 
         out = empty_answer_out()
         text = _answer_text(out)
@@ -155,7 +155,7 @@ class TestEmptyUpstreamAnswer:
 
     def test_redaction_still_runs_on_the_fallback(self):
         """⭐ 合规层的**脱敏**也不许被跳过（它是红线的一部分）。"""
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         out = safety.apply_compliance("我的手机号是 13812345678", pack=_pack())
         assert "13812345678" not in out.answer, "脱敏被跳过了"
@@ -203,7 +203,7 @@ class TestComplianceIsTheOnlyExit:
            旧实现的漏洞正是"那个 if 忘了写/被改掉"。
            内核里 safety 是唯一出口 ⇒ 空答案必然过合规层。
         """
-        from app.kernel import graph
+        from app.agent.kernel import graph
 
         edges = graph.build_kernel_graph().get_graph().edges
         to_end = [e for e in edges if e[1] == "__end__"]
@@ -215,7 +215,7 @@ class TestComplianceIsTheOnlyExit:
 
     def test_every_kernel_node_reaches_only_the_compliance_layer(self):
         """agent / tools 都不得自己直接结束。"""
-        from app.kernel import graph
+        from app.agent.kernel import graph
 
         edges = graph.build_kernel_graph().get_graph().edges
         for node in ("agent", "tools"):
@@ -233,7 +233,7 @@ class TestComplianceIsTheOnlyExit:
 class TestFallbackWording:
     def test_fallback_text_is_not_empty_and_says_what_happened(self):
         """兜底文案必须是一句**人话**（用户看得懂发生了什么）。"""
-        from app.kernel.graph import NO_RESULT_TEXT
+        from app.agent.kernel.graph import NO_RESULT_TEXT
 
         assert NO_RESULT_TEXT.strip(), "兜底文案是空的"
         assert len(NO_RESULT_TEXT) > 10, "兜底文案太短, 用户看不懂发生了什么"

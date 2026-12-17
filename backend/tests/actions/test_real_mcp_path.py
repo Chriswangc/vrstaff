@@ -89,6 +89,26 @@ def mock_server(tmp_path_factory):
     }
 
 
+_TOOLS = {
+    "echo_ticket": {"action": "echo_ticket"},
+    "create_ticket": {"action": "create_ticket"},
+    "always_fail": {"action": "always_fail"},
+}
+
+
+@pytest.fixture(autouse=True)
+def _stub_domain_gate(monkeypatch):
+    """领域校验闸替身：本文件只验真实 stdio MCP 通路，不验工业契约规则。"""
+    from app.agent.validation import action_gate
+
+    def _allow(action_id, params=None, **kwargs):
+        return action_gate.GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(action_id)
+        )
+
+    monkeypatch.setattr(action_gate, "evaluate_action_gate", _allow)
+
+
 def _task(repo_mod, employee="hr_assistant"):
     repo_mod.ensure_schema()
     return repo_mod.create_task(
@@ -103,14 +123,14 @@ def _task(repo_mod, employee="hr_assistant"):
 class TestRealStdioPath:
     def test_read_action_really_executes_on_the_server(self, mock_server, tmp_db_path):
         """N1 ⭐ 真的起子进程、真的走 JSON-RPC、真的执行。"""
-        from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-        from app.retrieval.mcp_client import mcp_tools_to_langchain
-        from app.tasks import repo
+        from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+        from app.agent.tools.mcp_client import mcp_tools_to_langchain
+        from app.agent.tasks import repo
 
         with repo.using_db(tmp_db_path):
             repo.ensure_schema()
             tid = _task(repo)
-            tools = mcp_tools_to_langchain({**mock_server, "risk": "READ"}, server_label="mock")
+            tools = mcp_tools_to_langchain({**mock_server, "risk": "READ", "tools": _TOOLS}, server_label="mock")
             assert tools, "工具发现失败 —— stdio server 没起来或 tools/list 形状不对"
 
             bus = ActionBus(executor=lambda t, a: tools[0].invoke(a))
@@ -131,7 +151,7 @@ class TestRealStdioPath:
         """tools/list 的形状必须与 _schema_to_args_model 的假设一致。"""
         import asyncio
 
-        from app.retrieval.mcp_client import list_mcp_tools
+        from app.agent.tools.mcp_client import list_mcp_tools
 
         descs = asyncio.run(list_mcp_tools(mock_server))
         names = {d["name"] for d in descs}
@@ -147,14 +167,14 @@ class TestRealStdioPath:
 class TestIdempotencyOverRealStdio:
     def test_second_call_does_not_reach_the_server(self, mock_server, tmp_db_path):
         """N2: 幂等必须在**真实 server** 上成立, 而不只是假执行器上。"""
-        from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-        from app.retrieval.mcp_client import mcp_tools_to_langchain
-        from app.tasks import repo
+        from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+        from app.agent.tools.mcp_client import mcp_tools_to_langchain
+        from app.agent.tasks import repo
 
         with repo.using_db(tmp_db_path):
             repo.ensure_schema()
             tid = _task(repo)
-            tools = mcp_tools_to_langchain({**mock_server, "risk": "READ"}, server_label="mock")
+            tools = mcp_tools_to_langchain({**mock_server, "risk": "READ", "tools": _TOOLS}, server_label="mock")
             calls = []
 
             def _exec(tool, args):
@@ -185,14 +205,14 @@ class TestIdempotencyOverRealStdio:
 
 class TestApprovalGateOverRealStdio:
     def _bind(self, mock_server, risk):
-        from app.retrieval.mcp_client import mcp_tools_to_langchain
+        from app.agent.tools.mcp_client import mcp_tools_to_langchain
 
-        return mcp_tools_to_langchain({**mock_server, "risk": risk}, server_label="mock")
+        return mcp_tools_to_langchain({**mock_server, "risk": risk, "tools": _TOOLS}, server_label="mock")
 
     def test_undeclared_risk_never_reaches_the_server(self, mock_server, tmp_db_path):
         """N6 ⭐ 缺省最严: 没声明档位的 server, 第一个动作就该等审批。"""
-        from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+        from app.agent.tasks import repo
 
         with repo.using_db(tmp_db_path):
             repo.ensure_schema()
@@ -209,6 +229,7 @@ class TestApprovalGateOverRealStdio:
                 out = bus.invoke(
                     ActionRequest(
                         task_id=tid, tool_name=tools[0].name, args={"amount": 1},
+                        action_id="echo_ticket",
                         requested_by="u1", task_status="EXECUTING",
                     )
                 )
@@ -218,8 +239,8 @@ class TestApprovalGateOverRealStdio:
 
     def test_approved_action_really_reaches_the_server(self, mock_server, tmp_db_path):
         """N4: 审批之后重放同一个动作, 必须真的执行到 server。"""
-        from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-        from app.tasks import repo
+        from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+        from app.agent.tasks import repo
 
         with repo.using_db(tmp_db_path):
             repo.ensure_schema()
@@ -237,6 +258,7 @@ class TestApprovalGateOverRealStdio:
                 "tool_name": tools[0].name,
                 "args": {"amount": 77},
                 "declared_risk": "WRITE",
+                "action_id": "echo_ticket",
                 "requested_by": "u1",
                 "task_status": "VERIFYING",
             }
@@ -261,14 +283,14 @@ class TestFailureOverRealStdio:
         的异常要穿过 JSON-RPC 子进程再回到总线 —— 中间任何一层把异常吞成
         正常返回, 审计就会显示"成功"而实际没做成。
         """
-        from app.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-        from app.retrieval.mcp_client import mcp_tools_to_langchain
-        from app.tasks import repo
+        from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
+        from app.agent.tools.mcp_client import mcp_tools_to_langchain
+        from app.agent.tasks import repo
 
         with repo.using_db(tmp_db_path):
             repo.ensure_schema()
             tid = _task(repo)
-            tools = mcp_tools_to_langchain({**mock_server, "risk": "READ"}, server_label="mock")
+            tools = mcp_tools_to_langchain({**mock_server, "risk": "READ", "tools": _TOOLS}, server_label="mock")
             fail_tool = next(t for t in tools if t.name.endswith("always_fail"))
             bus = ActionBus(executor=lambda t, a: fail_tool.invoke(a))
             with action_scope(ActionContext(task_id=tid, requested_by="u1")):

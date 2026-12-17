@@ -37,7 +37,8 @@ import pytest
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
-#: 任务域的七张表（Alembic 基线 0001_baseline 建的）。
+#: 任务域的五张表（Alembic 基线 0001_baseline 建；`org_facts` / `workflows`
+#: 已随 S1/S4 清账在 0004_equipment_ops 里 DROP ⇒ 不再列入）。
 #: ⚠️ 只清任务域: users / app_settings 等由全局机制（tests/_pg_truncation.py）
 #:   按"参考数据 + 用例数据"的口径统一管, 本文件不重复发明口径。
 _TASK_TABLES = (
@@ -46,8 +47,6 @@ _TASK_TABLES = (
     "task_actions",
     "task_approvals",
     "task_queue",
-    "org_facts",
-    "workflows",
 )
 
 

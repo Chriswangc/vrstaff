@@ -13,7 +13,7 @@ _hermetic.py — 测试期「不得真连外部依赖」的探针
 
   ⚠️ 这段是**历史**: 第五路(扩展源检索)随切片 1 下线, extensions 表与它的
   种子随切片 2 · 2d 下线 ⇒ 「扩展源清单」的真身换成了**领域包**
-  （`app.packs.toolbinding.server_configs(pack)`）⇒ 闸门换目标继续有效
+  （`app.agent.tools.toolbinding.server_configs(pack)`）⇒ 闸门换目标继续有效
   （`SEAM_PACK_SERVER_LIST` / `no_domain_servers`）。
   **症状不变**: 只写"改快它"没用, 缺的是**闸门**。
 
@@ -60,14 +60,14 @@ from unittest.mock import patch
 # ============================================================
 
 #: 诊断工具的 KB 检索: app/agents/diagnostic_tools.py::_kb_search 在**函数体内**
-#: `from app.retrieval.graph_rag import hybrid_retrieve` ⇒ 打模块属性才拦得住。
+#: `from app.knowledge.retrieval.graph_rag import hybrid_retrieve` ⇒ 打模块属性才拦得住。
 SEAM_DIAGNOSTIC_RETRIEVAL = "diagnostic_retrieval"
 
 #: 诊断 Agent 的 LLM 出口: app/agents/diagnostic.py 模块级 `from app.utils.llm import get_llm`
 SEAM_DIAGNOSTIC_LLM = "diagnostic_llm"
 
 #: ⭐ 切片 2 (2d): 「扩展源清单」的真身从 **extensions 表**搬到了**领域包**:
-#:   清单 = `app.packs.toolbinding.server_configs(pack)` 返回的那些 server。
+#:   清单 = `app.agent.tools.toolbinding.server_configs(pack)` 返回的那些 server。
 #:   清单非空 ⇒ 建工具 / 启动期发现时逐个拉起 MCP stdio 子进程(实测每个 ~2.5s)。
 #:
 #: ⚠️ 旧目标 `app.api.extensions.list_enabled` 随**第五路扩展源检索**(切片 1)
@@ -83,9 +83,9 @@ SEAM_HTTP_SEND = "http_send"
 
 #: 接缝名 → 要 patch 的目标路径(mock.patch 的字符串形式)
 _SEAM_TARGETS: dict[str, tuple[str, ...]] = {
-    SEAM_DIAGNOSTIC_RETRIEVAL: ("app.retrieval.graph_rag.hybrid_retrieve",),
+    SEAM_DIAGNOSTIC_RETRIEVAL: ("app.knowledge.retrieval.graph_rag.hybrid_retrieve",),
     SEAM_DIAGNOSTIC_LLM: ("app.agents.diagnostic.get_llm",),
-    SEAM_PACK_SERVER_LIST: ("app.packs.toolbinding.server_configs",),
+    SEAM_PACK_SERVER_LIST: ("app.agent.tools.toolbinding.server_configs",),
     SEAM_MCP_STDIO: ("mcp.client.stdio.stdio_client",),
     SEAM_HTTP_SEND: ("httpx.Client.send", "httpx.AsyncClient.send"),
 }
@@ -170,7 +170,7 @@ def no_domain_servers():
     """把「领域 server 清单」替身成**空的** ⇒ 测试期不起 MCP stdio 子进程。
 
     ⭐ 切片 2 (2d) 之后清单的真身是**领域包**:
-      `app.packs.toolbinding.server_configs(pack)` 返回包里声明的 server;
+      `app.agent.tools.toolbinding.server_configs(pack)` 返回包里声明的 server;
       清单非空 ⇒ 建工具 / 启动期发现会逐个真跑一遍 ⇒ 每个拉起一个
       **stdio 子进程**(实测每个 ~1.7s; 2026-10-24 全量实测:
       整个 backend/tests 套件共拉起 **125 次**)。
@@ -185,4 +185,4 @@ def no_domain_servers():
       那条接缝守的是**第五路扩展源检索**(切片 1 已下线) ⇒ 留名会让人
       以为还有第五路。名字改成它现在真正守的东西。
     """
-    return patch("app.packs.toolbinding.server_configs", return_value=[])
+    return patch("app.agent.tools.toolbinding.server_configs", return_value=[])

@@ -17,7 +17,7 @@
 ⭐ 归域口径：**按锚点目标文件**判，不按被测守卫文件判
 ------------------------------------------------
 理由：变异的作用是「破坏**产品行为**」⇒ 它锚在产品代码上。
-一条变异锚在 `app/actions/bus.py` ⇒ 它守的是 ActionBus 这面墙；
+一条变异锚在 `app/agent/actions/bus.py` ⇒ 它守的是 ActionBus 这面墙；
 一条变异锚在 `app/observability/tracer.py` ⇒ 它守的是可观测，不是承重墙。
 （按被测文件判会把「用承重墙守卫去测无关产品代码」的条目也算进来 ⇒ 稀释。）
 
@@ -30,13 +30,13 @@
 
 承重墙的五面（与规约原文一一对应）
 --------------------------------
-1. **合规层**（每条对外答案必过合规层）→ `app/kernel/safety.py`
-2. **ActionBus**（副作用唯一出口）→ `app/actions/`
-3. **状态机与审批**（任务状态机 / 审批恢复）→ `app/tasks/`
-4. **检索权限**（检索范围显式传、每条召回路径都读）→ `app/retrieval/` + `app/permissions/`
-5. **内核工具循环**（单 agent 内核的 3 节点 + 工具契约）→ `app/kernel/`
+1. **合规层**（每条对外答案必过合规层）→ `app/agent/kernel/safety.py`
+2. **ActionBus**（副作用唯一出口）→ `app/agent/actions/`
+3. **状态机与审批**（任务状态机 / 审批恢复）→ `app/agent/tasks/`
+4. **检索权限**（检索范围显式传、每条召回路径都读）→ `app/knowledge/retrieval/` + `app/permissions/`
+5. **内核工具循环**（单 agent 内核的 3 节点 + 工具契约）→ `app/agent/kernel/`
 
-⚠️ **边界要写清楚**：第 5 面只含 `app/kernel/`。
+⚠️ **边界要写清楚**：第 5 面只含 `app/agent/kernel/`。
    `app/packs/`（领域包加载器）**不在**这五面里 —— 规约的「保留的守卫」里
    没有单列「包加载」，而包加载的守卫（`test_pack_import_wiring_guard.py` 等）
    已有**探针**证明能红 ⇒ 由探针覆盖，不必进 CI 必跑矩阵。
@@ -55,11 +55,11 @@ BACKEND_ROOT = REPO_ROOT / "backend"
 #: ⚠️ 顺序有意义：先匹配到的先算 ⇒ 更具体的写前面。
 #: ⚠️ 用**路径片段**而不是完整路径 ⇒ 包目录下的新文件自动归入（不漏）。
 WALL_SCOPES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("合规层", ("app/kernel/safety",)),
-    ("ActionBus", ("app/actions/",)),
-    ("状态机与审批", ("app/tasks/",)),
-    ("检索权限", ("app/retrieval/", "app/permissions/")),
-    ("内核工具循环", ("app/kernel/",)),
+    ("合规层", ("app/agent/kernel/safety",)),
+    ("ActionBus", ("app/agent/actions/",)),
+    ("状态机与审批", ("app/agent/tasks/",)),
+    ("检索权限", ("app/knowledge/retrieval/", "app/permissions/")),
+    ("内核工具循环", ("app/agent/kernel/",)),
 )
 
 #: 承重墙面的**显示顺序**（台账与报告按此序）

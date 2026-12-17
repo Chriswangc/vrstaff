@@ -77,11 +77,11 @@ MUTATIONS: list[tuple] = [
         "test_frontend_handles_only_event_types_the_backend_emits",
     ),
     (
-        "⭐ 后端不再下发 employee 事件（前端还在处理 ⇒ 死分支那条必须红）",
+        "⭐ 后端不再下发 agent 事件（前端还在处理 ⇒ 死分支那条必须红）",
         "backend/app/api/chat.py",
         [(
-            '"type": "employee",',
-            '"type": "employee_v2",',
+            '"type": "agent",',
+            '"type": "agent_v2",',
         )],
         "test_frontend_handles_only_event_types_the_backend_emits",
     ),

@@ -15,12 +15,13 @@
     ③ 「描述含糊」的症状是模型乱调工具 —— 没有报错，只是答得越来越差。
 
 本守卫钉住:
-    1. 内置工具的名字**精确相等**（不多不少）—— 切片 2 起是 **5 个恒有/按需 + 第 6 个
-       `transfer_to_employee`（包里声明了岗位才绑）**；「精确清单」那条用的是
-       **没有岗位**的包。
-    2. args_schema 里**没有**任何安全参数（检索范围/用户/团队）。
-    3. `graph_query` 只在包声明了图谱时绑定；`ask_user` 可被关掉。
-    4. 每个工具的描述都写清了「返回什么」（四要素之一）。
+    1. 内置工具的名字**精确相等**（不多不少）—— 五个恒有/按需工具；
+       第 6 个 `dispatch_to_agent` 只有**主管且声明了 can_dispatch** 才绑
+       （「精确清单」那条用的是没有可委派代理的包）。
+    2. args_schema 里**没有**任何安全参数（检索范围/用户/团队/权限）。
+    3. `graph_query` 只在包声明了图谱时绑定；`ask_user` 可被关掉；
+       `dispatch_to_agent` 专家实例不可见（深度上限 1）。
+    4. 每个工具的描述都写清了「何时用 / 返回什么 / 出错怎么办」。
 ================================================================
 """
 
@@ -33,7 +34,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-#: 内置工具的**精确**清单（切片 1 绑定这五个）。
+#: 内置工具的**精确**清单（无子智能体可委派时绑定这五个）。
 EXPECTED_TOOLS = [
     "knowledge_search",
     "document_read",
@@ -51,13 +52,15 @@ FORBIDDEN_PARAMS = [
     "team_id",
     "scope",
     "pack_id",
+    "permissions",
+    "delegation_depth",
 ]
 
 
 def _api():
-    from app.kernel import tools
+    from app.agent.tools import builtin
 
-    return tools
+    return builtin
 
 
 def _pack(**overrides):
@@ -73,8 +76,28 @@ def _pack(**overrides):
     return Pack(**base)
 
 
+def _multi_agent_pack():
+    """带主管 + 专家名册的最小包（用于委派工具绑定守卫）。"""
+    from app.packs.models import AgentSpec, Pack
+
+    return Pack(
+        id="demo_multi",
+        name="示例多智能体包",
+        persona="你是主管。",
+        agents=(
+            AgentSpec(
+                id="lead",
+                name="主管",
+                role="supervisor",
+                can_dispatch=("expert_a",),
+            ),
+            AgentSpec(id="expert_a", name="专家甲", role="specialist"),
+        ),
+    )
+
+
 def _ctx(**overrides):
-    from app.kernel.tools import ToolContext
+    from app.agent.tools.builtin import ToolContext
 
     base = {
         "pack": _pack(),
@@ -99,29 +122,29 @@ def test_builtin_tool_names_are_exact():
     )
 
 
-def test_transfer_to_employee_not_bound_when_pack_has_no_employees():
-    """⭐ 切片 2 起：**包里没有岗位** ⇒ 不绑 `transfer_to_employee`。
-
-    ⭐ 理由：绑一个必然失败的工具比不绑更糟
-       （模型会反复尝试并把失败当成业务拒绝）。
-    """
+def test_dispatch_tool_not_bound_without_supervisor():
+    """⭐ 包里没有可委派的主管 ⇒ 不绑 `dispatch_to_agent`。"""
     tools = _api()
     names = [t.name for t in tools.build_builtin_tools(_ctx())]
-    assert "transfer_to_employee" not in names
+    assert "dispatch_to_agent" not in names
 
 
-def test_transfer_to_employee_bound_when_pack_has_employees():
-    """⭐ 包里**有岗位** ⇒ 必须绑（身份档是切片 2 的能力）。
-
-    ⚠️ 这条与「工具清单精确相等」那条**不冲突**：精确清单用的是
-       **没有岗位**的包 ⇒ 第 6 个工具按需绑定（规约决策 24 的工具表）。
-    """
-    from app.packs.models import Employee
-
+def test_dispatch_tool_bound_for_supervisor_with_can_dispatch():
+    """⭐ 主管且声明了 can_dispatch ⇒ 必须绑 `dispatch_to_agent`（多智能体能力）。"""
     tools = _api()
-    pack = _pack(employees=(Employee(id="alice", name="Alice"),))
-    names = [t.name for t in tools.build_builtin_tools(_ctx(pack=pack))]
-    assert "transfer_to_employee" in names
+    pack = _multi_agent_pack()
+    ctx = _ctx(pack=pack, agent_id="lead", delegation_depth=0)
+    names = [t.name for t in tools.build_builtin_tools(ctx)]
+    assert "dispatch_to_agent" in names
+
+
+def test_dispatch_tool_not_bound_for_specialist():
+    """⭐ 专家子智能体**看不到** `dispatch_to_agent`（委派深度上限 1）。"""
+    tools = _api()
+    pack = _multi_agent_pack()
+    ctx = _ctx(pack=pack, agent_id="expert_a", delegation_depth=0)
+    names = [t.name for t in tools.build_builtin_tools(ctx)]
+    assert "dispatch_to_agent" not in names
 
 
 # ========== 性质 2: 安全参数不可填 ==========
@@ -168,11 +191,7 @@ def test_ask_user_can_be_disabled_for_unattended_runs():
 
 
 def test_every_tool_description_states_the_return_format():
-    """描述必须写清「返回什么」（四要素之一）。
-
-    ⭐ 为什么单钉"返回什么"：它是模型最需要的一段 ——
-       没有它，模型会把工具返回的整段文本当成散文，而不是可引用的编号列表。
-    """
+    """描述必须写清「返回什么」（四要素之一）。"""
     tools = _api()
     for t in tools.build_builtin_tools(_ctx()):
         desc = t.description or ""

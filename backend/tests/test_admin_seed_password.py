@@ -226,8 +226,8 @@ def _use_tmp_db(monkeypatch, tmp_path):
     finally:
         conn.close()
     db_name = str(row[0]) if row else ""
-    assert db_name.endswith("_test"), (
-        f"admin 的连接落在 {db_name!r} 而不是测试库 ⇒ "
+    assert db_name.endswith("_test") or "_test_" in db_name, (
+        f"admin 的连接落在 {db_name!r} 而不是测试库（应以 '_test' 结尾或含 '_test_' 段）⇒ "
         "seed_initial_admin 会把 admin 账号写进生产库"
     )
     # 形参保留: 既有测试签名不改（tmp_path 在 PG 时代不再有对应物）

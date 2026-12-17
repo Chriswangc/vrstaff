@@ -502,7 +502,8 @@ describe('后端降级信号 (不改表, 只在响应体加字段)', () => {
 describe('⭐ 反向自检 —— 判据必须能红', () => {
   it('⭐⭐ 把某个消费点的 fetchPhase 调用删掉 ⇒ T4 立刻报出来', () => {
     const files = sourceMap()
-    const target = 'components/EmployeesRoster.tsx'
+    // ⭐ 2026-12-16 S5: 靶子换成新页面 (旧 EmployeesRoster 已删) —— 仍是登记在册的消费点。
+    const target = 'components/pages/DevicesPage.tsx'
     const before = consumersWithoutSharedDecision(files)
     expect(before, '基线就不干净 —— 反向自检没法证明判据有牙齿').toEqual([])
 
@@ -517,7 +518,8 @@ describe('⭐ 反向自检 —— 判据必须能红', () => {
     // ⭐ 这一条对应 8-T 修掉的缺陷**原形**:
     //   `fetchPhase({ loading, count: n })` —— 接对了函数, 没接对信号。
     const files = sourceMap()
-    const target = 'components/EmployeesRoster.tsx'
+    // ⭐ 2026-12-16 S5: 靶子换成新页面 (旧 EmployeesRoster 已删)。
+    const target = 'components/pages/DevicesPage.tsx'
     const before = consumersWithoutFailureSignal(files)
     expect(before, '基线就不干净 —— 反向自检没法证明判据有牙齿').toEqual([])
 
@@ -527,8 +529,8 @@ describe('⭐ 反向自检 —— 判据必须能红', () => {
       files
         .get(target)!
         .replace(
-          'fetchPhase({ loading, error: rosterError, count: employees.length })',
-          'fetchPhase({ loading, count: employees.length })',
+          'fetchPhase({ loading, error, count: rows.length })',
+          'fetchPhase({ loading, count: rows.length })',
         ),
     )
     expect(

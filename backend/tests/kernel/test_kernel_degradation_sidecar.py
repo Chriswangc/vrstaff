@@ -33,7 +33,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 def _api():
-    from app.kernel import graph
+    from app.agent.kernel import graph
 
     return graph
 
@@ -62,7 +62,7 @@ def _patch_llm(monkeypatch, fake):
 
 
 def _patch_retrieval(monkeypatch, failed_paths: list[str]):
-    import app.kernel.knowledge as knowledge
+    import app.agent.kernel.knowledge as knowledge
 
     def _fake_search(question, *, permitted_doc_ids, top_k=5, max_chars=500):
         return knowledge.SearchResult(
@@ -103,10 +103,14 @@ def _run_once(monkeypatch, failed_paths: list[str]) -> dict:
     fake = _FakeLLM([first, second])
     _patch_llm(monkeypatch, fake)
 
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.state import create_kernel_state
+
+    import asyncio
 
     graph = g.build_kernel_graph()
-    return graph.invoke(create_kernel_state("支付网关", conversation_id="t-degr"))
+    return asyncio.run(
+        graph.ainvoke(create_kernel_state("支付网关", conversation_id="t-degr"))
+    )
 
 
 class TestDegradationSidecar:

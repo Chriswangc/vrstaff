@@ -241,7 +241,7 @@ def test_rerank_disabled_error_is_explicit(monkeypatch):
     两种情形的处置完全不同(一个是配置选择, 一个是故障), 混成一句话
     会把排查者引到错误的方向。
     """
-    from app.retrieval import reranker
+    from app.knowledge.retrieval import reranker
     from app.utils import embedding_client as ec
 
     monkeypatch.setattr(ec.settings, "RERANK_ENABLED", False)

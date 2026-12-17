@@ -5,9 +5,9 @@
 为什么要有这条守卫
 ------------------
   内核的 `graph_query` **已经**按包过滤（`n.pack_id = $pack_id`，
-  见 `app/kernel/graph_tool.py::scope_cypher`），
+  见 `app/agent/kernel/graph_tool.py::scope_cypher`），
   但**曾经没有任何东西把包里的图谱数据写进 Neo4j**：
-  旧写入器（`app/kg/builder.py`）写 `data/mock/*` 的模拟数据、**不带 pack_id**
+  旧写入器（`app/knowledge/kg/builder.py`）写 `data/mock/*` 的模拟数据、**不带 pack_id**
   ⇒ 包的图谱数据一条也查不到（症状：图谱路恒空，而检索路正常）。
 
 ⇒ 这条守卫守的是**性质**：
@@ -31,7 +31,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.kg.pack_importer import (  # noqa: E402
+from app.knowledge.kg.pack_importer import (  # noqa: E402
     GraphImportReport,
     import_pack_graph,
     load_pack_seed,
@@ -209,7 +209,7 @@ class TestNodeIdentity:
         ⚠️ 这条是「用真数据兜住夹具」：夹具用的都是 `name`，
         而真包里有 30 条错误码用的是 `code` ⇒ 夹具绿、真包空。
         """
-        from app.kg.pack_importer import _identity
+        from app.knowledge.kg.pack_importer import _identity
 
         seed = load_pack_seed(_it_pack())
         assert seed, "IT 包没有图谱种子"

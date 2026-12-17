@@ -19,7 +19,7 @@
 切片 1 的落点迁移(2026-12-06)
 ================================================================
   旧落点: `app/agents/answer_prompt.py`（按 intent 取 profile 话术）
-  新落点: `app/kernel/knowledge.py::format_entries` —— 内核**只有一条**
+  新落点: `app/agent/kernel/knowledge.py::format_entries` —— 内核**只有一条**
           文档检索路径(规约决策 14), 检索结果统一渲染成工具返回文本,
           模型看到什么就照着说什么。
 
@@ -40,7 +40,7 @@ import pytest
 
 def _result(*, entries: int = 0, failed_paths: list[str] | None = None):
     """造一个 `SearchResult`（纯数据，不碰检索后端）。"""
-    from app.kernel.knowledge import SearchEntry, SearchResult
+    from app.agent.kernel.knowledge import SearchEntry, SearchResult
 
     items = tuple(
         SearchEntry(
@@ -61,7 +61,7 @@ def _result(*, entries: int = 0, failed_paths: list[str] | None = None):
 
 def _render(result) -> str:
     """模型看到的那段文本（内核唯一的检索结果渲染口）。"""
-    from app.kernel.knowledge import format_entries
+    from app.agent.kernel.knowledge import format_entries
 
     return format_entries(result)
 
@@ -171,12 +171,12 @@ class TestSingleRenderingExit:
         """
         import inspect
 
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         src = inspect.getsource(knowledge)
         assert "def format_entries(" in src, "内核的检索结果渲染口没了"
         # 渲染口的**调用点**必须只有工具层那一处
-        import app.kernel.tools as tools_mod
+        import app.agent.tools.builtin as tools_mod
 
         tools_src = inspect.getsource(tools_mod)
         assert tools_src.count("format_entries(result)") == 1, (

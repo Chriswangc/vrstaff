@@ -78,7 +78,7 @@ MUTATIONS: list[tuple] = [
         "R2: 合规层那一面被从名单里删掉（那面墙不再被 CI 验）",
         SCOPES_FILE,
         [(
-            '    ("合规层", ("app/kernel/safety",)),\n',
+            '    ("合规层", ("app/agent/kernel/safety",)),\n',
             "",
         )],
         "TestWallScopeIsSingleSource::test_the_module_declares_the_same_five_walls",
@@ -87,7 +87,7 @@ MUTATIONS: list[tuple] = [
         "R2: 内核工具循环那一面被从名单里删掉",
         SCOPES_FILE,
         [(
-            '    ("内核工具循环", ("app/kernel/",)),\n',
+            '    ("内核工具循环", ("app/agent/kernel/",)),\n',
             "",
         )],
         "TestWallScopeIsSingleSource::test_the_module_declares_the_same_five_walls",
@@ -96,7 +96,7 @@ MUTATIONS: list[tuple] = [
         "R2: 承重墙口径被写宽到接近全量（「小矩阵」名不副实）",
         SCOPES_FILE,
         [(
-            '    ("合规层", ("app/kernel/safety",)),',
+            '    ("合规层", ("app/agent/kernel/safety",)),',
             '    ("合规层", ("app/",)),',
         )],
         "TestEveryWallHasMutations::test_wall_entries_are_a_small_share_of_the_registry",

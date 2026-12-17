@@ -26,8 +26,8 @@ r"""
   误补全 → 答案混入不相干证据, **用户无从察觉**
   所以门控宁可收紧, 但必须给"用户只贴了一个裸编号"留逃生口。
 
-⚠️ 2026-12-10 (切片 5): `_normalize_query` 随 `app/retrieval/graph_rag.py`
-   一起退役了 —— 活路径 `app/kernel/knowledge.py` **根本不做 query 改写**:
+⚠️ 2026-12-10 (切片 5): `_normalize_query` 随 `app/knowledge/retrieval/graph_rag.py`
+   一起退役了 —— 活路径 `app/agent/kernel/knowledge.py` **根本不做 query 改写**:
    用户原话原样进向量路与 BM25 路。
 
    ⇒ 本文件改写成一条**更强**的守卫: 「检索入口不得改写用户问题」。
@@ -64,7 +64,7 @@ def wired(monkeypatch):
 
 
 def _search(question: str):
-    from app.kernel.knowledge import search_documents
+    from app.agent.kernel.knowledge import search_documents
 
     return search_documents(question, permitted_doc_ids=None, top_k=5)
 
@@ -119,12 +119,25 @@ class TestPositivePathsStillWork:
         ],
     )
     def test_error_context_is_passed_through(self, wired, question):
-        """用户自己写的 token 必须原样到达 BM25（BM25 靠词面命中）。"""
+        """用户自己写的 token 必须原样到达两路检索（BM25 靠词面命中）。
+
+        ⚠️ 向量路 query 恒等于用户原话；
+           BM25 路允许本体语义扩展命中时**追加**扩展词（`question + " " + 扩展词`），
+           但原话必须是前缀，且不得被补成错误码/工单号（ERR-SYS / TKT-）。
+        """
         _search(question)
 
-        seen = wired[0].queries + wired[1].queries
-        for q in seen:
-            assert q == question
+        for q in wired[0].queries:
+            assert q == question, f"向量路 query 被改写了: {question!r} → {q!r}"
+        assert wired[1].queries, "BM25 路没被调用 —— 用例失去意义"
+        for q in wired[1].queries:
+            assert q.startswith(question), (
+                f"BM25 query 必须原样以用户问题开头: {question!r} → {q!r}"
+            )
+            suffix = q[len(question):]
+            assert "ERR-SYS" not in suffix and "TKT-" not in suffix, (
+                f"BM25 query 的扩展词被污染: {q!r}"
+            )
         assert any("5001" in q for q in wired[1].queries), (
             "BM25 拿到的必须是用户原话（含错误码 token）"
         )
@@ -171,7 +184,7 @@ class TestPurity:
             assert seen == ""
 
     def test_returns_str(self, wired):
-        from app.kernel.knowledge import search_documents
+        from app.agent.kernel.knowledge import search_documents
 
         result = search_documents("任意输入 1234", permitted_doc_ids=None, top_k=5)
         assert isinstance(result.entries, list)

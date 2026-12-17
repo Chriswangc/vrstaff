@@ -61,7 +61,7 @@ def _tool_call_step() -> AIMessage:
 
 def _patch_retrieval():
     """把检索换成假结果（不碰 Milvus）。"""
-    import app.kernel.knowledge as knowledge
+    import app.agent.kernel.knowledge as knowledge
 
     def _fake_search(question, *, permitted_doc_ids, top_k=5, max_chars=500):
         return knowledge.SearchResult(
@@ -82,8 +82,8 @@ def _patch_retrieval():
 
 async def main() -> int:
     import app.utils.llm as llm_mod
-    from app.kernel.graph import build_kernel_graph
-    from app.kernel.state import create_kernel_state
+    from app.agent.kernel.graph import build_kernel_graph
+    from app.agent.kernel.state import create_kernel_state
 
     _patch_retrieval()
 

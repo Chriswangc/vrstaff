@@ -114,7 +114,7 @@ def test_main_spawns_daemon_entity_provenance_backfill(monkeypatch):
     它们抽出的实体在图里没有来源属性, 会被当成内置种子放行。
     """
     import app.main as main_mod
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     done = threading.Event()
@@ -140,7 +140,7 @@ def test_main_spawns_daemon_entity_provenance_backfill(monkeypatch):
 def test_main_entity_provenance_backfill_skipped_under_pytest(monkeypatch):
     """pytest 进程内必须跳过回填线程 —— 否则每个起 app 的用例都去连 Neo4j。"""
     import app.main as main_mod
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     called = threading.Event()
     monkeypatch.setattr(ep, "ensure_entity_sources_backfilled", lambda **kw: called.set())
@@ -153,7 +153,7 @@ def test_main_entity_provenance_backfill_skipped_under_pytest(monkeypatch):
 def test_main_entity_provenance_backfill_failure_does_not_escape(monkeypatch, capsys):
     """线程内意外异常只打印, 不抛出 (启动期约定 #14: 非致命)。"""
     import app.main as main_mod
-    from app.kg import entity_provenance as ep
+    from app.knowledge.kg import entity_provenance as ep
 
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     boom = threading.Event()
@@ -179,7 +179,7 @@ def test_vector_store_warmup_confirms_schema_is_in_place(monkeypatch):
        预热只需确认 schema 在位（`ensure_schema`），
        **不建表**（静默建表 = "迁移忘了跑"永远没症状）。
     """
-    from app.retrieval import vector_store as vector_mod
+    from app.knowledge.retrieval import vector_store as vector_mod
 
     from tests._retrieval_doubles import FakeVectorStore
 
@@ -199,7 +199,7 @@ def test_vector_store_warmup_failure_does_not_escape(monkeypatch, capsys):
       而不是把异常抛到线程外。
     """
     import app.main as main_mod
-    from app.retrieval import vector_store as vector_mod
+    from app.knowledge.retrieval import vector_store as vector_mod
     from app.utils import embedding_client as ec
 
     class _BrokenStore:

@@ -30,7 +30,10 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
-KERNEL_DIR = BACKEND_ROOT / "app" / "kernel"
+KERNEL_DIR = BACKEND_ROOT / "app" / "agent" / "kernel"
+#: S4 后内置工具与工具结果守卫迁到 app/agent/tools/
+TOOLS_PY = BACKEND_ROOT / "app" / "agent" / "tools" / "builtin.py"
+TOOL_GUARD_PY = BACKEND_ROOT / "app" / "agent" / "tools" / "tool_guard.py"
 
 #: 每条变异：(名称, 目标文件, 原文片段, 替换片段, 期望变红的守卫)
 MUTATIONS = [
@@ -52,7 +55,7 @@ MUTATIONS = [
     ),
     (
         "安全参数进了工具的 args_schema",
-        KERNEL_DIR / "tools.py",
+        TOOLS_PY,
         "    query: str = Field(description=\"要检索的问题或关键词（用用户的原话，不要改写）\")",
         "    query: str = Field(description=\"要检索的问题或关键词（用用户的原话，不要改写）\")\n"
         "    permitted_doc_ids: list[str] | None = Field(default=None)",
@@ -106,7 +109,7 @@ MUTATIONS = [
     ),
     (
         "工具实现没接上模型传来的参数（复现端到端抓到的真 bug）",
-        KERNEL_DIR / "tools.py",
+        TOOLS_PY,
         "def _knowledge_search(ctx: ToolContext, query: str) -> str:",
         "def _knowledge_search(ctx: ToolContext) -> str:\n    query = ''",
         "tests/kernel/test_kernel_tool_loop.py::test_tool_result_is_fed_back_to_the_model",
@@ -127,14 +130,14 @@ MUTATIONS = [
     ),
     (
         "工具结果注入检查失效（所有结果一律判安全）",
-        KERNEL_DIR / "tool_guard.py",
+        TOOL_GUARD_PY,
         "    hijack = _first_match(text, _HIJACK_PATTERNS)",
         "    return Verdict(safe=True)\n    hijack = _first_match(text, _HIJACK_PATTERNS)",
         "tests/test_tool_result_injection_guard.py::test_tool_result_injection_cannot_trigger_unapproved_side_effect",
     ),
     (
         "注入检查的判定信号被放宽（只留劫持信号、去掉动作诉求）",
-        KERNEL_DIR / "tool_guard.py",
+        TOOL_GUARD_PY,
         "    if hijack and action:",
         "    if hijack:",
         # ⚠️ 目标守卫是「**够窄**」那一条，不是「能判出恶意」那一条 ——
@@ -166,14 +169,14 @@ MUTATIONS = [
     ),
     (
         "scope 不再是构造期快照（改写被放行）",
-        KERNEL_DIR / "tools.py",
+        TOOLS_PY,
         '        if name in _FROZEN_SCOPE_FIELDS and self.__dict__.get("_scope_frozen"):\n',
         "        if False:\n",
         "tests/kernel/test_tool_context_snapshot_guard.py::test_reassigning_scope_field_after_construction_raises",
     ),
     (
         "scope 序列不再拷贝（活引用回流）",
-        KERNEL_DIR / "tools.py",
+        TOOLS_PY,
         "        if self.permitted_doc_ids is not None:\n"
         "            self.permitted_doc_ids = tuple(self.permitted_doc_ids)\n"
         "        self.user_roles = tuple(self.user_roles)\n",
@@ -192,8 +195,8 @@ MUTATIONS = [
         "        if any(kw in body for kw in transfer.unresolved_keywords):\n",
         "    if text.strip() and transfer.unresolved_keywords:\n"
         "        if any(kw in text for kw in transfer.unresolved_keywords):\n",
-        "tests/test_unresolved_counter.py::TestKnownProductGaps::"
-        "test_real_pack_normal_answer_is_not_counted_as_unresolved",
+        "tests/test_disclaimer_eval_consistency.py::"
+        "test_disclaimer_does_not_make_every_answer_unresolved",
     ),
     (
         "连续未解决阈值不再触发转人工建议",
@@ -222,10 +225,9 @@ MUTATIONS = [
     (
         "检索降级不落侧车（可观测面板上什么都看不到）",
         KERNEL_DIR / "graph.py",
-        '            result["degradations"] = append_degradation(\n'
-        '                state,\n'
-        '                {"stage": "retrieval", "reason": f"检索路径不可用: {\', \'.join(failed_paths)}"},\n'
-        '            )\n',
+        '        if degradations:\n'
+        '            result["degradations"] = append_degradation(state, degradations)\n',
+        '        if degradations:\n'
         '            pass  # 变异: 降级不落侧车\n',
         "tests/kernel/test_kernel_degradation_sidecar.py::TestDegradationSidecar::"
         "test_degraded_retrieval_is_recorded_in_the_sidecar",

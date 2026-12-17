@@ -15,14 +15,14 @@
 ⭐ 本守卫锁三件事 (切片 5 之后的**活路径**):
     1. 编号按**原始位置**给, 空 content **占号但不渲染** ——
        编号必须与条目下标对得上, 侧车/评估才能反查来源;
-    2. 写侧（`app/kernel/knowledge.py::format_entries`）渲染出来的 `[n]`
+    2. 写侧（`app/agent/kernel/knowledge.py::format_entries`）渲染出来的 `[n]`
        必须与 `entries[].index` 一致;
     3. 写侧 ↔ 读侧的**闭合回路**: 答案里的编号必须能原样解析回同一条证据,
        且前端来源面板（`app/api/chat.py::_build_sources_payload` 用的
-       `app/retrieval/context_index.py::numbered_entries`）必须给出同一套编号。
+       `app/knowledge/retrieval/context_index.py::numbered_entries`）必须给出同一套编号。
 
 ⚠️ 2026-12-10 (切片 5): 原第 2 组断言守的是
-   `app/retrieval/graph_rag.py::_build_context_text` 必须**委托**给
+   `app/knowledge/retrieval/graph_rag.py::_build_context_text` 必须**委托**给
    `context_index.build_context_text` —— 那个模块随 Milvus 一起退役了
    （全仓 app/ 已无 import）⇒ 被守的调用方不存在 ⇒ 整组删除。
    留下来的不变量（编号规则只有一份、编号↔证据对得上）由上面三组继续守，
@@ -34,7 +34,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.retrieval.context_index import (  # noqa: E402
+from app.knowledge.retrieval.context_index import (  # noqa: E402
     numbered_entries,
     source_label,
 )
@@ -129,7 +129,7 @@ def test_kernel_write_side_numbers_match_entry_index():
 
     模型在答案里写 `[2]` 时，读者必须能把它对回第 2 条证据。
     """
-    from app.kernel.knowledge import SearchEntry, SearchResult, format_entries
+    from app.agent.kernel.knowledge import SearchEntry, SearchResult, format_entries
 
     raw = _kernel_entries()["entries"]
     result = SearchResult(
@@ -168,7 +168,7 @@ def test_kernel_read_side_maps_answer_numbers_back_to_entries():
     去做引用校验, 前端面板用同一套编号渲染来源。
     两边对不上 = 校验的对象与用户看到的东西不是一回事。
     """
-    from app.kernel.knowledge import extract_citations
+    from app.agent.kernel.knowledge import extract_citations
 
     retrieval = _kernel_entries()
     answer = "依据 [1] 与 [2] 可以确认限流与退款口径。"
@@ -190,7 +190,7 @@ def test_unknown_citation_number_is_reported_not_dropped():
 
     静默丢掉的话，"模型引用了一个不存在的来源"就永远查不出来。
     """
-    from app.kernel.knowledge import extract_citations
+    from app.agent.kernel.knowledge import extract_citations
 
     parsed = extract_citations("依据 [9] 可以确认。", _kernel_entries())
 
@@ -203,7 +203,7 @@ def test_unknown_citation_number_is_reported_not_dropped():
 
 def test_citation_extraction_tolerates_missing_retrieval():
     """检索结果缺失/形状不对时不得抛 (checkpoint 反序列化可能给出 None)。"""
-    from app.kernel.knowledge import extract_citations
+    from app.agent.kernel.knowledge import extract_citations
 
     assert extract_citations("没有编号的答案", None) == []
     assert extract_citations("没有编号的答案", {}) == []
@@ -226,7 +226,7 @@ def test_panel_numbering_matches_the_kernel_numbering():
     两边若各算各的，答案里的 `[2]` 就可能指向面板上的第 3 条 ——
     这正是缺陷 A-4 的形态（编号规则有两份）。
     """
-    from app.kernel.knowledge import SearchEntry, SearchResult, format_entries
+    from app.agent.kernel.knowledge import SearchEntry, SearchResult, format_entries
 
     raw = _kernel_entries()["entries"]
     result = SearchResult(
@@ -275,7 +275,7 @@ def test_empty_result_fallback_is_readable_chinese():
     ⚠️ 判据刻意**不**钉死整句文案（钉死 ⇒ 改个措辞就得改守卫），
       只钉"**非空 + 至少一个汉字**"这条性质本身。
     """
-    from app.retrieval.context_index import build_context_text
+    from app.knowledge.retrieval.context_index import build_context_text
 
     text = build_context_text([])
     assert text.strip(), f"空结果时上下文文本是空串 ⇒ 模型无话可说: {text!r}"

@@ -24,7 +24,7 @@ _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(_BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(_BACKEND_ROOT))
 
-from app.retrieval.graph_rag import hybrid_retrieve  # noqa: E402
+from app.knowledge.retrieval.graph_rag import hybrid_retrieve  # noqa: E402
 
 QUESTION = "支付回调延迟怎么办"
 

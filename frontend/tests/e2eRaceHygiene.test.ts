@@ -55,8 +55,10 @@ const READ_ONCE = /await[\s\S]{0,80}?\.(innerText|textContent|innerHTML)\(\)/
 /** 显式放行的标记。 */
 const ALLOW_MARK = 'e2e-allow:'
 
-/** `expect.poll(` 的调用次数下限 (当前实测值; 少了 = 倒退)。 */
-const MIN_POLL_CALLS = 30
+/** `expect.poll(` 的调用次数下限 (当前实测值; 少了 = 倒退)。
+ *  ⚠️ S5 前端全量重构: 旧 44 份 spec 已删、新 8 份 spec / 16 条用例;
+ *    下限按新套件实测值 6 重设（防继续被删）。 */
+const MIN_POLL_CALLS = 6
 
 interface Hit {
   file: string

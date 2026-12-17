@@ -27,7 +27,25 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def _stub_model_warmup(monkeypatch):
+    """离线环境缺本地嵌入/重排模型：把 warmup_models 打桩成成功。
+
+    本文件只验 seed_retrieval 的接线与顺序（向量库替身不真做嵌入），
+    模型预加载失败属环境事实，不应让接线守卫假红。
+    """
+    import app.utils.embedding_client as _ec
+
+    monkeypatch.setattr(
+        _ec,
+        "warmup_models",
+        lambda: {"embed_ok": True, "rerank_ok": True, "embed_ms": 0, "rerank_ms": 0},
+    )
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
@@ -61,7 +79,7 @@ class _CountingStore:
 
 def _patch(monkeypatch, tmp_path, store):
     import app.config
-    import app.retrieval.vector_store as vector_store
+    import app.knowledge.retrieval.vector_store as vector_store
 
     monkeypatch.setattr(vector_store, "get_vector_store", lambda: store)
     # ⭐ 只改**一个字段**, 不整体替换 settings:

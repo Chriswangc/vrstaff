@@ -52,7 +52,7 @@ def timed(label, fn):
 def main() -> int:
     # ⚠️ 用真实的单例 get_neo4j_driver(), 不自己 GraphDatabase.driver():
     #   自建那份绕过了应用实际使用的超时配置, 测出来的不是线上行为。
-    from app.kg.queries import get_neo4j_driver
+    from app.knowledge.kg.queries import get_neo4j_driver
 
     t0 = time.perf_counter()
     d = get_neo4j_driver()

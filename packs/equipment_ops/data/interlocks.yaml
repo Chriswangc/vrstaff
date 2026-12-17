@@ -1,0 +1,32 @@
+# ============================================================
+# 设备运维包 · 独立安全联锁（L1 控制层执行口径）
+# ============================================================
+# ⭐ 本文件与 ontology.yaml 的 interlocks: 声明同一组联锁，但由
+#   app/data/control.py 直接读取（不依赖 L2 契约加载）——
+#   即使契约被误改或误删，控制层仍按本文件拒绝命令（INTERLOCKED）。
+# 条件只支持受控数值比较：`变量 比较符 数字`。
+# ============================================================
+
+version: 1
+
+interlocks:
+  - id: over_temperature_lockout
+    scope: equipment
+    when: "temperature_c > 180"
+    forbid_actions: [set_load, continue_run, restore_to_service]
+    message: 高温联锁激活（temperature_c > 180℃），拒绝运行指令
+    evidence: "EQ-SAFE-005 §1.2 / EQ-SOP-001 §1.2"
+
+  - id: high_vibration_lockout
+    scope: equipment
+    when: "vibration_mm_s > 7.1"
+    forbid_actions: [set_load]
+    message: 振动联锁激活（vibration_mm_s > 7.1 mm/s），拒绝升负荷指令
+    evidence: "EQ-SOP-001 §2.2"
+
+  - id: over_pressure_lockout
+    scope: equipment
+    when: "pressure_mpa > 1.2"
+    forbid_actions: [set_load]
+    message: 高压联锁激活（pressure_mpa > 1.2 MPa），拒绝升负荷指令
+    evidence: "EQ-MAN-004 §1.2"

@@ -65,7 +65,10 @@ class TestPackageDrivenDisclaimer:
         这条是"新口径更严"的证据：不是把判据放松了，是收紧了。
         """
         notice = (active_always_notices()[0].text or "").strip()
-        half = notice.split("。")[0] + "。"
+        # ⚠️ 不能用 `split("。")[0]`：条款正文可能只有一句（整段就是一个句子）
+        #   ⇒ half 会等于全文 ⇒ 通过 ⇒ 这条守卫空转。取前缀半句，必然不是全文。
+        half = notice[: max(4, len(notice) // 2)]
+        assert half != notice
         passed, _ = check_disclaimer("答案正文。\n\n" + half)
         assert passed is False, (
             "只带半句声明就算通过 ⇒ 判据退回了'命中任意一个关键词'的老口径"

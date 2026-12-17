@@ -67,7 +67,7 @@ def main() -> int:
     # ── B. 三路权限策略 ───────────────────────────────────────────
     print("\n[probe] B) 各召回路的权限范围策略 (RECALL_SCOPE_POLICY):")
     try:
-        from app.retrieval.graph_rag import RECALL_SCOPE_POLICY
+        from app.knowledge.retrieval.graph_rag import RECALL_SCOPE_POLICY
 
         for path, (mode, _desc) in RECALL_SCOPE_POLICY.items():
             print(f"[probe]    {path:10s} = {mode}")

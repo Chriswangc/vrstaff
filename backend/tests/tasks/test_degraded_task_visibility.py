@@ -7,13 +7,13 @@ PRD:  dev-team/prd-vrstaff-degraded-task-status-2026-12-04.md
 
 ⭐ 切片 3 为什么整份重写
 ------------------------
-  这一份原本守的是「旧单步执行路径」（`app/tasks/runner.py`）的降级侧车：
+  这一份原本守的是「旧单步执行路径」（`app/agent/tasks/runner.py`）的降级侧车：
   任务跑图 → 图把降级记录放进 state["degradations"] → `finalize_task` 落库。
   ⇒ 旧运行器随切片 3 的删除清单退场 ⇒ 那条链**不存在了** ⇒ 原文的断言
     全部打在**已删掉的函数**上（`runner._run_graph` / `runner.execute_task`）。
 
   切片 3 之后的真实口径（**这就是本文件现在守的东西**）：
-    · 执行链 = harness（`app/tasks/harness_run.py`）：初始化器 → 工作者 →
+    · 执行链 = harness（`app/agent/tasks/harness_run.py`）：初始化器 → 工作者 →
       验收；**不再经过内核那张 3 节点图** ⇒ 图侧的降级侧车不在任务路径上；
     · harness 收敛（`_finalize`）是**整体覆盖**写 `result_json`
       ⇒ 若它不把先前落库的降级明细带过去，**降级会被抹掉**；
@@ -50,8 +50,8 @@ DEGRADATION = {"stage": "tool_loop", "reason": "步数用满, 工具调用未完
 
 @pytest.fixture
 def runner_env(tmp_db_path):
-    from app.tasks import queue as task_queue
-    from app.tasks import repo
+    from app.agent.tasks import queue as task_queue
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
@@ -72,7 +72,7 @@ def _mk_task(repo, **over):
 
 def _passing_plan():
     """一份**全部通过**的计划（harness 收敛的前提）。"""
-    from app.tasks.harness import Plan, Step
+    from app.agent.tasks.harness import Plan, Step
 
     return Plan(
         steps=(
@@ -111,7 +111,7 @@ class TestHarnessFinalizeKeepsDegradations:
 
     def test_收敛时保留已有的降级明细(self, runner_env):
         """⭐ N-D1：先前落库的降级必须被带过去（逐字保留 stage/reason）。"""
-        from app.tasks import harness_run
+        from app.agent.tasks import harness_run
 
         repo = runner_env["repo"]
         tid = _mk_verifying_task(repo)
@@ -127,7 +127,7 @@ class TestHarnessFinalizeKeepsDegradations:
 
     def test_没有降级时不落该键(self, runner_env):
         """⭐ N-D3（反向）：别把降级做成"总是显示"。"""
-        from app.tasks import harness_run
+        from app.agent.tasks import harness_run
 
         repo = runner_env["repo"]
         tid = _mk_verifying_task(repo)
@@ -140,7 +140,7 @@ class TestHarnessFinalizeKeepsDegradations:
 
     def test_空降级列表不落该键(self, runner_env):
         """空列表 = 没有降级 ⇒ 与"不落键"同形。"""
-        from app.tasks import harness_run
+        from app.agent.tasks import harness_run
 
         repo = runner_env["repo"]
         tid = _mk_verifying_task(repo)

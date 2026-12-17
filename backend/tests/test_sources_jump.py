@@ -18,7 +18,7 @@
 ⚠️ 2026-12-10 (切片 5): 原来第 1 组守的是 `graph_rag` 的
    `_recall_vector` / `_recall_bm25` 源码里有没有透传 doc_id/doc_name ——
    那个模块随 Milvus 一起退役 ⇒ 改测**活路径**
-   `app/kernel/knowledge.py::_rows_to_entries` / `_recall_bm25`（**行为**判据，
+   `app/agent/kernel/knowledge.py::_rows_to_entries` / `_recall_bm25`（**行为**判据，
    比源码 grep 更硬：源码里写了字段但没真传进去，行为判据照样红）。
 ================================================================
 """
@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 # ============================================================
-# 1. doc_id 反解规则（活路径：app/kernel/knowledge.py）
+# 1. doc_id 反解规则（活路径：app/agent/kernel/knowledge.py）
 # ============================================================
 
 @pytest.mark.parametrize(
@@ -47,14 +47,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 )
 def test_chunk_id_to_doc_id(chunk_id, expected_doc_id):
     """从 chunk id 反解归属 doc_id 的规则（判据打在**活路径**的实现上）。"""
-    from app.kernel.knowledge import _owner_doc_id
+    from app.agent.kernel.knowledge import _owner_doc_id
 
     assert _owner_doc_id(chunk_id) == expected_doc_id
 
 
 def test_vector_path_carries_doc_id_and_doc_name():
     """⭐ 向量路必须**真的**把 doc_id / 展示名透传出来（否则下游无从跳转）。"""
-    from app.kernel.knowledge import _rows_to_entries
+    from app.agent.kernel.knowledge import _rows_to_entries
 
     entries = _rows_to_entries([
         {
@@ -72,13 +72,13 @@ def test_vector_path_carries_doc_id_and_doc_name():
 
 def test_bm25_path_carries_doc_id():
     """⭐ BM25 路也按同口径透传 doc_id（否则命中导入文档时跳不动）。"""
-    from app.kernel.knowledge import _recall_bm25
+    from app.agent.kernel.knowledge import _recall_bm25
 
     class _FakeBM25:
         def search(self, query, top_k=20):
             return [{"id": "d1_chunk_0", "text": "报销流程正文", "score": 1.0, "name": ""}]
 
-    import app.retrieval.bm25 as bm
+    import app.knowledge.retrieval.bm25 as bm
 
     original = bm.get_bm25
     try:
@@ -108,7 +108,7 @@ def test_resolve_doc_names_unknown_id_returns_empty_dict(monkeypatch):
     空串会被调用方的 `name or fallback` 链当成有效值, 于是标题
     永久退化成 "bm25" 而永远走不到 fallback。
     """
-    import app.ingestion.ingest as ingest_mod
+    import app.knowledge.ingestion.ingest as ingest_mod
     from app.api import chat as chat_mod
 
     monkeypatch.setattr(
@@ -123,7 +123,7 @@ def test_resolve_doc_names_unknown_id_returns_empty_dict(monkeypatch):
 
 
 def test_resolve_doc_names_finds_real_doc(monkeypatch):
-    import app.ingestion.ingest as ingest_mod
+    import app.knowledge.ingestion.ingest as ingest_mod
     from app.api import chat as chat_mod
 
     monkeypatch.setattr(
@@ -141,7 +141,7 @@ def test_resolve_doc_names_degrades_on_error(monkeypatch):
     ⚠️ list_documents 抛异常必须静默降级, 不能让整个 SSE 流挂掉
     (约定 #14: 文件名只是展示, 部分可用优于整体不可用)。
     """
-    import app.ingestion.ingest as ingest_mod
+    import app.knowledge.ingestion.ingest as ingest_mod
     from app.api import chat as chat_mod
 
     def _boom():
@@ -155,7 +155,7 @@ def test_resolve_doc_names_degrades_on_error(monkeypatch):
 
 def test_resolve_doc_names_dedupes_queries(monkeypatch):
     """重复 id 只查一次 (来源面板 5 条常来自同一份文档)"""
-    import app.ingestion.ingest as ingest_mod
+    import app.knowledge.ingestion.ingest as ingest_mod
     from app.api import chat as chat_mod
 
     calls = {"n": 0}

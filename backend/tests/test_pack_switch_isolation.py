@@ -36,6 +36,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -45,9 +46,10 @@ if str(BACKEND_ROOT) not in sys.path:
 
 import pytest
 
-#: 两个随仓库发布的包（规约决策 51）。
-IT_PACK_DIR = "packs/it_support"
-HR_PACK_DIR = "packs/hr"
+#: 唯一的出厂领域包（S4 起旧包 it_support / hr 已退场）。
+OPS_PACK_DIR = "packs/equipment_ops"
+#: 测试期合成的第二个最小包（切包隔离对照用，不随仓库发布）。
+MIN_PACK_ID = "demo_min"
 
 
 # ============================================================
@@ -64,7 +66,7 @@ def _load_pack(pack_dir: str):
 
 def _import_bm25(pack, data_root: Path):
     """把包的文档灌进**该包自己的** BM25 索引（只跑词法路）。"""
-    from app.kernel.importer import import_pack_documents
+    from app.agent.kernel.importer import import_pack_documents
 
     report = import_pack_documents(pack, data_root=str(data_root), stages=("bm25",))
     assert report.stages.get("bm25") == "imported", (
@@ -80,14 +82,14 @@ def _index_path(data_root: Path, pack_id: str) -> Path:
 
 
 def _load_index(path: Path):
-    from app.retrieval.bm25 import BM25Index
+    from app.knowledge.retrieval.bm25 import BM25Index
 
     return BM25Index.load(str(path))
 
 
 def _merged_index(paths: list[Path]):
     """把多个索引**故意混装**成一个（模拟"索引被合并/误重建"的现场）。"""
-    from app.retrieval.bm25 import BM25Index
+    from app.knowledge.retrieval.bm25 import BM25Index
 
     ids: list[str] = []
     texts: list[str] = []
@@ -131,11 +133,11 @@ def offline_retrieval(monkeypatch):
     ⭐ 切片 5.5：向量端口从旧的 Milvus 封装换成
        `vector_store.get_vector_store`（pgvector）⇒ 接缝名跟着实现走。
        ⚠️ 打补丁打在**模块属性**上（不是打在被 import 到本地的名字上）：
-       `app/kernel/knowledge.py` 是**函数内 import** ⇒ 调用时才解析属性 ⇒ 补丁有效。
+       `app/agent/kernel/knowledge.py` 是**函数内 import** ⇒ 调用时才解析属性 ⇒ 补丁有效。
     """
-    from app.retrieval import bm25 as bm25_mod
-    from app.retrieval import reranker as rerank_mod
-    from app.retrieval import vector_store as vs_mod
+    from app.knowledge.retrieval import bm25 as bm25_mod
+    from app.knowledge.retrieval import reranker as rerank_mod
+    from app.knowledge.retrieval import vector_store as vs_mod
 
     def _install(index) -> None:
         monkeypatch.setattr(bm25_mod, "get_bm25", lambda: index)
@@ -152,40 +154,51 @@ def offline_retrieval(monkeypatch):
 
 
 # ============================================================
-# 性质 1: 两个随仓库发布的包都在
+# 性质 1: 唯一出厂包
 # ============================================================
 
 
-def test_two_shipped_packs_are_installed():
-    """IT（全功能参考包）+ HR（最小包）必须都在仓库里（规约决策 51）。"""
+def _write_min_pack(tmp_path: Path) -> str:
+    """在临时目录造一个最小合法包（切包隔离对照用）。"""
+    root = tmp_path / MIN_PACK_ID
+    (root / "knowledge").mkdir(parents=True, exist_ok=True)
+    (root / "knowledge" / "onboarding.md").write_text(
+        "# 入职与年假\n新员工入职需提交入职材料清单与体检报告；年假按工龄计算。\n",
+        encoding="utf-8",
+    )
+    manifest = {
+        "id": MIN_PACK_ID,
+        "name": "最小测试包",
+        "knowledge": {"docs": "knowledge"},
+        "safety": {
+            "notices": [{"id": "disclaimer", "always": True, "text": "仅供参考。"}]
+        },
+    }
+    (root / "pack.yaml").write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+    return str(root)
+
+
+def test_equipment_pack_is_the_shipped_pack():
+    """S4 起只有一个出厂包（旧 it_support / hr 已退场）。"""
     from app.packs.loader import available_packs
 
     installed = available_packs()
-    assert "it_support" in installed, f"缺少 IT 参考包: {installed}"
-    assert "hr" in installed, f"缺少 HR 最小包: {installed}"
+    assert "equipment_ops" in installed, f"缺少设备运维包: {installed}"
+    assert "it_support" not in installed, f"旧 IT 包应已退场: {installed}"
+    assert "hr" not in installed, f"旧 HR 包应已退场: {installed}"
 
 
-def test_hr_pack_is_the_minimal_shape():
-    """⭐ HR 是**最小包**：有清单 + 文档 + 岗位 + 安规，**无图谱、无 MCP**。"""
-    pack = _load_pack(HR_PACK_DIR)
-    assert pack.id == "hr"
-    assert pack.knowledge.docs, "最小包也要有文档目录"
-    assert pack.employees, "最小包也要声明岗位"
-    assert pack.safety.notices, "最小包也要声明安规条款"
-    # ⭐ 无图谱 ⇒ 不启 Neo4j（规约决策 50）
-    assert not pack.knowledge.graph_schema, "最小包不该声明图谱 schema"
-    assert not pack.knowledge.graph_seed, "最小包不该声明图谱种子"
-    # ⭐ 无 MCP ⇒ 不挂领域专有工具
-    assert not pack.mcp_servers, "最小包不该声明 MCP server"
-
-
-def test_it_pack_stays_the_full_feature_reference():
-    """IT 是**全功能参考包**（有图谱、有岗位、有安规）—— 别把它削成最小包。"""
-    pack = _load_pack(IT_PACK_DIR)
-    assert pack.knowledge.graph_schema, "IT 参考包应有图谱 schema"
-    assert pack.knowledge.docs, "IT 参考包应有文档目录"
-    assert len(pack.employees) >= 2, "IT 参考包应有多岗位"
-    assert pack.safety.notices, "IT 参考包应有安规条款"
+def test_equipment_pack_declares_knowledge_graph_agents_and_tools():
+    """设备运维包是完整包：图谱 + 文档 + 智能体名册 + 安规 + MCP 工具。"""
+    pack = _load_pack(OPS_PACK_DIR)
+    assert pack.knowledge.graph_schema, "应有图谱 schema"
+    assert pack.knowledge.docs, "应有文档目录"
+    assert len(pack.agents) >= 2, "应声明主管 + 专家智能体"
+    assert pack.supervisor_agent is not None and pack.supervisor_agent.role == "supervisor"
+    assert pack.safety.notices, "应有安规条款"
+    assert pack.mcp_servers, "应声明随包 MCP server"
 
 
 # ============================================================
@@ -200,39 +213,41 @@ def test_each_pack_index_contains_only_its_own_documents(tmp_path):
        路径撞了 ⇒ 后导的包会覆盖前一个的索引 ⇒ 条目混在一起。
     """
     data_root = tmp_path / "data"
-    it_pack = _load_pack(IT_PACK_DIR)
-    hr_pack = _load_pack(HR_PACK_DIR)
+    ops_pack = _load_pack(OPS_PACK_DIR)
+    min_dir = _write_min_pack(tmp_path)
+    min_pack = _load_pack(min_dir)
 
-    _import_bm25(it_pack, data_root)
-    _import_bm25(hr_pack, data_root)
+    _import_bm25(ops_pack, data_root)
+    _import_bm25(min_pack, data_root)
 
-    it_index = _load_index(_index_path(data_root, "it_support"))
-    hr_index = _load_index(_index_path(data_root, "hr"))
+    ops_index = _load_index(_index_path(data_root, "equipment_ops"))
+    min_index = _load_index(_index_path(data_root, MIN_PACK_ID))
 
-    assert it_index.ids, "IT 包的索引是空的 —— 这条守卫会空转"
-    assert hr_index.ids, "HR 包的索引是空的 —— 这条守卫会空转"
+    assert ops_index.ids, "设备运维包的索引是空的 —— 这条守卫会空转"
+    assert min_index.ids, "最小包的索引是空的 —— 这条守卫会空转"
 
-    assert all(i.startswith("pkg_it_support_") for i in it_index.ids), (
-        "IT 包的索引里混进了别的包的条目"
+    assert all(i.startswith("pkg_equipment_ops_") for i in ops_index.ids), (
+        "设备运维包的索引里混进了别的包的条目"
     )
-    assert all(i.startswith("pkg_hr_") for i in hr_index.ids), (
-        "HR 包的索引里混进了别的包的条目"
+    assert all(i.startswith(f"pkg_{MIN_PACK_ID}_") for i in min_index.ids), (
+        "最小包的索引里混进了别的包的条目"
     )
-    assert not set(it_index.ids) & set(hr_index.ids), "两个包的索引里有**同一条**条目"
+    assert not set(ops_index.ids) & set(min_index.ids), "两个包的索引里有**同一条**条目"
 
 
 def test_the_two_pack_indexes_live_in_different_files(tmp_path):
     """两个包的索引必须是**两个文件**（否则后写的覆盖先写的）。"""
     data_root = tmp_path / "data"
-    it_pack = _load_pack(IT_PACK_DIR)
-    hr_pack = _load_pack(HR_PACK_DIR)
-    _import_bm25(it_pack, data_root)
-    _import_bm25(hr_pack, data_root)
+    ops_pack = _load_pack(OPS_PACK_DIR)
+    min_dir = _write_min_pack(tmp_path)
+    min_pack = _load_pack(min_dir)
+    _import_bm25(ops_pack, data_root)
+    _import_bm25(min_pack, data_root)
 
-    it_path = _index_path(data_root, "it_support")
-    hr_path = _index_path(data_root, "hr")
-    assert it_path != hr_path
-    assert it_path.exists() and hr_path.exists()
+    ops_path = _index_path(data_root, "equipment_ops")
+    min_path = _index_path(data_root, MIN_PACK_ID)
+    assert ops_path != min_path
+    assert ops_path.exists() and min_path.exists()
 
 
 # ============================================================
@@ -243,84 +258,88 @@ def test_the_two_pack_indexes_live_in_different_files(tmp_path):
 def test_switching_pack_does_not_leak_previous_pack_documents(
     tmp_path, active_pack, offline_retrieval
 ):
-    """⭐ 切到 HR 包 ⇒ 检索结果里**不得出现 IT 包的文档**（反之亦然）。
+    """⭐ 切到最小包 ⇒ 检索结果里**不得出现设备运维包的文档**（反之亦然）。
 
     ⚠️ 这里**故意**把两个包的条目混装进同一个索引 ——
        否则"索引里本来就只有一个包的条目"时，归属判定写错了也测不出来。
     """
-    from app.kernel.knowledge import search_documents
+    from app.agent.kernel.knowledge import search_documents
 
     data_root = tmp_path / "data"
-    it_pack = _load_pack(IT_PACK_DIR)
-    hr_pack = _load_pack(HR_PACK_DIR)
-    _import_bm25(it_pack, data_root)
-    _import_bm25(hr_pack, data_root)
+    ops_pack = _load_pack(OPS_PACK_DIR)
+    min_dir = _write_min_pack(tmp_path)
+    min_pack = _load_pack(min_dir)
+    _import_bm25(ops_pack, data_root)
+    _import_bm25(min_pack, data_root)
 
     mixed = _merged_index([
-        _index_path(data_root, "it_support"),
-        _index_path(data_root, "hr"),
+        _index_path(data_root, "equipment_ops"),
+        _index_path(data_root, MIN_PACK_ID),
     ])
-    assert any(i.startswith("pkg_it_support_") for i in mixed.ids)
-    assert any(i.startswith("pkg_hr_") for i in mixed.ids)
+    assert any(i.startswith("pkg_equipment_ops_") for i in mixed.ids)
+    assert any(i.startswith(f"pkg_{MIN_PACK_ID}_") for i in mixed.ids)
     offline_retrieval(mixed)
 
-    # ---- 切到 HR 包 ----
-    active_pack(HR_PACK_DIR)
-    hr_result = search_documents(
+    # ---- 切到最小包 ----
+    active_pack(min_dir)
+    min_result = search_documents(
         "入职材料清单与年假规则", permitted_doc_ids=None, top_k=5
     )
-    assert hr_result.entries, "HR 包检索应有命中 —— 否则这条守卫是空转"
+    assert min_result.entries, "最小包检索应有命中 —— 否则这条守卫是空转"
     leaked = [
-        e.source_id for e in hr_result.entries if not e.source_id.startswith("pkg_hr_")
+        e.source_id
+        for e in min_result.entries
+        if not e.source_id.startswith(f"pkg_{MIN_PACK_ID}_")
     ]
     assert not leaked, (
-        f"切到 HR 包后检索到了 IT 包的文档: {leaked} —— 检索层没判包归属（串味）"
+        f"切到最小包后检索到了设备运维包的文档: {leaked} —— 检索层没判包归属（串味）"
     )
 
-    # ---- 切回 IT 包 ----
-    active_pack(IT_PACK_DIR)
-    it_result = search_documents("支付网关回调延迟怎么办", permitted_doc_ids=None, top_k=5)
-    assert it_result.entries, "IT 包检索应有命中 —— 否则这条守卫是空转"
+    # ---- 切回设备运维包 ----
+    active_pack(OPS_PACK_DIR)
+    ops_result = search_documents(
+        "轴承温度升高应参考哪份检修规程", permitted_doc_ids=None, top_k=5
+    )
+    assert ops_result.entries, "设备运维包检索应有命中 —— 否则这条守卫是空转"
     leaked = [
-        e.source_id for e in it_result.entries if not e.source_id.startswith("pkg_it_support_")
+        e.source_id
+        for e in ops_result.entries
+        if not e.source_id.startswith("pkg_equipment_ops_")
     ]
     assert not leaked, (
-        f"切回 IT 包后检索到了 HR 包的文档: {leaked} —— 检索层没判包归属（串味）"
+        f"切回设备运维包后检索到了最小包的文档: {leaked} —— 检索层没判包归属（串味）"
     )
 
 
 def test_cross_pack_documents_are_rejected_even_without_permission_filter(
     tmp_path, active_pack, offline_retrieval
 ):
-    """⭐ 显式不过滤（`permitted_doc_ids=None`）时**也不许**放行别的包的文档。
-
-    ⚠️ 这条单列，因为它守的是一个**具体的漏洞**（2026-12-06 修）：
-       此前"包文档"的判定只问"是不是 `pkg_` 开头"，不问"是不是**当前**包的"
-       ⇒ `permitted_set=None`（显式不过滤）时，另一个包的包文档会被放行。
-       症状：换包后答案里混进上一个垂类的内容，且没有任何报错。
-    """
-    from app.kernel.knowledge import search_documents
+    """⭐ 显式不过滤（`permitted_doc_ids=None`）时**也不许**放行别的包的文档。"""
+    from app.agent.kernel.knowledge import search_documents
 
     data_root = tmp_path / "data"
-    it_pack = _load_pack(IT_PACK_DIR)
-    hr_pack = _load_pack(HR_PACK_DIR)
-    _import_bm25(it_pack, data_root)
-    _import_bm25(hr_pack, data_root)
+    ops_pack = _load_pack(OPS_PACK_DIR)
+    min_dir = _write_min_pack(tmp_path)
+    min_pack = _load_pack(min_dir)
+    _import_bm25(ops_pack, data_root)
+    _import_bm25(min_pack, data_root)
 
     mixed = _merged_index([
-        _index_path(data_root, "it_support"),
-        _index_path(data_root, "hr"),
+        _index_path(data_root, "equipment_ops"),
+        _index_path(data_root, MIN_PACK_ID),
     ])
     offline_retrieval(mixed)
 
-    active_pack(HR_PACK_DIR)
+    active_pack(min_dir)
     result = search_documents(
-        "支付网关回调延迟怎么办", permitted_doc_ids=None, top_k=10
+        "轴承温度升高应参考哪份检修规程", permitted_doc_ids=None, top_k=10
     )
     leaked = [
-        e.source_id for e in result.entries if not e.source_id.startswith("pkg_hr_")
+        e.source_id
+        for e in result.entries
+        if not e.source_id.startswith(f"pkg_{MIN_PACK_ID}_")
     ]
     assert not leaked, (
-        f"HR 包下召回了 IT 包的文档: {leaked} —— "
+        f"最小包下召回了设备运维包的文档: {leaked} —— "
         "`pkg_` 前缀的文档必须只认**当前**包的（与 permitted_set 无关）"
     )

@@ -49,7 +49,7 @@ def main() -> int:
     ensure_selector_loop_policy()
 
     try:
-        from app.retrieval.vector_store import get_vector_store
+        from app.knowledge.retrieval.vector_store import get_vector_store
         from app.utils import embedding_client
 
         # ⭐ 嵌入模型**只允许在启动期预热线程里加载**（请求路径不再加载，

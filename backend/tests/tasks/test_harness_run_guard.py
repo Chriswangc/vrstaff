@@ -27,13 +27,13 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.tasks.harness_llm import WorkerResult  # noqa: E402
+from app.agent.tasks.harness_llm import WorkerResult  # noqa: E402
 
 
 @pytest.fixture
 def task_env(tmp_db_path):
-    from app.tasks import queue as task_queue
-    from app.tasks import repo
+    from app.agent.tasks import queue as task_queue
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     task_queue.ensure_schema()
@@ -66,7 +66,7 @@ def _plan_json(steps: int = 1) -> str:
 
 def _patch(monkeypatch, *, plan_json=None, worker=None, accept=None):
     """把编排器的三个 LLM 角色换成脚本。"""
-    import app.tasks.harness_run as run_mod
+    import app.agent.tasks.harness_run as run_mod
 
     calls: dict = {"init": 0, "worker": [], "accept": []}
 
@@ -74,7 +74,7 @@ def _patch(monkeypatch, *, plan_json=None, worker=None, accept=None):
         calls["init"] += 1
         if plan_json is None:
             return None, ["计划不合法（脚本）"]
-        from app.tasks.harness import validate_plan
+        from app.agent.tasks.harness import validate_plan
 
         plan, problems = validate_plan(json.loads(plan_json))
         return plan, problems
@@ -103,7 +103,7 @@ class TestHappyPath:
         tid = _mk_task(repo)
         _patch(monkeypatch, plan_json=_plan_json(2))
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["status"] == "DONE", out
@@ -133,7 +133,7 @@ class TestHappyPath:
         calls = _patch(monkeypatch, plan_json=_plan_json(1))
         repo.compare_and_set_status(tid, from_status="PENDING", to_status="CANCELLED")
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["skipped"] == "already_terminal"
@@ -146,7 +146,7 @@ class TestPlanFailure:
         tid = _mk_task(repo)
         _patch(monkeypatch, plan_json=None)
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["status"] == "FAILED", out
@@ -169,7 +169,7 @@ class TestAcceptanceRetry:
 
         calls = _patch(monkeypatch, plan_json=_plan_json(1), accept=_accept)
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["status"] == "FAILED", out
@@ -191,7 +191,7 @@ class TestAcceptanceRetry:
 
         calls = _patch(monkeypatch, plan_json=_plan_json(1), accept=_accept)
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["status"] == "DONE", out
@@ -232,7 +232,7 @@ class TestApprovalPause:
             },
         )
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["status"] == "WAITING_APPROVAL", out
@@ -276,7 +276,7 @@ class TestResume:
         )
         calls = _patch(monkeypatch, plan_json=_plan_json(2))
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["status"] == "DONE", out
@@ -314,7 +314,7 @@ class TestPlanOutcomeGuard:
         )
         _patch(monkeypatch, plan_json=_plan_json(1))
 
-        from app.tasks.harness_run import run_task
+        from app.agent.tasks.harness_run import run_task
 
         out = run_task(tid)
         assert out["status"] == "FAILED", out
@@ -328,7 +328,7 @@ class TestUnexpectedFailure:
 
         症状对照：界面上的「执行中」若永远不会动，用户只会以为「还在跑」。
         """
-        import app.tasks.harness_run as run_mod
+        import app.agent.tasks.harness_run as run_mod
 
         repo = task_env["repo"]
         tid = _mk_task(repo)
@@ -353,8 +353,8 @@ def test_plan_helper_reads_plan_json(task_env):
     """`_plan_of` 读库里的计划（坏 JSON ⇒ 空计划，不炸）。"""
     # ⚠️ 在函数体内 import：conftest 会在每个用例前**重置 app 模块** ⇒
     #   模块级 import 拿到的是**另一个** Plan 类 ⇒ isinstance 恒 False。
-    from app.tasks.harness import Plan as _Plan
-    from app.tasks.harness_run import _plan_of
+    from app.agent.tasks.harness import Plan as _Plan
+    from app.agent.tasks.harness_run import _plan_of
 
     plan = _plan_of({"plan_json": json.dumps({"steps": [{"index": 1, "title": "t", "acceptance": "a"}]})})
     assert isinstance(plan, _Plan)
@@ -365,8 +365,8 @@ def test_plan_helper_reads_plan_json(task_env):
 
 def test_plan_object_roundtrip():
     """Step/Plan 的落库形态能原样还原（决策 31/35）。"""
-    from app.tasks.harness import Plan as _Plan
-    from app.tasks.harness import Step as _Step
+    from app.agent.tasks.harness import Plan as _Plan
+    from app.agent.tasks.harness import Step as _Step
 
     plan = _Plan(steps=(_Step(1, "t", "a", status="passed", summary="s", notes=("n",)),))
     again = _Plan.from_dict(plan.to_dict())

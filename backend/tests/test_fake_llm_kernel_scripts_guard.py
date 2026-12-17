@@ -5,7 +5,7 @@
 
 ⭐ 为什么要有这条守卫（切片 1.7 的前置）
 
-    内核（`app/kernel`）bind 的工具名与旧编排**完全不同**：
+    内核（`app/agent/kernel`）bind 的工具名与旧编排**完全不同**：
     `knowledge_search` / `document_read` / `graph_query` /
     `ask_user` / `transfer_to_human` ⇒ 假 LLM 现有的旧剧本
     （`ask_knowledge` / `ask_troubleshoot` / `mcp_*`）**一条都匹配不上**
@@ -48,7 +48,7 @@ def _kernel_tool_names() -> set[str]:
 def test_kernel_tool_names_are_discovered():
     """⭐ 抽取本身必须有效 —— 否则下面那条守卫会因为「空名单」而永远绿。"""
     names = _kernel_tool_names()
-    assert names, "没从 app/kernel/tools.py 抽出任何工具名 ⇒ 抽取逻辑坏了"
+    assert names, "没从 app/agent/tools/builtin.py 抽出任何工具名 ⇒ 抽取逻辑坏了"
     assert {
         "knowledge_search",
         "document_read",

@@ -206,7 +206,7 @@ def _start_background_warmup() -> threading.Thread | None:
             #   PG 侧的 HNSW 索引由 Alembic 建好(backend/alembic/versions/),
             #   应用启动**不该**自己建表(静默建表 = "迁移忘了跑"永远没症状)。
             #   ⇒ 预热只做一件事: 连一次 PG 并确认 chunks 表在位。
-            from app.retrieval.vector_store import get_vector_store
+            from app.knowledge.retrieval.vector_store import get_vector_store
 
             get_vector_store().ensure_schema()
             print("[VRstaff] 向量库预热完成: PostgreSQL/pgvector (chunks 表就位)")
@@ -248,7 +248,7 @@ def _start_entity_provenance_backfill() -> threading.Thread | None:
 
     def _run():
         try:
-            from app.kg.entity_provenance import ensure_entity_sources_backfilled
+            from app.knowledge.kg.entity_provenance import ensure_entity_sources_backfilled
 
             ensure_entity_sources_backfilled(attempts=6, delay=5.0)
         except Exception as e:  # noqa: BLE001 - 回填失败只降级, 不拖垮线程外的任何东西
@@ -308,7 +308,7 @@ def _import_pack_documents() -> None:
         return
 
     try:
-        from app.kernel.importer import import_pack_documents
+        from app.agent.kernel.importer import import_pack_documents
         from app.packs.runtime import get_active_pack
 
         pack = get_active_pack()
@@ -349,7 +349,7 @@ def _import_pack_graph() -> None:
         return
 
     try:
-        from app.kg.pack_importer import import_pack_graph
+        from app.knowledge.kg.pack_importer import import_pack_graph
         from app.packs.runtime import get_active_pack
 
         pack = get_active_pack()
@@ -378,7 +378,7 @@ async def _import_pack_tools() -> None:
         return
 
     try:
-        from app.kernel.pack_tools import discover_pack_tools, set_catalog
+        from app.agent.tools.pack_tools import discover_pack_tools, set_catalog
         from app.packs.runtime import get_active_pack
 
         pack = get_active_pack()
@@ -394,6 +394,35 @@ async def _import_pack_tools() -> None:
             print(f"[VRstaff] ⚠️ server {server_id} 不可用: {err}")
     except Exception as e:  # noqa: BLE001
         print(f"[VRstaff] ⚠️ 包工具发现失败 (非致命): {type(e).__name__}: {e}")
+
+
+def _validate_pack_contract() -> None:
+    """启动期校验 L2 本体契约：包声明了 `ontology.contract` 就必须能加载。
+
+    ⚠️ 与 `_import_pack_documents` / `_import_pack_graph` 的「失败只降级」不同：
+      契约是运行时**唯一真相源**（动作闸 / 答案出口校验 / 对齐解析都读它），
+      非法契约等于规则层整体失效 ⇒ **拒绝启动**（不降级）。
+    """
+    try:
+        from app.ontology.loader import get_bundle
+        from app.packs.runtime import get_active_pack
+
+        pack = get_active_pack()
+        contract_rel = getattr(getattr(pack, "ontology", None), "contract", "") or ""
+        if not contract_rel:
+            return
+        bundle = get_bundle(pack.root)
+        # ⚠️ `Contract` 没有 `id` 字段（版本是 int；bundle.version 才是哈希串）——
+        #   打印包 id 而不是契约 id（曾经写 bundle.contract.id ⇒ 启动期
+        #   AttributeError ⇒ lifespan 拒绝启动，所有走 TestClient 的用例全红）。
+        print(
+            f"[VRstaff] 本体契约校验通过: pack={pack.id} "
+            f"version={bundle.version[:12]} objects={len(bundle.contract.objects)} "
+            f"actions={len(bundle.contract.actions)}"
+        )
+    except Exception as e:
+        # 启动期拒绝：把原因直接抛出 lifespan（uvicorn 启动失败）。
+        raise RuntimeError(f"本体契约校验失败（拒绝启动）: {type(e).__name__}: {e}") from e
 
 
 @asynccontextmanager
@@ -501,7 +530,7 @@ async def lifespan(app: FastAPI):
 
     # 启动时确保 documents 表存在，避免 dashboard/stats 在空库时 500
     try:
-        from app.ingestion.ingest import _ensure_documents_table
+        from app.knowledge.ingestion.ingest import _ensure_documents_table
         _ensure_documents_table()
         print("[VRstaff] documents 表已就绪")
     except Exception as e:
@@ -510,7 +539,7 @@ async def lifespan(app: FastAPI):
     # 孤儿导入清扫: 导入跑在 daemon 线程, 进程重启即死, 残留的 processing
     # 记录会永远卡在"排队中/导入中"且界面删不掉 (409) — 启动时统一标记失败
     try:
-        from app.ingestion.ingest import sweep_stale_processing
+        from app.knowledge.ingestion.ingest import sweep_stale_processing
         swept = sweep_stale_processing()
         if swept:
             print(f"[VRstaff] 已清扫 {swept} 条中断的导入记录 (标记为失败, 可在界面删除)")
@@ -559,6 +588,9 @@ async def lifespan(app: FastAPI):
     #    ⇒ 领域工具能在对话里被岗位调用（决策 25 / 用户故事 9）。
     await _import_pack_tools()
 
+    # ⭐ L2 本体契约校验（启动期）：非法契约拒绝启动（不降级）。
+    _validate_pack_contract()
+
     # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
     #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。
     #    后台 daemon 线程, 不阻塞启动; 失败已在预热函数内部降级并记录。
@@ -601,7 +633,7 @@ async def lifespan(app: FastAPI):
     # ⭐ 顺序: **先放 saver, 再关池** —— saver 持有池, 池先关 ⇒ saver 变成
     #   "攥着已关的池"的僵尸（真踩过: PoolClosed: pool is already closed）。
     try:
-        from app.kernel.router import close_checkpointer
+        from app.agent.kernel.router import close_checkpointer
         from app.storage.pool import close_async_pool, close_pools
 
         await close_checkpointer()
@@ -615,11 +647,11 @@ async def lifespan(app: FastAPI):
 async def _task_scheduler_loop() -> None:
     """常驻巡检循环。单轮失败只记日志不退出 —— 调度器死了比一轮巡检
     失败严重得多, 而 asyncio 任务静默退出正是那种"看起来一切正常"的故障。"""
-    from app.tasks import patrol
+    from app.agent.tasks import patrol
 
-    # ⭐ 切片 3：旧的 `app/tasks/runner.py`（单步执行路径）已随删除清单退场
+    # ⭐ 切片 3：旧的 `app/agent/tasks/runner.py`（单步执行路径）已随删除清单退场
     #   ⇒ 巡检改由 `harness_patrol` 承担（语义不变，执行换成 harness 多步）。
-    from app.tasks.harness_patrol import run_due_tasks
+    from app.agent.tasks.harness_patrol import run_due_tasks
 
     # ⭐ B0-1: 标记"巡检协程活着" —— 观测端点的「巡检是否在跑」读它。
     #   协程退出/被取消时必须**清掉**, 否则面板会一直说"在跑"（谎报）。
@@ -754,7 +786,7 @@ async def health_check(response: Response):
     #   健康检查尤其不能被下游拖死: 它存在的意义就是告诉别人"我还能用"。
     neo4j_status = "connected"
     try:
-        from app.kg.queries import get_neo4j_driver
+        from app.knowledge.kg.queries import get_neo4j_driver
         from app.utils.watchdog import call_with_budget
 
         def _neo4j_handshake() -> bool:
@@ -779,7 +811,7 @@ async def health_check(response: Response):
     #    Milvus 退役后那个名字只剩误导性 ⇒ 这一轮把它正名。）
     vector_status = "connected"
     try:
-        from app.retrieval.vector_store import get_vector_store
+        from app.knowledge.retrieval.vector_store import get_vector_store
         from app.utils.watchdog import call_with_budget
 
         reachable = call_with_budget(
@@ -866,16 +898,15 @@ async def health_live():
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import admin as admin_api
 from app.api import auth as auth_api
-from app.api import autonomy as autonomy_api
 from app.api import chat, conversation, documents, feedback, graph
 from app.api import dashboard as dashboard_api
 from app.api import extensions as extensions_api
-from app.api import ontology as ontology_api
+from app.api import ontology_contract as ontology_contract_api
+from app.api import operations as operations_api
 from app.api import profile as profile_api
 from app.api import settings as settings_api
 from app.api import tasks as tasks_api
 from app.api import traces as traces_api
-from app.api import workflows as workflows_api
 
 app.include_router(chat.router)
 app.include_router(conversation.router)
@@ -891,18 +922,15 @@ app.include_router(dashboard_api.router)
 app.include_router(traces_api.router)
 # 数字员工任务域 (Slice 6): 任务 CRUD + 动作审计 + 审批中心
 app.include_router(tasks_api.router)
-# ⭐ 自定义工作流（用户自己编的步骤清单 → 指派给某个 agent 任务执行）
-app.include_router(workflows_api.router)
-# ⭐ 本体（旁路部署的 Auto Ontology）—— VRstaff 侧只是 REST 代理 + 权限闸 +
-#   快照兜底, **不落库、无新表**（真相源在 AO 自己的 PostgreSQL）。
-app.include_router(ontology_api.router)
+# ⭐ L2 本体契约（运行时真相源）：读取 / 修订 / 对齐复核 / AO 离线初稿导入
+app.include_router(ontology_contract_api.router)
+# ⭐ 运维工作台只读数据面：设备台账/详情 / 机理规则 / 审计账本与复核事件
+app.include_router(operations_api.router)
 # 空态展示文案（欢迎语 + 快捷推荐词）—— 领域文案由 DomainProfile 下发,
 # 前端不再持有 IT 专用措辞。放在最后注册, 与业务 router 无耦合。
 app.include_router(profile_api.router)
 # Super-agent 运行时开关 (specs/super-agent-alignment-spec.md §2)
 app.include_router(settings_api.router)
-# 自主运行观测 (specs/super-agent-alignment-spec.md §7)
-app.include_router(autonomy_api.router)
 
 
 # ============================================================

@@ -46,14 +46,14 @@ def _show_pack(pack: Pack) -> None:
           f"{len(pack.safety.redaction.must_mask)} 条")
     print(f"  转人工: 热线 {pack.safety.transfer.hotline!r}，"
           f"受理组 {len(pack.safety.transfer.groups)} 个")
-    print(f"  岗位 {len(pack.employees)} 个: {', '.join(pack.employee_ids)}")
+    print(f"  智能体 {len(pack.agents)} 个: {', '.join(pack.agent_ids)}")
 
 
-def _probe_it_pack() -> bool:
+def _probe_domain_pack() -> bool:
     print("=" * 60)
-    print("① IT 包加载")
+    print("① 领域包加载（packs/equipment_ops）")
     print("=" * 60)
-    result = load_pack(REPO_ROOT / "packs" / "it_support")
+    result = load_pack(REPO_ROOT / "packs" / "equipment_ops")
     if isinstance(result, PackErrors):
         print("FAIL —— 字段级错误:")
         for e in result.field_errors:
@@ -92,7 +92,7 @@ def _probe_bad_pack() -> bool:
         "id": "bad_pack",
         "name": "",
         "welcome": {"title": "x"},  # 缺 description
-        "employees": [
+        "agents": [
             {"id": "a", "name": "A", "handoff_to": ["b"]},
             {"id": "b", "name": "B", "handoff_to": ["a"]},  # 长度 2 往返 = 合法
         ],
@@ -126,13 +126,15 @@ def _probe_bad_pack() -> bool:
         print(f"FAIL —— {len(no_field)} 条错误没指出字段")
         return False
 
-    # 必须报出我们埋的那三个问题
+    # 必须报出我们埋进去的 schema 级问题
+    # ⚠️ schema 不过时**不跑**语义校验（见 `load_pack`：语义校验假设字段类型正确），
+    #   所以这里只断言 schema 级字段错误；语义级问题另用合法 schema 的夹具测。
     fields = {e.field for e in result.field_errors}
     expected = {
         "name",
         "welcome.description",
-        "safety.notices[0].keywords",
-        "safety.notices[1].id",
+        "agents[0].handoff_to",
+        "agents[1].handoff_to",
     }
     missing = expected - fields
     if missing:
@@ -145,7 +147,7 @@ def _probe_bad_pack() -> bool:
 
 def main() -> int:
     print("已安装的包:", available_packs())
-    ok = _probe_it_pack()
+    ok = _probe_domain_pack()
     ok = _probe_bad_pack() and ok
     print()
     print("=" * 60)

@@ -435,11 +435,11 @@ def test_allows_construction_only(tmp_path):
 
 
 def test_allows_pure_rule_agent(tmp_path):
-    """⭐ 执行**纯规则**模块里的类（app/kernel/safety.py 不调 LLM）⇒ 不报。"""
+    """⭐ 执行**纯规则**模块里的类（app/agent/kernel/safety.py 不调 LLM）⇒ 不报。"""
     fake = _write(
         tmp_path,
         "test_fake_pure_rule.py",
-        "from app.kernel.safety import ComplianceResult\n"
+        "from app.agent.kernel.safety import ComplianceResult\n"
         "\n"
         "def test_runs_agent():\n"
         "    agent = ComplianceResult()\n"

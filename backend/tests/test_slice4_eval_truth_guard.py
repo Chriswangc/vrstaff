@@ -284,7 +284,7 @@ class TestAnswerTextSuiteTruthSourceIsThePack:
 
         import yaml
 
-        pack_golden = REPO_ROOT / "packs" / "it_support" / "eval" / "golden.yaml"
+        pack_golden = REPO_ROOT / "packs" / "equipment_ops" / "eval" / "golden.yaml"
         expected = yaml.safe_load(pack_golden.read_text(encoding="utf-8"))["cases"]
         assert [c["id"] for c in cases] == [c["id"] for c in expected], (
             "runner 读到的用例与包里的黄金集不是同一批 ⇒ 真相源分叉了"

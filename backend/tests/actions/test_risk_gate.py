@@ -40,18 +40,18 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 class TestNormalizeRiskDefaultsToStrictest:
     def test_missing_declaration_is_destructive(self):
         """extensions.config 里没写 risk 字段 → 配置漏了 → 拦死"""
-        from app.actions.risk import RiskLevel, normalize_risk
+        from app.agent.actions.risk import RiskLevel, normalize_risk
 
         assert normalize_risk(None) is RiskLevel.DESTRUCTIVE
 
     def test_empty_string_is_destructive(self):
-        from app.actions.risk import RiskLevel, normalize_risk
+        from app.agent.actions.risk import RiskLevel, normalize_risk
 
         assert normalize_risk("") is RiskLevel.DESTRUCTIVE
 
     def test_unknown_level_name_is_destructive(self):
         """新增档位时旧配置写不出合法值 —— 不能当 READ 放行"""
-        from app.actions.risk import RiskLevel, normalize_risk
+        from app.agent.actions.risk import RiskLevel, normalize_risk
 
         assert normalize_risk("SUPER_SAFE") is RiskLevel.DESTRUCTIVE
 
@@ -62,7 +62,7 @@ class TestNormalizeRiskDefaultsToStrictest:
         传 list/dict 会抛 TypeError(unhashable) —— 一个类型错误的配置
         就能让全部工具加载失败。这里逐个类型钉死。
         """
-        from app.actions.risk import RiskLevel, normalize_risk
+        from app.agent.actions.risk import RiskLevel, normalize_risk
 
         for junk in ([], ["READ"], {}, {"risk": "READ"}, 0, 1, True, object()):
             assert normalize_risk(junk) is RiskLevel.DESTRUCTIVE, (
@@ -72,7 +72,7 @@ class TestNormalizeRiskDefaultsToStrictest:
 
     def test_case_and_whitespace_variants_are_normalized(self):
         """配置是人手写的 JSON, 大小写和空格都不该改变安全语义"""
-        from app.actions.risk import RiskLevel, normalize_risk
+        from app.agent.actions.risk import RiskLevel, normalize_risk
 
         assert normalize_risk("  destructive  ") is RiskLevel.DESTRUCTIVE
         assert normalize_risk("DESTRUCTIVE") is RiskLevel.DESTRUCTIVE
@@ -80,7 +80,7 @@ class TestNormalizeRiskDefaultsToStrictest:
 
     def test_declared_levels_pass_through(self):
         """I4: 白名单不能把正常路径也拦了"""
-        from app.actions.risk import RiskLevel, normalize_risk
+        from app.agent.actions.risk import RiskLevel, normalize_risk
 
         for name in ("READ", "WRITE", "EXTERNAL", "DESTRUCTIVE"):
             assert normalize_risk(name) is RiskLevel(name)
@@ -93,40 +93,40 @@ class TestNormalizeRiskDefaultsToStrictest:
 
 class TestEvaluate:
     def test_read_needs_no_approval(self):
-        from app.actions.risk import RiskLevel, evaluate
+        from app.agent.actions.risk import RiskLevel, evaluate
 
         d = evaluate(RiskLevel.READ, has_approval=False, approved_by=None, requested_by="u1")
         assert d.allowed is True, f"只读动作被拦了: {d.reason}"
 
     def test_write_needs_no_approval(self):
         """可逆写自动放行 —— 但理由要说清, 出事时要能从审计里读懂"""
-        from app.actions.risk import RiskLevel, evaluate
+        from app.agent.actions.risk import RiskLevel, evaluate
 
         d = evaluate(RiskLevel.WRITE, has_approval=False, approved_by=None, requested_by="u1")
         assert d.allowed is True, f"可逆写动作被拦了: {d.reason}"
 
     def test_external_without_approval_is_denied(self):
         """I2: 外部副作用必须有审批记录, 不能靠"我觉得没事"放行"""
-        from app.actions.risk import RiskLevel, evaluate
+        from app.agent.actions.risk import RiskLevel, evaluate
 
         d = evaluate(RiskLevel.EXTERNAL, has_approval=False, approved_by=None, requested_by="u1")
         assert d.allowed is False
         assert d.reason, "拒绝必须带原因 —— 审批中心要显示给人看"
 
     def test_destructive_without_approval_is_denied(self):
-        from app.actions.risk import RiskLevel, evaluate
+        from app.agent.actions.risk import RiskLevel, evaluate
 
         d = evaluate(RiskLevel.DESTRUCTIVE, has_approval=False, approved_by=None, requested_by="u1")
         assert d.allowed is False
 
     def test_external_with_approval_is_allowed(self):
-        from app.actions.risk import RiskLevel, evaluate
+        from app.agent.actions.risk import RiskLevel, evaluate
 
         d = evaluate(RiskLevel.EXTERNAL, has_approval=True, approved_by="boss", requested_by="u1")
         assert d.allowed is True, f"已审批的外部动作仍被拦: {d.reason}"
 
     def test_destructive_with_approval_is_allowed(self):
-        from app.actions.risk import RiskLevel, evaluate
+        from app.agent.actions.risk import RiskLevel, evaluate
 
         d = evaluate(
             RiskLevel.DESTRUCTIVE, has_approval=True, approved_by="boss", requested_by="u1"
@@ -140,7 +140,7 @@ class TestEvaluate:
         调 approve 接口就"自己批了自己"。判定放在**纯函数层**而不是 API 层,
         这样任何调用路径(API / 定时任务 / 测试)都逃不掉。
         """
-        from app.actions.risk import RiskLevel, evaluate
+        from app.agent.actions.risk import RiskLevel, evaluate
 
         d = evaluate(RiskLevel.EXTERNAL, has_approval=True, approved_by="u1", requested_by="u1")
         assert d.allowed is False, "自审批竟然通过了 —— 审批形同虚设"
@@ -151,7 +151,7 @@ class TestEvaluate:
         缺了这一项, 会出现"库里记 DESTRUCTIVE、闸门按 READ 放行"的情况,
         事后审计完全看不出发生过什么。
         """
-        from app.actions.risk import evaluate
+        from app.agent.actions.risk import evaluate
 
         d = evaluate(None, has_approval=False, approved_by=None, requested_by="u1")
         assert d.level is not None, "决策没带回降级后的风险档 —— 审计会记成未声明"
@@ -166,7 +166,7 @@ class TestEvaluate:
 class TestGateIsDeterministic:
     def test_repeated_calls_agree(self):
         """闸门不能有隐式状态/时间依赖, 否则事后无法复现一次放行决策"""
-        from app.actions.risk import evaluate
+        from app.agent.actions.risk import evaluate
 
         args = {"level": None, "has_approval": True, "approved_by": "boss", "requested_by": "u1"}
         first = evaluate(**args)

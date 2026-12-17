@@ -427,7 +427,7 @@ def request_reranker():
     """请求路径取重排模型 —— 闸门在外层 (同 request_embedder 的理由)。
 
     ⚠️ 重排不可用时返回 **None**(不是抛): 它的契约就是"失败就保序降级",
-      抛出去会让 rerank() 的降级路径失效(见 app/retrieval/reranker.py)。
+      抛出去会让 rerank() 的降级路径失效(见 app/knowledge/retrieval/reranker.py)。
 
     ⚠️ 显式禁用(RERANK_ENABLED=false)时返回 None 且**不碰闸门** ——
       "被显式禁用"与"没预加载"是两种完全不同的处置, 不能混成一句话。

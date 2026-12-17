@@ -10,12 +10,12 @@
       · scope 是**构造那一刻的快照**；
       · `[]` 与 `None` 语义不同（`[]` = 全无权，`None` = 不过滤）。
 
-    诊断链随旧编排删除 ⇒ 落点迁到 **app/kernel/knowledge.py**（权限判定）
-    与 **app/kernel/state.py**（范围从哪来）。
+    诊断链随旧编排删除 ⇒ 落点迁到 **app/agent/kernel/knowledge.py**（权限判定）
+    与 **app/agent/kernel/state.py**（范围从哪来）。
 
     ⚠ 逐条对照（哪些随功能没了、哪些还在）:
       · 「能被 ToolNode 接受」⇒ **随旧编排没了**：内核不再用 LangGraph 的
-        `ToolNode`，而是自己写的 `tools` 节点（`app/kernel/graph.py`）⇒
+        `ToolNode`，而是自己写的 `tools` 节点（`app/agent/kernel/graph.py`）⇒
         这条不再有承重墙，随之删除（不是被弱化）。
       · 「scope 真的进了检索调用」⇒ **仍成立**，改指内核的闭包注入。
       · 「scope 是快照」⇒ **口径变了**：内核的 `ToolContext` 是**活引用**
@@ -56,7 +56,7 @@ if str(BACKEND_ROOT) not in sys.path:
 class TestScopeComesFromStateUnchanged:
     def test_missing_scope_fails_closed_to_empty_list(self):
         """⭐ 拿不到范围 ⇒ 落成 `[]`（无权），**不是** None（不过滤）。"""
-        from app.kernel.state import create_kernel_state
+        from app.agent.kernel.state import create_kernel_state
 
         state = create_kernel_state("问题", permitted_doc_ids=None)
 
@@ -66,14 +66,14 @@ class TestScopeComesFromStateUnchanged:
         )
 
     def test_empty_scope_stays_empty(self):
-        from app.kernel.state import create_kernel_state
+        from app.agent.kernel.state import create_kernel_state
 
         state = create_kernel_state("问题", permitted_doc_ids=[])
 
         assert state["permitted_doc_ids"] == []
 
     def test_whitelist_is_passed_through_verbatim(self):
-        from app.kernel.state import create_kernel_state
+        from app.agent.kernel.state import create_kernel_state
 
         state = create_kernel_state("问题", permitted_doc_ids=["d1", "d2"])
 
@@ -83,7 +83,7 @@ class TestScopeComesFromStateUnchanged:
 
     def test_scope_is_always_a_list_never_none(self):
         """口径只有一条：**state 里不存在 None**。"""
-        from app.kernel.state import create_kernel_state
+        from app.agent.kernel.state import create_kernel_state
 
         for given in (None, [], ["d1"]):
             state = create_kernel_state("问题", permitted_doc_ids=given)
@@ -104,7 +104,7 @@ class TestPermittedDecision:
 
         ⚠ 这就是「`[]` 被当成 None ⇒ 权限旁路」那道门。
         """
-        from app.kernel.knowledge import _permitted
+        from app.agent.kernel.knowledge import _permitted
 
         assert _permitted("doc-a", set()) is False, (
             "零权限放行了用户文档 ⇒ 权限旁路"
@@ -112,19 +112,19 @@ class TestPermittedDecision:
 
     def test_none_means_no_filtering(self):
         """`None` = 不过滤（只允许出现在无用户上下文的内部边界）。"""
-        from app.kernel.knowledge import _permitted
+        from app.agent.kernel.knowledge import _permitted
 
         assert _permitted("doc-a", None) is True
 
     def test_whitelist_allows_only_listed_documents(self):
-        from app.kernel.knowledge import _permitted
+        from app.agent.kernel.knowledge import _permitted
 
         assert _permitted("doc-a", {"doc-a"}) is True
         assert _permitted("doc-b", {"doc-a"}) is False
 
     def test_empty_set_is_not_treated_as_none(self):
         """⭐ 回归锚点：`[]` 与 `None` 在判定层必须**分道扬镳**。"""
-        from app.kernel.knowledge import _permitted
+        from app.agent.kernel.knowledge import _permitted
 
         assert _permitted("doc-a", set()) is not _permitted("doc-a", None)
 
@@ -137,7 +137,7 @@ class TestPermittedDecision:
 class TestDocumentReadSharesTheSameBoundary:
     def test_zero_permission_cannot_read_user_documents(self):
         """⭐ 零权限读不到用户文档（连存储都不碰）。"""
-        from app.kernel.knowledge import read_document_chunks
+        from app.agent.kernel.knowledge import read_document_chunks
 
         out = read_document_chunks("doc-a", permitted_doc_ids=[])
 
@@ -145,7 +145,7 @@ class TestDocumentReadSharesTheSameBoundary:
 
     def test_whitelisted_document_is_readable(self, monkeypatch):
         """白名单里的文档读得到 —— 反向证据（收紧不能把正常路径也堵死）。"""
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         from tests._retrieval_doubles import FakeVectorStore, make_row
 
@@ -154,7 +154,7 @@ class TestDocumentReadSharesTheSameBoundary:
         )
 
         monkeypatch.setattr(
-            "app.retrieval.vector_store.get_vector_store", lambda: store
+            "app.knowledge.retrieval.vector_store.get_vector_store", lambda: store
         )
         monkeypatch.setattr(
             "app.packs.runtime.active_collection", lambda base: f"demo__{base}"

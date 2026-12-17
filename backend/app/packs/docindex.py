@@ -4,12 +4,12 @@
 作用: **包内文档 → 可检索条目**（读正文 → 切块 → 稳定 id）
 ================================================================
 设计思路:
-  1. ⭐ 这一层住在 `app/packs/`，**不**住在 `app/kernel/importer.py`：
+  1. ⭐ 这一层住在 `app/packs/`，**不**住在 `app/agent/kernel/importer.py`：
      它同时被两处使用 ——
        · 导入器（写向量库 + 建 BM25 索引）
        · 摄取流水线（用户上传文档后重建 BM25 索引）
      后者不属于内核。放内核里会让摄取流水线反向依赖内核，
-     而摄取流水线又要用 `app/ingestion/parser.py` 解析 PDF/DOCX ⇒ 成环。
+     而摄取流水线又要用 `app/knowledge/ingestion/parser.py` 解析 PDF/DOCX ⇒ 成环。
 
   2. ⭐ **不依赖向量库**：包内文档是**磁盘上的文件**，
      所以词法路（BM25）能在**没有 Milvus、没有嵌入模型**的环境里建成。
@@ -18,11 +18,11 @@
 
   3. ⭐ 文档 id 是**承重墙**：`pkg_{pack_id}_{slug}_{sha1(relpath)[:8]}`。
      BM25 索引里**没有 metadata**，判"这是哪个包的知识"只能靠 id 前缀
-     （见 `app/kernel/knowledge.py::_is_pack_knowledge`）。
+     （见 `app/agent/kernel/knowledge.py::_is_pack_knowledge`）。
      ⇒ 同名文件（不同目录）必须靠路径哈希区分，否则 id 会撞 ——
        撞了的症状是"两个文档互相覆盖"，而且**不报错**。
 
-  4. ⭐ 支持的后缀与摄取管线**同源**（`app/ingestion/parser.py::SUPPORTED_TYPES`）。
+  4. ⭐ 支持的后缀与摄取管线**同源**（`app/knowledge/ingestion/parser.py::SUPPORTED_TYPES`）。
      两处各写一份清单，迟早漂 ⇒ 漂了的后果是"用户能传的格式，包却导不进去"。
 ================================================================
 """
@@ -134,7 +134,7 @@ def read_pack_document(path: Path) -> str:
     suffix = path.suffix.lower()
     if suffix in _PLAIN_SUFFIXES:
         return path.read_text(encoding="utf-8", errors="ignore")
-    from app.ingestion.parser import parse_document
+    from app.knowledge.ingestion.parser import parse_document
 
     return parse_document(path.name, path.read_bytes())
 
@@ -171,10 +171,10 @@ def pack_entries(pack, *, strategy=None) -> PackIndexResult:
     """包内文档 → 检索条目（`{"id", "text", "name", "doc_id"}`）。
 
     ⭐ 块的 id 沿用**承重墙格式** `{doc_id}_chunk_{i}`
-       （`app/kernel/knowledge.py::_owner_doc_id` 反解归属文档靠它）。
+       （`app/agent/kernel/knowledge.py::_owner_doc_id` 反解归属文档靠它）。
     """
     if strategy is None:
-        from app.chunking.registry import get_strategy
+        from app.knowledge.chunking.registry import get_strategy
 
         strategy = get_strategy()
 
@@ -194,3 +194,35 @@ def pack_entries(pack, *, strategy=None) -> PackIndexResult:
             })
         result.doc_count += 1
     return result
+
+
+def current_pack_bm25_entries(
+    *, domain_pack: str, expected_pack_id: str, target_index: str, data_dir: str
+) -> list[dict]:
+    """当前激活包自带文档条目（仅在重建目标就是本包 BM25 索引文件时才返回）。
+
+    ⭐ 为什么放在 `app/packs/`：包加载走 `app.packs.loader`（声明加载层），
+      而 L3 知识层（`ingestion`）不得 import 声明加载器 ⇒ 由本层代劳。
+    """
+    from app.packs.loader import assert_valid_pack, load_pack
+    from app.packs.storage import bm25_index_path
+
+    try:
+        pack = assert_valid_pack(load_pack(domain_pack))
+    except Exception as e:  # noqa: BLE001 - 包加载失败不该让摄取流水线崩掉
+        logger.error(
+            "[docindex] 包加载失败，跳过包自带文档（重建会缺包条目）: %s: %s",
+            type(e).__name__,
+            e,
+        )
+        return []
+    if pack.id != expected_pack_id:
+        return []
+    try:
+        target = Path(target_index).resolve()
+        own = bm25_index_path(data_dir, pack.id).resolve()
+    except OSError:
+        return []
+    if target != own:
+        return []
+    return pack_entries(pack).entries

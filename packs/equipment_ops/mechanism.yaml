@@ -1,0 +1,155 @@
+# ============================================================
+# 设备运维包 · L3 机理规则（mechanism.yaml）
+# ============================================================
+# ⭐ 确定性知识资产：阈值判定 / 公式求值（受控表达式）/ 故障树匹配。
+#   · 运行时唯一真相源 = 本文件；求值器是 `app/knowledge/mechanism.py`（纯函数）；
+#   · 受控表达式不是 Python eval：只允许 + - * / // % ** ^、括号、白名单函数
+#     （sqrt / mean / max / min / abs / sum / len / round）与变量/序列下标；
+#     `^` 在本受控表达式里表示幂（不是按位异或）；
+#   · 任何不属于白名单的语法（属性访问、lambda、推导式、未知函数）⇒ 拒绝加载；
+#   · `ontology.yaml` 的约束可用 `mechanism_ref` 引用这里的机制 id（跨文件引用校验
+#     由守卫 `tests/test_ontology_mechanism_guard.py` 钉住）。
+# ============================================================
+
+version: 1
+
+mechanisms:
+  - id: temp_high
+    label: 温度超过停机阈值
+    kind: threshold
+    severity: stop
+    input: equipment.temperature_c
+    op: ">"
+    value: 180
+    unit: ℃
+    message: 设备温度超过 180℃ 停机阈值
+    evidence: "EQ-SOP-001 §1.2"
+
+  - id: vibration_high
+    label: 振动有效值超过报警阈值
+    kind: threshold
+    severity: block_action
+    input: equipment.vibration_mm_s
+    op: ">"
+    value: 7.1
+    unit: mm/s
+    message: 振动有效值超过 7.1 mm/s 报警阈值
+    evidence: "EQ-SOP-001 §2.2"
+
+  - id: pressure_high
+    label: 换热器压力超过高压报警阈值
+    kind: threshold
+    severity: block_action
+    input: equipment.pressure_mpa
+    op: ">"
+    value: 1.2
+    unit: MPa
+    message: 换热器压力超过 1.2 MPa 高压报警阈值
+    evidence: "EQ-MAN-004 §1.2"
+
+  - id: vibration_rms
+    label: 振动有效值（RMS）
+    kind: formula
+    description: 由振动采样序列计算有效值（RMS），再与正常范围 / 报警阈值比较
+    inputs:
+      - name: x
+        type: series
+        unit: mm/s
+        description: 振动有效值采样序列（按时间升序）
+    expr: "sqrt(mean(x^2))"
+    outputs:
+      rms: mm/s
+    thresholds:
+      - op: ">"
+        value: 7.1
+        severity: block_action
+        mechanism_ref: vibration_high
+        message: 振动有效值超过 7.1 mm/s 报警阈值
+        evidence: "EQ-SOP-001 §2.2"
+      - op: ">"
+        value: 4.5
+        severity: warn
+        message: 振动有效值高于正常范围（4.5 mm/s）
+        evidence: "EQ-SOP-001 §2.1"
+    evidence: "EQ-SOP-001 §2.1"
+
+  - id: temp_rise_30min
+    label: 温度采样区间温升
+    kind: formula
+    description: 由按时间升序的温度采样序列计算首尾温升（末值减首值）
+    inputs:
+      - name: x
+        type: series
+        unit: ℃
+        description: 温度采样序列（按时间升序）
+    expr: "x[-1] - x[0]"
+    outputs:
+      rise_c: ℃
+    thresholds:
+      - op: ">"
+        value: 100
+        severity: warn
+        message: 采样区间内温升超过 100℃（故障案例一：30 分钟内由 72℃ 升至 190℃）
+        evidence: "EQ-CASE-006 案例一"
+    evidence: "EQ-CASE-006 案例一"
+
+fault_trees:
+  - id: bearing_overheat
+    label: 轴承过热
+    symptom: 轴承温度升高
+    keywords: [轴承过热, 轴承温度, 温度升高, 温度过高, 温度高, ALM-TEMP-HIGH, temp_high]
+    related_mechanisms: [temp_high, temp_rise_30min]
+    causes:
+      - name: 润滑不良
+        evidence: "EQ-MAN-003 §3.1"
+      - name: 冷却水中断
+        evidence: "EQ-CASE-006 案例一"
+      - name: 轴承磨损
+        evidence: "EQ-MAN-003 §3.1"
+      - name: 过载运行
+        evidence: "EQ-SOP-001 §1.2"
+    evidence_required: ["EQ-SOP-001 §1.2", "EQ-CASE-006 案例一"]
+    actions: [shutdown_for_maintenance, create_work_order]
+
+  - id: impeller_unbalance
+    label: 叶轮不平衡
+    symptom: 振动有效值升高并伴随周期性波动
+    keywords: [叶轮不平衡, 叶轮结垢, 动平衡, 振动异常, 振动高, ALM-VIB-HIGH, vibration_high, vibration_rms]
+    related_mechanisms: [vibration_high, vibration_rms]
+    causes:
+      - name: 叶轮结垢
+        evidence: "EQ-CASE-006 案例三"
+      - name: 叶轮磨损或变形
+        evidence: "EQ-MAN-004 §1.3"
+      - name: 动平衡失效
+        evidence: "EQ-CASE-006 案例三"
+    evidence_required: ["EQ-SOP-001 §2.2", "EQ-CASE-006 案例三"]
+    actions: [create_work_order]
+
+  - id: heat_exchanger_fouling
+    label: 换热器堵塞/结垢
+    symptom: 换热器压力升高
+    keywords: [换热器压力, 压力升高, 高压报警, ALM-PRESSURE-HIGH, 堵塞, 结垢, pressure_high]
+    related_mechanisms: [pressure_high]
+    causes:
+      - name: 换热器管程堵塞
+        evidence: "EQ-MAN-004 §1.2"
+      - name: 阀门误关
+        evidence: "EQ-MAN-004 §1.2"
+      - name: 冷却水流量不足
+        evidence: "EQ-MAN-004 §3"
+    evidence_required: ["EQ-MAN-004 §1.2"]
+    actions: [create_work_order]
+
+  - id: seal_leakage
+    label: 密封泄漏
+    symptom: 密封处泄漏
+    keywords: [密封泄漏, 泄漏, 漏液, 密封垫片]
+    related_mechanisms: []
+    causes:
+      - name: 密封垫片老化
+        evidence: "EQ-MAN-004 §3.1"
+      - name: 密封面损伤
+        evidence: "EQ-MAN-004 §3.1"
+    evidence_required: ["EQ-MAN-004 §3.1"]
+    actions: [create_work_order]

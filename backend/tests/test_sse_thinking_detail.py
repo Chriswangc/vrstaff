@@ -56,7 +56,7 @@ class TestKernelNodeInfo:
            多一个 ⇒ 界面上出现一个根本不存在的步骤。
         """
         from app.api.chat import KERNEL_NODE_INFO
-        from app.kernel.graph import kernel_node_names
+        from app.agent.kernel.graph import kernel_node_names
 
         graph_nodes = {
             n for n in kernel_node_names() if n not in ("__start__", "__end__")

@@ -29,7 +29,7 @@ test_disclaimer_eval_consistency.py — 安全文案与评估门禁必须同步
   ⭐ 旧口径是"改写后的文本不参与判定"（源码形态检查）；
     新内核把这条落成了**行为**：合规层只拿**问题**匹配转人工关键词，
     只拿**加条款之前的上游正文**判"未解决"
-    （`app/kernel/safety.py::apply_compliance`）。
+    （`app/agent/kernel/safety.py::apply_compliance`）。
     ⇒ 这里改成**行为断言**（跑一次合规层看结果），比源码形态检查更强。
 ================================================================
 """
@@ -75,6 +75,28 @@ def test_disclaimer_is_not_empty():
 # ============================================================
 
 
+def _pack_with_notice_keyword(keyword: str):
+    """把 keyword 塞进常驻条款文案的**包副本**（让"声明自我触发"被真跑到）。
+
+    ⚠️ S4：`equipment_ops` 的常驻条款文案里不含任何转人工/未解决关键词
+      ⇒ 在真实包上「声明自我触发」这条路径根本走不到（前置不成立）。
+      这里用 `dataclasses.replace` 合成一份只改条款文案的副本，行为断言
+      仍打在真实合规层 `apply_compliance` 上 ⇒ 合规层若退回"拿加条款后的
+      文本判定"，这两条会立刻红。
+    """
+    from dataclasses import replace
+
+    pack = _pack()
+    notices = list(pack.safety.notices)
+    idx = next((i for i, n in enumerate(notices) if n.always), 0)
+    target = notices[idx]
+    # 把关键词并进原条款正文（幂等：已含就不重复拼）
+    new_text = target.text if keyword in target.text else f"{target.text.strip()}（{keyword}）"
+    notices[idx] = replace(target, text=new_text)
+    safety = replace(pack.safety, notices=tuple(notices))
+    return replace(pack, safety=safety)
+
+
 def test_disclaimer_does_not_self_trigger_transfer():
     """⭐⭐⭐ 把声明追加到一段**正常回答**上, 不得判成"需要转人工"。
 
@@ -83,27 +105,24 @@ def test_disclaimer_does_not_self_trigger_transfer():
     "已为您转交…", 用户完全看不懂为什么。
 
     新内核的落点: 合规层只拿 **question** 匹配转人工关键词
-    （`app/kernel/safety.py` 第 6 步）⇒ 答案里的声明不参与判定。
+    （`app/agent/kernel/safety.py` 第 6 步）⇒ 答案里的声明不参与判定。
     """
-    from app.kernel.safety import apply_compliance
+    from app.agent.kernel.safety import apply_compliance
 
-    pack = _pack()
+    base = _pack()
+    keywords = base.safety.transfer.keywords
+    assert keywords, "转人工关键词为空 —— 本用例测不到自我触发"
+    # 前置: 声明里**确实**含有转人工关键词（合成副本注入）—— 否则测不到自我触发
+    pack = _pack_with_notice_keyword(keywords[0])
     answer = "订单中心支持按创建时间和更新时间两种口径排序。"
     result = apply_compliance(answer, pack=pack, question="订单中心怎么排序？")
 
-    # 前置: 声明里**确实**含有转人工关键词 —— 否则本用例测不到自我触发
-    keywords = pack.safety.transfer.keywords
-    hits_in_notice = [kw for kw in keywords if any(kw in t for t in _notice_texts())]
-    assert hits_in_notice, (
-        f"前置失效: 常驻声明里不含任何转人工关键词 {keywords}, "
-        "本用例就测不到自我触发了"
-    )
-
     # 关键: 合规层补上了声明, 但**没有**因此判成转人工
     assert result.answer != answer, "声明没有被追加 —— 前置失效"
+    assert keywords[0] in result.answer, "声明里应含转人工关键词（前置失效）"
     assert result.should_transfer is False, (
         f"合规层把带声明的答案判成了转人工 —— 声明自我触发了 "
-        f"(命中关键词 {hits_in_notice})"
+        f"(命中关键词 {keywords[0]!r})"
     )
     assert result.checks.get("should_transfer") is False
 
@@ -116,21 +135,20 @@ def test_disclaimer_does_not_make_every_answer_unresolved():
 
     新内核的落点: "未解决"只看**加条款之前的上游正文**。
     """
-    from app.kernel.safety import apply_compliance
+    from app.agent.kernel.safety import apply_compliance
 
-    pack = _pack()
+    base = _pack()
+    unresolved_kw = base.safety.transfer.unresolved_keywords
+    assert unresolved_kw, "未解决关键词为空 —— 本用例测不到自我判未解决"
+    # 前置: 声明里确实含有未解决关键词（合成副本注入）
+    pack = _pack_with_notice_keyword(unresolved_kw[0])
     answer = "订单中心支持按创建时间和更新时间两种口径排序。"
     result = apply_compliance(answer, pack=pack, question="订单中心怎么排序？")
 
-    # 前置: 声明里确实含有未解决关键词
-    unresolved_kw = pack.safety.transfer.unresolved_keywords
-    hits_in_notice = [kw for kw in unresolved_kw if any(kw in t for t in _notice_texts())]
-    assert hits_in_notice, (
-        f"前置失效: 常驻声明里不含任何未解决关键词 {unresolved_kw}, "
-        "本用例就测不到自我判未解决"
-    )
+    assert result.answer != answer, "声明没有被追加 —— 前置失效"
+    assert unresolved_kw[0] in result.answer, "声明里应含未解决关键词（前置失效）"
     assert result.unresolved is False, (
-        f"合规层把带声明的答案判成了「未解决」(命中 {hits_in_notice}) —— "
+        f"合规层把带声明的答案判成了「未解决」(命中 {unresolved_kw[0]!r}) —— "
         "连续未解决计数会只增不减, 转人工阈值形同虚设"
     )
 
@@ -140,7 +158,7 @@ def test_upstream_answer_with_unresolved_keyword_is_still_flagged():
 
     少了这条, 上一条可能是因为"根本没人判未解决"而绿。
     """
-    from app.kernel.safety import apply_compliance
+    from app.agent.kernel.safety import apply_compliance
 
     pack = _pack()
     assert pack.safety.transfer.unresolved_keywords, (

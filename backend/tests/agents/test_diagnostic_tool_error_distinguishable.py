@@ -5,8 +5,8 @@
 ================================================================
 ⚠ 切片 1 改写说明（2026-12-06）:
     本文件原守的是**诊断工具集**（`app/agents/diagnostic_tools.py`）的失败约定。
-    诊断链随旧编排删除 ⇒ 守的落点迁到 **app/kernel/tools.py**（内核内置工具）
-    与 **app/kernel/knowledge.py**（检索结果渲染）。
+    诊断链随旧编排删除 ⇒ 守的落点迁到 **app/agent/tools/builtin.py**（内核内置工具）
+    与 **app/agent/kernel/knowledge.py**（检索结果渲染）。
 
     ⚠ 守的不变量**一条都没弱化**，只是换了承重墙:
       旧病: 工具失败返回 `[]` ⇒ 与「确实没有」完全一样 ⇒ 模型据此得出
@@ -47,7 +47,7 @@ def _pack():
 
 
 def _ctx(**overrides):
-    from app.kernel.tools import ToolContext
+    from app.agent.tools.builtin import ToolContext
 
     base = {
         "pack": _pack(),
@@ -61,7 +61,7 @@ def _ctx(**overrides):
 
 def _tool(name: str, ctx=None, **kwargs):
     """按名字取一个内置工具。"""
-    from app.kernel.tools import build_builtin_tools
+    from app.agent.tools.builtin import build_builtin_tools
 
     ctx = ctx or _ctx()
     by_name = {t.name: t for t in build_builtin_tools(ctx)}
@@ -77,7 +77,7 @@ def _tool(name: str, ctx=None, **kwargs):
 class TestKnowledgeSearchFailureIsDistinguishable:
     def test_failure_returns_error_text_and_does_not_raise(self, monkeypatch):
         """⭐ 失败必须返回 `[检索错误]` 文本，不能抛给模型，也不能空着。"""
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         def _boom(*args, **kwargs):
             raise RuntimeError("向量库炸了")
@@ -90,7 +90,7 @@ class TestKnowledgeSearchFailureIsDistinguishable:
 
     def test_failure_message_carries_type_and_reason(self, monkeypatch):
         """错误信息要能指认原因（否则模型只能干瞪眼）。"""
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         def _boom(*args, **kwargs):
             raise RuntimeError("向量库炸了")
@@ -103,7 +103,7 @@ class TestKnowledgeSearchFailureIsDistinguishable:
 
     def test_failure_is_not_reported_as_empty_hit(self, monkeypatch):
         """⭐ 失败与「没找到」必须**同形可辨**：失败时不得出现 `[KB_EMPTY]`。"""
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         def _boom(*args, **kwargs):
             raise RuntimeError("向量库炸了")
@@ -123,8 +123,8 @@ class TestKnowledgeSearchFailureIsDistinguishable:
 
 class TestKnowledgeSearchEmptyIsNotAnError:
     def test_no_hit_says_kb_empty(self, monkeypatch):
-        from app.kernel import knowledge
-        from app.kernel.knowledge import SearchResult
+        from app.agent.kernel import knowledge
+        from app.agent.kernel.knowledge import SearchResult
 
         monkeypatch.setattr(
             knowledge, "search_documents", lambda *a, **k: SearchResult(entries=[])
@@ -135,8 +135,8 @@ class TestKnowledgeSearchEmptyIsNotAnError:
 
     def test_no_hit_is_not_reported_as_error(self, monkeypatch):
         """⭐ 无匹配**不是**降级 —— 它是正常结果。"""
-        from app.kernel import knowledge
-        from app.kernel.knowledge import SearchResult
+        from app.agent.kernel import knowledge
+        from app.agent.kernel.knowledge import SearchResult
 
         monkeypatch.setattr(
             knowledge, "search_documents", lambda *a, **k: SearchResult(entries=[])
@@ -153,7 +153,7 @@ class TestKnowledgeSearchEmptyIsNotAnError:
 
 class TestDocumentReadOutcomes:
     def test_failure_returns_read_error(self, monkeypatch):
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         def _boom(*args, **kwargs):
             raise RuntimeError("存储炸了")
@@ -164,7 +164,7 @@ class TestDocumentReadOutcomes:
         assert out.startswith("[读取错误]"), f"失败没有 [读取错误] 前缀: {out!r}"
 
     def test_empty_returns_doc_empty(self, monkeypatch):
-        from app.kernel import knowledge
+        from app.agent.kernel import knowledge
 
         monkeypatch.setattr(
             knowledge, "read_document_chunks", lambda *a, **k: []
@@ -183,7 +183,7 @@ class TestDocumentReadOutcomes:
 class TestDegradedPathIsVisible:
     def test_failed_path_is_reported_in_the_result_text(self):
         """⭐ 有一条召回路挂掉 ⇒ 结果文本里必须点名是哪条路。"""
-        from app.kernel.knowledge import SearchEntry, SearchResult, format_entries
+        from app.agent.kernel.knowledge import SearchEntry, SearchResult, format_entries
 
         result = SearchResult(
             entries=[
@@ -199,7 +199,7 @@ class TestDegradedPathIsVisible:
     def test_all_paths_failed_must_not_look_like_a_clean_miss(self):
         """⭐⭐ 检索**全挂**时不得报成「知识库未命中」。
 
-        ✅ 切片 1.8-c 已修（2026-12-06）：`app/kernel/knowledge.py::format_entries`
+        ✅ 切片 1.8-c 已修（2026-12-06）：`app/agent/kernel/knowledge.py::format_entries`
         的空条目分支现在**区分两种空**：
           · 检索跑了、真的没有 ⇒ `[KB_EMPTY] 知识库未命中相关内容`（真否定）
           · 检索路径挂了 ⇒ `[降级] 检索路径不可用: …`（**不出现** `[KB_EMPTY]`）
@@ -208,7 +208,7 @@ class TestDegradedPathIsVisible:
         ⚠️ 为什么这条值钱：假否定会诱使模型编一个「知识库里没有」的答案，
         而真相是「系统挂了」—— 用户拿到的是**看起来很正常的错误答案**。
         """
-        from app.kernel.knowledge import SearchResult, format_entries
+        from app.agent.kernel.knowledge import SearchResult, format_entries
 
         result = SearchResult(entries=[], failed_paths=["vector", "bm25"])
         text = format_entries(result)
@@ -233,7 +233,7 @@ class TestToolErrorConventionIsConsistent:
     """
 
     def _failed_outputs(self, monkeypatch) -> list[tuple[str, str]]:
-        from app.kernel import graph_tool, knowledge
+        from app.agent.kernel import graph_tool, knowledge
 
         def _boom(*args, **kwargs):
             raise RuntimeError("炸了")
@@ -266,7 +266,7 @@ class TestToolErrorConventionIsConsistent:
 
         写在这里是为了避免下一个人以为漏守了它。
         """
-        from app.kernel.tools import build_builtin_tools
+        from app.agent.tools.builtin import build_builtin_tools
 
         names = [t.name for t in build_builtin_tools(_ctx())]
         assert "ask_user" in names

@@ -29,7 +29,7 @@
     早就坏了它也不响)。措辞变了就同步更新本守卫, 这是有意的摩擦。
 
 切片 1 迁移说明 (2026-12-06):
-    · 节点数的事实来源从「旧编排图」换成**内核图**（`app/kernel/router.py`，
+    · 节点数的事实来源从「旧编排图」换成**内核图**（`app/agent/kernel/router.py`，
       3 个节点：agent / tools / safety）。
     · 「意图数」这条对账**退役**：内核没有意图分类节点 ⇒
       没有"意图闭集"这个事实源 ⇒ 守不了（随功能一起没了）。
@@ -73,7 +73,7 @@ def _kernel_node_count() -> int:
        而这会让"文档说 19、代码算 20"这种**假漂移**天天出现,
        守卫一旦天天误报, 就会被习惯性忽略, 那比没有守卫更糟。
     """
-    from app.kernel.router import get_kernel_graph
+    from app.agent.kernel.router import get_kernel_graph
 
     nodes = set(get_kernel_graph().get_graph().nodes)
     return len(nodes - {"__start__", "__end__"})
@@ -92,25 +92,25 @@ def _golden_set_size() -> int:
 
 
 def _pack_roster_count() -> int:
-    """当前领域包声明的岗位数（名册由包派生）。"""
-    from app.packs.employees import load_employees
+    """当前领域包声明的智能体数（名册由包 `agents:` 派生）。"""
+    from app.packs.runtime import get_active_pack
 
-    return len(load_employees())
+    return len(get_active_pack().agents)
 
 
 def _recall_path_count() -> int:
     """生产代码里的**文档召回路**数（切片 5 之后 = 向量 + BM25）。
 
-    ⚠️ 2026-12-10 (切片 5): 原来读 `app/retrieval/graph_rag.py::RECALL_PATHS`
+    ⚠️ 2026-12-10 (切片 5): 原来读 `app/knowledge/retrieval/graph_rag.py::RECALL_PATHS`
     （向量 / BM25 / 图谱）—— 那个模块随 Milvus 一起退役 ⇒ 改从**活路径**
-    `app/kernel/knowledge.py` 现算（数 `_recall_*` 召回函数）⇒ 文档说的路数
+    `app/agent/kernel/knowledge.py` 现算（数 `_recall_*` 召回函数）⇒ 文档说的路数
     永远对着**当前代码**，不会对着一个已删的常量。
 
     ⭐ 为什么图谱**不算**一条召回路: 规约决策 16 —— 图谱是**独立工具**
-    （`app/kernel/graph_tool.py`），不参与 RRF 融合 ⇒ 把它算进"混合检索路数"
+    （`app/agent/kernel/graph_tool.py`），不参与 RRF 融合 ⇒ 把它算进"混合检索路数"
     会让文档继续描述一个已经不存在的融合形态。
     """
-    from app.kernel import knowledge
+    from app.agent.kernel import knowledge
 
     paths = [
         name for name in dir(knowledge)
@@ -199,7 +199,10 @@ class TestCurrentArchFacts:
     def test_golden_set_size(self):
         """黄金集条数: 文档与规格文件必须一致"""
         doc = _agents_md()
-        nums = _all_numbers(doc, r"(\d+)\s*条(?:黄金集|金标)")
+        nums = [
+            int(m.group(1) or m.group(2))
+            for m in re.finditer(r"包黄金集[^\d\n]{0,8}(\d+)\s*条|(\d+)\s*条(?:黄金集|金标)", doc)
+        ]
         assert nums, "AGENTS.md 里找不到黄金集条数的表述"
         actual = _golden_set_size()
         wrong = sorted({n for n in nums if n != actual})

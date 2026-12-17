@@ -3,7 +3,7 @@
 测试: stdio 传输的 MCP 调用**必须有客户端超时**（2026-12-04 P0）
 ================================================================
 背景（缺陷，不是设想）:
-  `app/retrieval/mcp_client.py` 的 stdio 分支原来**一个上限都没有** ——
+  `app/agent/tools/mcp_client.py` 的 stdio 分支原来**一个上限都没有** ——
   `async with stdio_client(params): await session.call_tool(...)` 裸等。
   而 SSE/HTTP 分支有 httpx 的客户端超时（读超时默认 300s）。
   ⇒ 一个挂死的 MCP server ⇒ 请求挂到**永远**。
@@ -137,7 +137,7 @@ class TestStdioTimeoutIsEffective:
         ⚠️ 用例**自带超时保护**: 万一超时包装被摘掉, 外层 30s 的 wait_for
           会抛 TimeoutError 让这条用例**红**, 而不是把整个测试套件挂住。
         """
-        from app.retrieval.mcp_client import call_mcp_tool
+        from app.agent.tools.mcp_client import call_mcp_tool
 
         cfg, _pid_file, marker = mcp_server
         # 3s: 足够走完握手(子进程冷启动 + initialize), 让超时落在**等结果**那一步
@@ -159,7 +159,7 @@ class TestStdioTimeoutIsEffective:
 
     def test_normal_server_call_is_unaffected(self, mcp_server):
         """T2 反向用例: 正常返回时结果逐字一致, 且不被误判为超时。"""
-        from app.retrieval.mcp_client import call_mcp_tool
+        from app.agent.tools.mcp_client import call_mcp_tool
 
         cfg, _pid_file, _marker = mcp_server
         call_cfg = {**cfg, "timeout": 10.0}
@@ -178,14 +178,14 @@ class TestTimeoutWrapperIsReal:
 
     @staticmethod
     def _func_ast(name: str) -> ast.AsyncFunctionDef:
-        src = (BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py").read_text(
+        src = (BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py").read_text(
             encoding="utf-8"
         )
         tree = ast.parse(src)
         for node in ast.walk(tree):
             if isinstance(node, ast.AsyncFunctionDef) and node.name == name:
                 return node
-        raise AssertionError(f"app/retrieval/mcp_client.py 里找不到 {name}")
+        raise AssertionError(f"app/agent/tools/mcp_client.py 里找不到 {name}")
 
     @staticmethod
     def _waits(fn: ast.AsyncFunctionDef) -> list[ast.Call]:
@@ -246,7 +246,7 @@ class TestTimeoutWrapperIsReal:
           批次（前置是先收一周生产写操作 p99）。
         """
         from app.config import settings
-        from app.retrieval.mcp_client import (
+        from app.agent.tools.mcp_client import (
             DEFAULT_ACTION_TIMEOUT,
             DEFAULT_STDIO_ACTION_TIMEOUT,
         )
@@ -272,7 +272,7 @@ class TestSubprocessIsReaped:
           如果 SDK 只是放弃了等待而把子进程留在后台, 那台机器上就会慢慢堆
           一堆挂死的 MCP server。
         """
-        from app.retrieval.mcp_client import call_mcp_tool
+        from app.agent.tools.mcp_client import call_mcp_tool
 
         cfg, pid_file, _marker = mcp_server
         call_cfg = {**cfg, "timeout": 3.0}

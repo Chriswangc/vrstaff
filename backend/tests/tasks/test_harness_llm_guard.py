@@ -35,8 +35,8 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.tasks.harness import Budget, Plan, Step, StepContext  # noqa: E402
-from app.tasks.harness_llm import (  # noqa: E402
+from app.agent.tasks.harness import Budget, Plan, Step, StepContext  # noqa: E402
+from app.agent.tasks.harness_llm import (  # noqa: E402
     ACCEPTANCE_SYSTEM_PROMPT,
     FINISH_STEP_TOOL,
     INITIALIZER_SYSTEM_PROMPT,

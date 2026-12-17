@@ -3,7 +3,7 @@
 测试: kg/queries.py 安全加固 — 防止 Cypher label/rel_type 注入 (P0-02)
 ================================================================
 对应审查报告 Cody §C-02:
-  - backend/app/kg/queries.py:72,103-107,116,149-151,261,276 多处用
+  - backend/app/knowledge/kg/queries.py:72,103-107,116,149-151,261,276 多处用
     f-string 把 label/rel_types 直接拼入 Cypher，未走参数化
   - 攻击者构造恶意 label 可执行任意 Cypher (如 '} DETACH DELETE n //)
 目标:
@@ -32,7 +32,7 @@ class TestGetEntityByNameLabelValidation:
 
     def test_rejects_cypher_injection_label(self):
         """恶意 label (含 Cypher 注释/闭合) 必须被拒"""
-        from app.kg.queries import get_entity_by_name
+        from app.knowledge.kg.queries import get_entity_by_name
         driver = MagicMock()
         # label 尝试注释掉后续 Cypher + 执行 DETACH DELETE
         evil_label = 'Product} DETACH DELETE n //'
@@ -43,21 +43,21 @@ class TestGetEntityByNameLabelValidation:
 
     def test_rejects_empty_label(self):
         """空 label 必须被拒"""
-        from app.kg.queries import get_entity_by_name
+        from app.knowledge.kg.queries import get_entity_by_name
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid label"):
             get_entity_by_name(driver, "", "Anything")
 
     def test_rejects_unknown_label(self):
         """非白名单 label (如 'Person') 必须被拒"""
-        from app.kg.queries import get_entity_by_name
+        from app.knowledge.kg.queries import get_entity_by_name
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid label"):
             get_entity_by_name(driver, "Person", "Bob")
 
     def test_accepts_whitelisted_label(self):
         """白名单内 label (如 'Product', 'FAQ') 正常工作"""
-        from app.kg.queries import get_entity_by_name
+        from app.knowledge.kg.queries import get_entity_by_name
         driver = MagicMock()
         sess = MagicMock()
         driver.session.return_value.__enter__.return_value = sess
@@ -68,7 +68,7 @@ class TestGetEntityByNameLabelValidation:
 
     def test_accepts_document_label(self):
         """Document 节点 label 在 ALL_VISUAL_LABELS 内，应被允许"""
-        from app.kg.queries import get_entity_by_name
+        from app.knowledge.kg.queries import get_entity_by_name
         driver = MagicMock()
         sess = MagicMock()
         driver.session.return_value.__enter__.return_value = sess
@@ -85,20 +85,20 @@ class TestGetEntityNeighborsValidation:
     """get_entity_neighbors 的 label 和 rel_types 都必须经白名单校验"""
 
     def test_rejects_cypher_injection_label(self):
-        from app.kg.queries import get_entity_neighbors
+        from app.knowledge.kg.queries import get_entity_neighbors
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid label"):
             get_entity_neighbors(driver, "Product} //", "iPhone")
         driver.session.assert_not_called()
 
     def test_rejects_unknown_label(self):
-        from app.kg.queries import get_entity_neighbors
+        from app.knowledge.kg.queries import get_entity_neighbors
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid label"):
             get_entity_neighbors(driver, "Foo", "iPhone")
 
     def test_rejects_cypher_injection_rel_type(self):
-        from app.kg.queries import get_entity_neighbors
+        from app.knowledge.kg.queries import get_entity_neighbors
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid relationship type"):
             get_entity_neighbors(
@@ -108,7 +108,7 @@ class TestGetEntityNeighborsValidation:
         driver.session.assert_not_called()
 
     def test_rejects_unknown_rel_type(self):
-        from app.kg.queries import get_entity_neighbors
+        from app.knowledge.kg.queries import get_entity_neighbors
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid relationship type"):
             get_entity_neighbors(
@@ -118,7 +118,7 @@ class TestGetEntityNeighborsValidation:
 
     def test_accepts_whitelisted_label_and_rel_types(self):
         """白名单内 label + rel_types 正常工作"""
-        from app.kg.queries import get_entity_neighbors
+        from app.knowledge.kg.queries import get_entity_neighbors
         driver = MagicMock()
         sess = MagicMock()
         driver.session.return_value.__enter__.return_value = sess
@@ -131,7 +131,7 @@ class TestGetEntityNeighborsValidation:
 
     def test_rel_types_none_allowed(self):
         """rel_types=None (不过滤) 应允许"""
-        from app.kg.queries import get_entity_neighbors
+        from app.knowledge.kg.queries import get_entity_neighbors
         driver = MagicMock()
         sess = MagicMock()
         driver.session.return_value.__enter__.return_value = sess
@@ -149,14 +149,14 @@ class TestSearchEntitiesLabelValidation:
 
     def test_rejects_when_any_label_invalid(self):
         """labels 列表中任何一个非法，整个调用被拒"""
-        from app.kg.queries import search_entities
+        from app.knowledge.kg.queries import search_entities
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid label"):
             search_entities(driver, ["Product", "Evil}] //", "FAQ"], "x")
         driver.session.assert_not_called()
 
     def test_accepts_all_whitelisted_labels(self):
-        from app.kg.queries import search_entities
+        from app.knowledge.kg.queries import search_entities
         driver = MagicMock()
         sess = MagicMock()
         driver.session.return_value.__enter__.return_value = sess
@@ -171,7 +171,7 @@ class TestSearchEntitiesLabelValidation:
 
 class TestGetFullGraphContextLabelValidation:
     def test_rejects_invalid_label(self):
-        from app.kg.queries import get_full_graph_context
+        from app.knowledge.kg.queries import get_full_graph_context
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid label"):
             get_full_graph_context(driver, "A", "Evil} //")
@@ -179,7 +179,7 @@ class TestGetFullGraphContextLabelValidation:
 
     def test_rejects_invalid_max_depth(self):
         """max_depth 必须是正整数 (防止路径爆炸)"""
-        from app.kg.queries import get_full_graph_context
+        from app.knowledge.kg.queries import get_full_graph_context
         driver = MagicMock()
         with pytest.raises(ValueError, match="[Ii]nvalid max_depth"):
             get_full_graph_context(driver, "A", "Product", max_depth=-1)
@@ -188,7 +188,7 @@ class TestGetFullGraphContextLabelValidation:
         driver.session.assert_not_called()
 
     def test_accepts_valid_label_and_depth(self):
-        from app.kg.queries import get_full_graph_context
+        from app.knowledge.kg.queries import get_full_graph_context
         driver = MagicMock()
         sess = MagicMock()
         driver.session.return_value.__enter__.return_value = sess
@@ -204,7 +204,7 @@ class TestGetFullGraphContextLabelValidation:
 def test_white_lists_cover_all_node_and_relation_types():
     """ALL_VISUAL_LABELS 应含所有节点类型 + Document;
        ALL_RELATION_TYPES 应含 schema.py 声明的所有关系类型"""
-    from app.kg.schema import ALL_RELATION_TYPES, ALL_VISUAL_LABELS, NodeLabel, RelationType
+    from app.knowledge.kg.schema import ALL_RELATION_TYPES, ALL_VISUAL_LABELS, NodeLabel, RelationType
 
     # NodeLabel 的所有属性都应在 ALL_VISUAL_LABELS 里
     all_label_values = {getattr(NodeLabel, attr) for attr in dir(NodeLabel)
@@ -225,7 +225,7 @@ def test_white_lists_cover_all_node_and_relation_types():
 
 def test_validate_label_helper_exists_and_enforces():
     """_validate_label 应作为公开 helper 存在 (供其他模块使用)"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     assert hasattr(queries, "_validate_label"), (
         "应导出 _validate_label helper"
     )
@@ -241,7 +241,7 @@ def test_validate_label_helper_exists_and_enforces():
 
 def test_validate_rel_types_helper_exists_and_enforces():
     """_validate_rel_types 应作为公开 helper 存在"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
     assert hasattr(queries, "_validate_rel_types")
     queries._validate_rel_types(None)  # None 允许
     queries._validate_rel_types([])    # 空 list 允许

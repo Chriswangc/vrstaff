@@ -13,7 +13,7 @@
   · 计划没跑完也能判 DONE ⇒ 任务"成功"但活没干完。
 这些**都不会自己报错** —— 症状是「任务显示成功，但什么也没干」。
 
-本脚本对**真实产品代码**（`app/tasks/harness_run.py`）做变异：改 → 跑守卫 → 必须变红 → 还原。
+本脚本对**真实产品代码**（`app/agent/tasks/harness_run.py`）做变异：改 → 跑守卫 → 必须变红 → 还原。
 
 运行模式：
   * **默认（隔离副本）**：复制 `app/` + `tests/` + `scripts/` 到临时目录，
@@ -43,7 +43,7 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/tasks/test_harness_run_guard.py"
-HARNESS_RUN_REL = "app/tasks/harness_run.py"
+HARNESS_RUN_REL = "app/agent/tasks/harness_run.py"
 
 
 def _write_bytes_retry(path: Path, data: bytes, *, attempts: int = 5) -> None:

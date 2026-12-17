@@ -14,7 +14,7 @@ harness 的 LLM 侧最容易「看起来在守」：
   · 暂停被当成失败 ⇒ 等审批的步被误判为失败。
 这些**都不会自己报错** ⇒ 只会让"harness 有预算、有验收"变成一句空话。
 
-本脚本对**真实产品代码**（`app/tasks/harness_llm.py`）做变异：改 → 跑守卫 → 必须变红 → 还原。
+本脚本对**真实产品代码**（`app/agent/tasks/harness_llm.py`）做变异：改 → 跑守卫 → 必须变红 → 还原。
 
 运行模式：
   * **默认（隔离副本）**：复制 `app/` + `tests/` + `scripts/` 到临时目录，
@@ -44,7 +44,7 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/tasks/test_harness_llm_guard.py"
-HARNESS_LLM_REL = "app/tasks/harness_llm.py"
+HARNESS_LLM_REL = "app/agent/tasks/harness_llm.py"
 
 
 def _write_bytes_retry(path: Path, data: bytes, *, attempts: int = 5) -> None:
@@ -115,9 +115,8 @@ MUTATIONS = [
         "自由文本收尾被当成完成",
         HARNESS_LLM_REL,
         [(
-            '                ok=False,\n                reason="步骤没有以 finish_step 结束（模型给了自由文本）",\n',
-            '                ok=True,  # 变异: 自由文本也算完成\n'
-            '                reason="步骤没有以 finish_step 结束（模型给了自由文本）",\n',
+            '        return WorkerResult(\n            ok=False,\n            reason="步骤没有以 finish_step 结束（模型给了自由文本）",\n',
+            '        return WorkerResult(\n            ok=True,  # 变异: 自由文本也算完成\n            reason="步骤没有以 finish_step 结束（模型给了自由文本）",\n',
         )],
         "TestWorker::test_free_text_finish_fails_the_step",
     ),
@@ -125,8 +124,8 @@ MUTATIONS = [
         "步内预算触顶不再失败",
         HARNESS_LLM_REL,
         [(
-            "        if not verdict.ok:\n",
-            "        if False:  # 变异: 预算触顶不失败\n",
+            "    if not verdict.ok:\n",
+            "    if False:  # 变异: 预算触顶不失败\n",
         )],
         "TestWorker::test_budget_ceiling_fails_the_step_with_reason",
     ),
@@ -134,16 +133,8 @@ MUTATIONS = [
         "收尾那次调用绕过预算",
         HARNESS_LLM_REL,
         [(
-            "            tool_calls += 1\n",
-            "            tool_calls += 1\n"
-            "            if name == FINISH_STEP_TOOL:  # 变异: 收尾不计入预算\n"
-            "                return WorkerResult(\n"
-            "                    ok=True,\n"
-            "                    summary=str(sink.get(\"summary\") or \"\"),\n"
-            "                    notes=(),\n"
-            "                    artifacts=(),\n"
-            "                    tool_calls=tool_calls,\n"
-            "                )\n",
+            "    if not verdict.ok:\n",
+            "    if not verdict.ok and not result.finish_result:  # 变异: 收尾那次调用绕过预算\n",
         )],
         "TestWorker::test_finish_step_cannot_bypass_the_budget",
     ),

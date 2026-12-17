@@ -29,7 +29,7 @@
 ================================================================
   旧落点: `app/agents/safety.py::SafetyComplianceAgent.__call__`
           （整轮次标志 disclaimer_added / ticket_timeline_added ...）
-  新落点: `app/kernel/safety.py::apply_compliance`（**随包的合规层**）
+  新落点: `app/agent/kernel/safety.py::apply_compliance`（**随包的合规层**）
 
   ⭐ 内核的拓扑已经让"多跳"消失（只有 3 个节点、单条消息流），
      但**同一条不变量依然成立**，只是形态变了：
@@ -105,7 +105,7 @@ def _pack():
 
 
 def _compliance():
-    from app.kernel import safety
+    from app.agent.kernel import safety
 
     return safety
 
@@ -249,7 +249,7 @@ class TestNoFlagScopedSemantics:
         """常驻条款的追加必须由"这段文本已在不在答案里"把门。"""
         import inspect
 
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         src = inspect.getsource(safety.apply_compliance)
         assert "_contains(text, notice.text)" in src, (
@@ -261,7 +261,7 @@ class TestNoFlagScopedSemantics:
         """转人工文案同样按内容判定（它跨调用重复落地的风险一样存在）。"""
         import inspect
 
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         src = inspect.getsource(safety.apply_compliance)
         assert "_contains(text, transfer.handoff_text)" in src, (
@@ -276,7 +276,7 @@ class TestNoFlagScopedSemantics:
         """
         import inspect
 
-        from app.kernel import safety
+        from app.agent.kernel import safety
 
         sig = inspect.signature(safety.apply_compliance)
         forbidden = {"notice_added", "disclaimer_added", "added", "already_added"}

@@ -17,7 +17,7 @@
  *      没有 data-theme 属性 / vrstaff_theme 持久化 / darkAlgorithm
  *      —— 有第二档就会回来, 而"回来"的成本是**两档必须对齐**的维护面
  *   3. 裸 hex: UI 组件里不出现裸 hex (色值唯一出处是 tokens.css)
- *   4. 强调色身份: --brand = #31363B (近黑冷灰), 工厂 colorPrimary 与 token 表同源
+ *   4. 强调色身份: --brand = #0D7480 (S5 deal · cool-white-slate accent), 工厂 colorPrimary 与 token 表同源
  *   5. 单主题四纪律: 发丝边实色 / 凹陷面更深 / 状态色过 3:1 / 圆角预算 = 卡片 12px
  *   6. ⭐ **语义色不许被主色改写波及** (风险四级 / Agent 紫 / 检索青 全部保留)
  */
@@ -194,12 +194,15 @@ describe('⭐ 单主题形态 (2026-10-29)', () => {
 })
 
 describe('强调色身份', () => {
-  it('tokens.css 主色是近黑冷灰 #31363B (SPEC §4.1)', () => {
-    expect(tokenIn(ROOT_BLOCK, 'brand')).toMatch(/^#31363B$/i)
+  // ⭐ 2026-12-17 S5: 主色由 2026-10-29 的 #31363B 改为 design-taste deal 的
+  //   cool-white-slate accent #0D7480 (推翻记录见 tokens.css 强调色块)。
+  //   下面两条断言随之更新, 但**语义色不动**那一条保持原样 (见本节最后两条)。
+  it('tokens.css 主色是 S5 deal 的 #0D7480 (cool-white-slate accent)', () => {
+    expect(tokenIn(ROOT_BLOCK, 'brand')).toMatch(/^#0D7480$/i)
   })
 
   it('ⓘ 主色文字档 --brand-text 比主色略深 (链接/激活态用)', () => {
-    expect(tokenIn(ROOT_BLOCK, 'brand-text')).toMatch(/^#2B3034$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-text')).toMatch(/^#0A5F69$/i)
   })
 
   it('antdTheme 的 colorPrimary 从 token 表派生(单一真相源)', () => {
@@ -226,11 +229,13 @@ describe('强调色身份', () => {
 })
 
 describe('辉光只作状态编码', () => {
-  it('辉光 token 只有 live/running/pending/danger 四种', () => {
+  it('辉光 token 只有 pending 一种', () => {
+    // ⭐ 2026-12-16 S5: 虚拟办公室退役 ⇒ live 态与 `--glow-live` 一起删除；
+    //   S6: 旧 StatusDot 组件退役 (无人引用) ⇒ `--glow-running` / `--glow-danger`
+    //   与它们的状态环规则一起删除 (deadTokenGuard 证明无消费点)。
+    //   辉光仍是**封闭枚举**且只服务状态环。
     const glowTokens = [...CSS.matchAll(/--glow-([a-z-]+):/g)].map((m) => m[1])
-    expect([...new Set(glowTokens)].sort()).toEqual(
-      ['danger', 'live', 'pending', 'running'].sort()
-    )
+    expect([...new Set(glowTokens)].sort()).toEqual(['pending'])
   })
 
   it('辉光 token 只被 status-ring-* 类消费', () => {

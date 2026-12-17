@@ -84,7 +84,7 @@ def _records_for(entity_name, neighbor_names, rel="HAS_FAQ"):
 
 def test_batch_one_query_per_label():
     """同 label 的多实体合并成一条 UNWIND 查询; 不同 label 各一条"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     driver = _FakeDriver(records_by_label={
         "Product": _records_for("VPN网关", ["邻居A"]) + _records_for("OA系统", ["邻居B"]),
@@ -108,7 +108,7 @@ def test_batch_one_query_per_label():
 
 def test_batch_result_shape_matches_single_query():
     """批量版返回形状必须与逐个调 get_entity_neighbors 一致 (graph_rag 消费方零改动)"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     records = _records_for("VPN网关", ["邻居A", "邻居B"])
     entities = [{"label": "Product", "canonical": "VPN网关", "linked": True}]
@@ -123,7 +123,7 @@ def test_batch_result_shape_matches_single_query():
 
 def test_batch_skips_unlinked_and_empty():
     """linked=False / 空列表 → 不发查询, 不进结果"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     driver = _FakeDriver([])
     entities = [
@@ -138,7 +138,7 @@ def test_batch_skips_unlinked_and_empty():
 
 
 def test_batch_empty_entities_zero_queries():
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     driver = _FakeDriver([])
     assert queries.get_entity_neighbors_batch(driver, [], limit=10) == {}
@@ -147,7 +147,7 @@ def test_batch_empty_entities_zero_queries():
 
 def test_batch_still_validates_labels():
     """P0-02 白名单校验不得因批量而回退 (注入式 label 必须被拒)"""
-    from app.kg import queries
+    from app.knowledge.kg import queries
 
     driver = _FakeDriver([])
     entities = [{"label": "Product) DETACH DELETE (n //", "canonical": "x", "linked": True}]

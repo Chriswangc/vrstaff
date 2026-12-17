@@ -5,7 +5,7 @@
 
 来源（迁移）:
     旧守卫 `tests/graph/test_state_declared_keys_guard.py`（切片 1 随旧编排删除）。
-    新路径由 `app/kernel/state.py` 的文件头点名：`tests/kernel/test_state_declared_keys_guard.py`。
+    新路径由 `app/agent/kernel/state.py` 的文件头点名：`tests/kernel/test_state_declared_keys_guard.py`。
 
 为什么这条必须存在:
     LangGraph 会**静默丢弃**未在 schema 里声明的键。症状是"节点返回了它，
@@ -14,14 +14,14 @@
     `status` 是同一个坑的不同发作），所以新内核必须**自己**有一条守卫。
 
 ⭐ 本文件只守**规则 B**（节点入口），规则 A（全包扫描）由
-    `tests/kernel/test_kernel_state_keys.py` 守（它扫 `app/kernel/**`）。
+    `tests/kernel/test_kernel_state_keys.py` 守（它扫 `app/agent/kernel/**`）。
     两份不重叠：
       · 规则 A = "**被判定为** state 更新的 dict，键必须已声明"（带启发式）
       · 规则 B = "**节点入口返回**的 dict，键必须已声明"（**不设豁免**）
 
 ⚠️ 口径为什么从"类"改成"函数":
     旧图的节点是**类**（`name = "<节点名>"` 属性 + `__call__`），
-    新内核的节点是**模块级函数**（`app/kernel/graph.py` 的 `agent_node` /
+    新内核的节点是**模块级函数**（`app/agent/kernel/graph.py` 的 `agent_node` /
     `tools_node` / `safety_node`）。
     ⇒ 定位规则从"类属性 name"改成"**函数名 = `<节点名>_node`**"，
       并且集合相等（运行期节点 ⇄ 源码里的 `*_node` 函数，双向）。
@@ -52,7 +52,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 _APP_DIR = BACKEND_ROOT / "app"
-_KERNEL_DIR = _APP_DIR / "kernel"
+_KERNEL_DIR = _APP_DIR / "agent" / "kernel"
 
 
 # ============================================================
@@ -62,13 +62,13 @@ _KERNEL_DIR = _APP_DIR / "kernel"
 
 def _api():
     """函数内 import（conftest 每个测试前后会清掉 sys.modules 里的 app.*）。"""
-    from app.kernel import graph
+    from app.agent.kernel import graph
 
     return graph
 
 
 def _state_api():
-    from app.kernel import state
+    from app.agent.kernel import state
 
     return state
 
@@ -107,7 +107,7 @@ def _literal_keys(node: ast.Dict) -> list[str]:
     ]
 
 
-def _returned_names(func: ast.FunctionDef) -> set[str]:
+def _returned_names(func: ast.AST) -> set[str]:
     """函数里 `return <变量>` 的变量名。"""
     names: set[str] = set()
     for node in ast.walk(func):
@@ -116,7 +116,7 @@ def _returned_names(func: ast.FunctionDef) -> set[str]:
     return names
 
 
-def _state_update_keys(func: ast.FunctionDef) -> set[str]:
+def _state_update_keys(func: ast.AST) -> set[str]:
     """节点函数里"state 更新"用到的键。
 
     覆盖三种写法：
@@ -159,7 +159,7 @@ def _state_update_keys(func: ast.FunctionDef) -> set[str]:
     return keys
 
 
-def _node_functions() -> dict[str, ast.FunctionDef]:
+def _node_functions() -> dict[str, ast.AST]:
     """源码里的 `*_node` 函数：名字 → 函数定义。
 
     ⚠️ 直接取**模块对象**的源码（`inspect.getsource`）而不是硬编码文件路径 ——
@@ -169,7 +169,7 @@ def _node_functions() -> dict[str, ast.FunctionDef]:
     tree = ast.parse(inspect.getsource(g))
     out: dict[str, ast.FunctionDef] = {}
     for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name.endswith("_node"):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.endswith("_node"):
             out[node.name] = node
     return out
 
@@ -211,7 +211,7 @@ def test_node_entry_returns_only_declared_keys():
         checked += 1
         for key in sorted(_state_update_keys(func)):
             if key not in declared:
-                violations.append(f"节点 {node} (app/kernel/graph.py::{func.name}) 未声明键 {key}")
+                violations.append(f"节点 {node} (app/agent/kernel/graph.py::{func.name}) 未声明键 {key}")
 
     assert not unresolved, (
         f"这些运行期节点没解析到源码函数 —— 等于没被扫到: {unresolved}"
@@ -268,9 +268,13 @@ def test_node_runtime_returns_only_declared_keys(monkeypatch):
     declared = _declared_keys()
     state = state_api.create_kernel_state("你好")
 
+    import asyncio
+
     for name in ("agent", "tools", "safety"):
         node = getattr(g, f"{name}_node")
         out = node(state)
+        if asyncio.iscoroutine(out):
+            out = asyncio.run(out)
         assert isinstance(out, dict), f"{name}_node 返回的不是 dict: {type(out)!r}"
         bad = sorted(set(out) - declared)
         assert not bad, (

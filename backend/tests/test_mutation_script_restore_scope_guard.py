@@ -177,7 +177,7 @@ def test_real_traceback_is_still_detected_as_broken_mutation():
 def test_anchor_miss_raises_a_dedicated_exception(tmp_path):
     """⭐ 锚点不匹配必须抛**专用异常**，而不是 AssertionError。
 
-    背景（2026-10-22 实测）：某条变异指向 `app/tasks/repo.py` 里一段
+    背景（2026-10-22 实测）：某条变异指向 `app/agent/tasks/repo.py` 里一段
     **只有未提交版本才有**的代码 ⇒ 干净 checkout 里锚点不匹配 ⇒ 旧实现直接
     `raise AssertionError` ⇒ **整轮崩**（结论段都没打印），后面几十条变异
     一条没跑 —— 而"这条不适用"只是个局部事实。

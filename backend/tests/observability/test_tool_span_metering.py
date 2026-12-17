@@ -36,7 +36,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _task():
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     return repo.create_task(
@@ -49,7 +49,7 @@ def _task():
 
 
 def _req(task_id, **over):
-    from app.actions.bus import ActionRequest
+    from app.agent.actions.bus import ActionRequest
 
     kw = {
         "task_id": task_id,
@@ -58,11 +58,26 @@ def _req(task_id, **over):
         "tool_name": "create_onboarding_ticket",
         "args": {"name": "张三", "department": "研发"},
         "declared_risk": "WRITE",
+        "action_id": "create_onboarding_ticket",
         "requested_by": "u1",
         "task_status": "EXECUTING",
     }
     kw.update(over)
     return ActionRequest(**kw)
+
+
+def _gate_ok(action_id, args):
+    """领域校验闸替身：本文件只验工具 span 的计量，不验领域规则。"""
+    from app.agent.validation.action_gate import GateDecision
+
+    return GateDecision(allowed=True, status="OK", reason="stub", action_id=str(action_id))
+
+
+def _bus(executor):
+    """带领域闸替身的 ActionBus。"""
+    from app.agent.actions.bus import ActionBus
+
+    return ActionBus(executor=executor, gate=_gate_ok)
 
 
 def _tool_spans():
@@ -91,10 +106,10 @@ def _tool_spans():
 class TestToolSpanShape:
     def test_one_action_writes_exactly_one_tool_span(self, trace_db):
         """一次动作 ⇒ 一条 span（不多不少）。"""
-        from app.actions.bus import ActionBus
+        from app.agent.actions.bus import ActionBus
 
         tid = _task()
-        bus = ActionBus(executor=lambda tool, args: "工单已创建")
+        bus = _bus(lambda tool, args: "工单已创建")
 
         out = bus.invoke(_req(tid))
 
@@ -108,10 +123,10 @@ class TestToolSpanShape:
 
     def test_span_carries_risk_level_and_is_write(self, trace_db):
         """风险档与「是不是写」必须落库 ⇒ READ 与 WRITE 能分开统计。"""
-        from app.actions.bus import ActionBus
+        from app.agent.actions.bus import ActionBus
 
         tid = _task()
-        bus = ActionBus(executor=lambda tool, args: "ok")
+        bus = _bus(lambda tool, args: "ok")
 
         bus.invoke(_req(tid, declared_risk="WRITE", step_index=0))
         bus.invoke(_req(tid, declared_risk="READ", step_index=1, tool_name="query_profile"))
@@ -124,10 +139,10 @@ class TestToolSpanShape:
 
     def test_meta_keeps_no_business_content(self, trace_db):
         """⚠️ 参数与结果的**正文一个字都不许落库**。"""
-        from app.actions.bus import ActionBus
+        from app.agent.actions.bus import ActionBus
 
         tid = _task()
-        bus = ActionBus(executor=lambda tool, args: "入职工单 ONB-0001 已创建: 张三")
+        bus = _bus(lambda tool, args: "入职工单 ONB-0001 已创建: 张三")
 
         bus.invoke(_req(tid, args={"name": "张三", "department": "研发"}))
 
@@ -143,7 +158,7 @@ class TestToolSpanShape:
 
     def test_duration_is_the_executor_duration(self, trace_db):
         """耗时必须是**执行器**的耗时（闸门与落库的耗时不许混进来）。"""
-        from app.actions.bus import ActionBus
+        from app.agent.actions.bus import ActionBus
 
         tid = _task()
 
@@ -151,7 +166,7 @@ class TestToolSpanShape:
             time.sleep(0.12)
             return "ok"
 
-        bus = ActionBus(executor=_slow)
+        bus = _bus(_slow)
         bus.invoke(_req(tid))
 
         rows = _tool_spans()
@@ -163,14 +178,14 @@ class TestToolSpanShape:
 
     def test_failed_tool_is_recorded_as_error(self, trace_db):
         """失败必须**如实**记成 error（不许记成 ok）。"""
-        from app.actions.bus import ActionBus
+        from app.agent.actions.bus import ActionBus
 
         tid = _task()
 
         def _boom(tool, args):
             raise RuntimeError("下游 500")
 
-        bus = ActionBus(executor=_boom)
+        bus = _bus(_boom)
         out = bus.invoke(_req(tid))
 
         assert out.status == "FAILED"
@@ -183,11 +198,11 @@ class TestToolSpanShape:
 
     def test_gated_action_is_recorded_as_not_executed(self, trace_db):
         """停在审批闸上的动作**没执行** ⇒ 必须记 executed=False, 耗时 0。"""
-        from app.actions.bus import ActionBus
+        from app.agent.actions.bus import ActionBus
 
         tid = _task()
         called = []
-        bus = ActionBus(executor=lambda tool, args: called.append(tool) or "ok")
+        bus = _bus(lambda tool, args: called.append(tool) or "ok")
 
         out = bus.invoke(_req(tid, declared_risk="DESTRUCTIVE"))
 
@@ -419,7 +434,7 @@ class TestSingleWriter:
             source = path.read_text(encoding="utf-8")
             if "from app.observability.tool_span import" in source:
                 rel = path.relative_to(BACKEND_ROOT).as_posix()
-                if rel != "app/actions/bus.py":
+                if rel != "app/agent/actions/bus.py":
                     offenders.append(rel)
         assert not offenders, (
             f"这些模块也写了工具 span: {offenders} ⇒ 埋点不止一处, 迟早漂"
@@ -436,7 +451,7 @@ class TestSingleWriter:
           都是只读/本地动作：检索、读深、查图谱、追问、转人工）⇒
           判据收敛成「MCP 工具经 ActionBus」。
         """
-        client = (BACKEND_ROOT / "app" / "retrieval" / "mcp_client.py").read_text(
+        client = (BACKEND_ROOT / "app" / "agent" / "tools" / "mcp_client.py").read_text(
             encoding="utf-8"
         )
         assert "ActionBus(" in client and "bus.invoke(" in client, (
@@ -483,7 +498,7 @@ def _fake_mcp_tool(monkeypatch, *, risk: str = "WRITE", delay: float = 0.02):
       「StructuredTool → ActionBus.invoke → 风险闸 → 审计 → 埋点」
       **全是生产代码**，一条不少。
     """
-    from app.retrieval import mcp_client
+    from app.agent.tools import mcp_client
 
     monkeypatch.setattr(
         mcp_client,
@@ -514,7 +529,18 @@ def _fake_mcp_tool(monkeypatch, *, risk: str = "WRITE", delay: float = 0.02):
         return _exec
 
     monkeypatch.setattr(mcp_client, "make_server_executor", _fake_executor)
-    cfg = {"transport": "stdio", "command": "python", "args": ["x.py"], "risk": risk}
+    cfg = {
+        "transport": "stdio",
+        "command": "python",
+        "args": ["x.py"],
+        "risk": risk,
+        "tools": {
+            "create_onboarding_ticket": {
+                "action": "create_onboarding_ticket",
+                "permission": "equipment:operate",
+            }
+        },
+    }
     return mcp_client.mcp_tools_to_langchain(cfg, server_label="hr_server")
 
 
@@ -530,13 +556,26 @@ def _fake_discovery(descriptors):
 class TestBothReactPathsProduceSpans:
     def test_regular_employee_path_tool_writes_a_tool_span(self, trace_db, monkeypatch):
         """普通员工路径：MCP 工具经 ActionBus ⇒ 必须落一条 tool span。"""
-        from app.actions.bus import ActionContext, action_scope
+        from app.agent.actions.bus import ActionContext, action_scope
+
+        from app.agent.validation import action_gate as gate_mod
+        from app.agent.validation.action_gate import GateDecision
+
+        monkeypatch.setattr(
+            gate_mod,
+            "evaluate_action_gate",
+            lambda aid, args, **kw: GateDecision(
+                allowed=True, status="OK", reason="stub", action_id=str(aid)
+            ),
+        )
 
         tid = _task()
         tools = _fake_mcp_tool(monkeypatch, risk="WRITE")
         assert tools, "工具没造出来 ⇒ 这条用例什么也没验到"
 
-        with action_scope(ActionContext(task_id=tid, requested_by="u1")):
+        with action_scope(
+            ActionContext(task_id=tid, requested_by="u1", permissions=("equipment:operate",))
+        ):
             out = tools[0].invoke({"name": "张三", "department": "研发"})
 
         assert "工单已创建" in str(out)

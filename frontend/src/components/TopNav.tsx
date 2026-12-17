@@ -14,7 +14,7 @@
  *   · 六大一级页按钮 —— **删** (页面导航归左栏的模块切换 + 分组)
  *   · 次级▾ (拓展/管理) —— **删** (移到左栏底部设置区)
  *   · 主题切换钮 —— **删** (单主题, 见 ia-restyle-spec §4.2)
- *   · 品牌位 —— 保留, 点击回"全部员工"(虚拟员工模块的落位)
+ *   · 品牌位 —— 保留, 点击回运维工作台默认画布
  *   · 用户菜单 —— 保留
  *
  * 样式层: .topnav-* 类全部在 styles/shell.css (只放类, 色值一律 var())。
@@ -63,10 +63,9 @@ export default function TopNav({
    *   守卫判"落点 == MODULES[].defaultView"时会失去意义。守卫要判的是
    *   **同一个函数**算出来的结果 (见 tests/brandLanding.test.tsx)。
    *
-   * ⭐ 2026-12-15: 知识库与虚拟员工仍是并列模块 (顶部可切换)；
-   *   品牌位落点保持原口径 (虚拟员工模块默认画布)。
+   * ⭐ 2026-12-16 S5: 单模块「运维工作台」—— 品牌位落点 = 唯一模块的默认画布。
    */
-  const brandLanding = defaultViewOf('workforce')
+  const brandLanding = defaultViewOf('ops')
 
   return (
     <header className="topnav" data-testid="topnav">

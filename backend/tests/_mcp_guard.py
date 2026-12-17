@@ -9,7 +9,7 @@ _mcp_guard.py — 测试期「MCP stdio 子进程记账闸门」（批次 7-AD�
   "要不要真跑扩展源"。
   ⚠️ 这段是**历史**: 第五路随切片 1 下线, extensions 表与它的种子随
   切片 2 · 2d 下线 ⇒ 清单的真身换成了**领域包**
-  （`app.packs.toolbinding.server_configs(pack)`）。
+  （`app.agent.tools.toolbinding.server_configs(pack)`）。
   但**症状不变**: 清单非空 ⇒ 建工具 / 启动期发现逐个真跑 ⇒ 每个拉起一个
   **stdio 子进程**（内置 4 个 demo MCP server 当时被 enabled=1 播种进
   extensions 表）。

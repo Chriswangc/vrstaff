@@ -192,6 +192,7 @@ export const ACTION_LABELS: Record<string, string> = {
   EXECUTING: '执行中',
   REPLAYED: '已重放',
   DENIED: '已被拦截',
+  INTERLOCKED: '联锁拦截',
 }
 
 /**

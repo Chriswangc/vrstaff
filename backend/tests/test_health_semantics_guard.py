@@ -89,8 +89,8 @@ class TestBackendHealthContract:
         store = FakeVectorStore(health_ok=True)
 
         # 健康: 两个存储都通
-        with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
-             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
+        with patch("app.knowledge.kg.queries.get_neo4j_driver", return_value=driver), \
+             patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 ok_resp = client.get("/api/health")
         assert ok_resp.status_code == 200, ok_resp.text
@@ -98,8 +98,8 @@ class TestBackendHealthContract:
 
         # 降级: 向量库（pgvector）不可达
         store.health_ok = False
-        with patch("app.kg.queries.get_neo4j_driver", return_value=driver), \
-             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
+        with patch("app.knowledge.kg.queries.get_neo4j_driver", return_value=driver), \
+             patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 bad_resp = client.get("/api/health")
         assert bad_resp.status_code == 503, bad_resp.text
@@ -113,8 +113,8 @@ class TestBackendHealthContract:
         from tests._retrieval_doubles import FakeVectorStore
 
         store = FakeVectorStore(health_ok=False)
-        with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
+        with patch("app.knowledge.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
+             patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 resp = client.get("/api/health/live")
         assert resp.status_code == 200, resp.text
@@ -135,8 +135,8 @@ class TestBackendHealthContract:
         from tests._retrieval_doubles import FakeVectorStore
 
         store = FakeVectorStore(health_ok=False)
-        with patch("app.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
-             patch("app.retrieval.vector_store.get_vector_store", return_value=store):
+        with patch("app.knowledge.kg.queries.get_neo4j_driver", side_effect=Exception("down")), \
+             patch("app.knowledge.retrieval.vector_store.get_vector_store", return_value=store):
             with TestClient(app) as client:
                 resp = client.get("/api/health")
         body = resp.json()

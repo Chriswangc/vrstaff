@@ -11,7 +11,7 @@
   · 权限层失败不降级 ⇒ 一条异常把整条任务链路炸掉。
 这些**都不会自己报错** —— 症状是「审批批了但任务不动」或「检索结果怪怪的」。
 
-本脚本对**真实产品代码**（`app/actions/task.py`、`app/tasks/task_context.py`）
+本脚本对**真实产品代码**（`app/agent/actions/task.py`、`app/agent/tasks/task_context.py`）
 做变异：改 → 跑守卫 → 必须变红 → 还原。
 
 运行模式：
@@ -42,8 +42,8 @@ REPO_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
 TARGET_FILE = "tests/tasks/test_harness_scope_guard.py"
-TASK_SCOPE_REL = "app/actions/task.py"
-TASK_CONTEXT_REL = "app/tasks/task_context.py"
+TASK_SCOPE_REL = "app/agent/actions/task.py"
+TASK_CONTEXT_REL = "app/agent/tasks/task_context.py"
 
 
 def _write_bytes_retry(path: Path, data: bytes, *, attempts: int = 5) -> None:

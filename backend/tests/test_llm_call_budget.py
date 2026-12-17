@@ -30,23 +30,23 @@ from pathlib import Path
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
 #: ⭐ 请求路径（产品代码）—— 旧编排目录已删除，这里只剩内核与 API 层。
-REQUEST_PATH_DIRS = ("app/kernel", "app/api")
+REQUEST_PATH_DIRS = ("app/agent/kernel", "app/api")
 
 #: 会发起模型调用的函数名（工厂 + 封装器）
 LLM_CALL_NAMES = frozenset({"get_llm", "chat_invoke", "chat_stream", "chat_astream"})
 
 #: ⭐ 切片 1 之后，请求路径上允许调模型的模块**只有内核这三个**：
-#:   app/kernel/graph.py      —— agent 内核的模型步（工具循环）
-#:   app/kernel/graph_tool.py —— graph_query 工具内部的一次判定模型调用
-#:   app/kernel/history.py    —— 历史压缩的一次性摘要调用
+#:   app/agent/kernel/graph.py      —— agent 内核的模型步（工具循环）
+#:   app/agent/kernel/graph_tool.py —— graph_query 工具内部的一次判定模型调用
+#:   app/agent/kernel/history.py    —— 历史压缩的一次性摘要调用
 #:
 #: ⚠️ 这三个**不是**「典型问答的调用次数」：graph_tool 只在用图谱工具时
 #:   触发、history 只在历史超预算时触发 ⇒ 典型问答仍然是 2 次（见 C）。
 ALLOWED_MODULES_AFTER_SLICE1 = frozenset(
     {
-        "app/kernel/graph.py",
-        "app/kernel/graph_tool.py",
-        "app/kernel/history.py",
+        "app/agent/kernel/graph.py",
+        "app/agent/kernel/graph_tool.py",
+        "app/agent/kernel/history.py",
     }
 )
 
@@ -55,7 +55,7 @@ TYPICAL_QA_LLM_CALLS = 2
 
 #: ⭐ **不在请求路径上、但仍会调模型、且长期存在**的模块（台账）。
 #:
-#: `app/tasks/harness_llm.py`（切片 3 的 harness）：初始化器 / 工作者 / 验收
+#: `app/agent/tasks/harness_llm.py`（切片 3 的 harness）：初始化器 / 工作者 / 验收
 #: 各调模型，但它跑在**任务**路径上（不是对话请求路径）⇒ 不影响
 #: 「典型问答 2 次」这条预算 ⇒ 但**仍要登记**：没人偷偷加一个调模型的模块。
 #:
@@ -64,13 +64,13 @@ TYPICAL_QA_LLM_CALLS = 2
 #:   会让"该删的没删"与"该留的没留"都看不出来。
 OFF_REQUEST_PATH_MODULES: frozenset[str] = frozenset(
     {
-        "app/tasks/harness_llm.py",
+        "app/agent/tasks/harness_llm.py",
     }
 )
 
 #: ⭐ **不在请求路径上、但仍会调模型、且已登记归属切片的**模块 → 归属切片。
 #:
-#: ⚠️ 2026-12-07 切片 3：`app/tasks/trigger_inbox.py`（Trigger 收件箱的
+#: ⚠️ 2026-12-07 切片 3：`app/agent/tasks/trigger_inbox.py`（Trigger 收件箱的
 #:   LLM 二筛）已随规约决策 39 **删除** ⇒ 这张表现在是**空的**
 #:   （留着条目 = 让台账自己腐烂）。
 DEFERRED_MODULES: dict[str, int] = {}
@@ -141,7 +141,7 @@ def test_llm_calling_modules_have_an_owner() -> None:
       · `DEFERRED_MODULES` = 不在请求路径上、且**已登记归属切片**
         （⇒ 切片 3 删掉 Trigger 二筛后已清空）。
     """
-    modules = _llm_calling_modules(("app/kernel", "app/api", "app/tasks", "app/actions"))
+    modules = _llm_calling_modules(("app/agent/kernel", "app/api", "app/agent/tasks", "app/agent/actions"))
     unregistered = [
         m
         for m in modules
@@ -208,7 +208,7 @@ def _patch_llm(monkeypatch, fake):
 
 def _patch_retrieval(monkeypatch):
     """把检索换成确定性的假结果（不碰 Milvus）。"""
-    import app.kernel.knowledge as knowledge
+    import app.agent.kernel.knowledge as knowledge
 
     def _fake_search(question, *, permitted_doc_ids, top_k=5, max_chars=500):
         return knowledge.SearchResult(
@@ -258,7 +258,7 @@ def test_typical_qa_costs_exactly_two_llm_calls(monkeypatch, tmp_db_path):
     _patch_llm(monkeypatch, fake)
 
     # ⭐ 用**无 checkpointer** 的内核图（测试 seam）：不落 checkpoint 到生产路径。
-    from app.kernel.graph import build_kernel_graph
+    from app.agent.kernel.graph import build_kernel_graph
 
     async def _fake_graph():
         return build_kernel_graph()

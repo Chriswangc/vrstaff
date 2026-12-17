@@ -38,10 +38,23 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def _repo(tmp_db_path):
-    from app.tasks import repo
+    from app.agent.tasks import repo
 
     repo.ensure_schema()
     return repo
+
+
+def _stub_gate(action_id, args):
+    """领域校验闸替身：本文件只验审批闭环，不验领域规则。"""
+    from app.agent.validation.action_gate import GateDecision
+
+    return GateDecision(allowed=True, status="OK", reason="stub", action_id=str(action_id))
+
+
+def _bus(executor):
+    from app.agent.actions.bus import ActionBus
+
+    return ActionBus(executor=executor, gate=_stub_gate)
 
 
 def _pending_approval(tmp_db_path, *, requested_by="u1", created_by="u1"):
@@ -50,7 +63,7 @@ def _pending_approval(tmp_db_path, *, requested_by="u1", created_by="u1"):
     requested_by / created_by 可自定义 —— 自审批双口径测试要用同一个人的
     username 与 user_id 两种口径分别落库复现 (2026-10-27 走查实测缺陷)。
     """
-    from app.actions.bus import ActionBus, ActionRequest
+    from app.agent.actions.bus import ActionBus, ActionRequest
 
     repo = _repo(tmp_db_path)
     tid = repo.create_task(
@@ -59,7 +72,7 @@ def _pending_approval(tmp_db_path, *, requested_by="u1", created_by="u1"):
         source="manual",
         created_by=created_by,
     )
-    bus = ActionBus(executor=lambda t, a: "TKT-1")
+    bus = _bus(lambda t, a: "TKT-1")
     out = bus.invoke(
         ActionRequest(
             task_id=tid,
@@ -67,6 +80,7 @@ def _pending_approval(tmp_db_path, *, requested_by="u1", created_by="u1"):
             args={"amount": 100},
             server_id="ext_hr",
             declared_risk="DESTRUCTIVE",
+            action_id="stub_action",
             requested_by=requested_by,
             task_status="EXECUTING",
         )
@@ -85,7 +99,7 @@ class TestSelfApprovalIsBlocked:
         return _pending_approval(tmp_db_path, requested_by=requested_by, created_by=created_by)
 
     def test_self_approval_raises(self, tmp_db_path):
-        from app.tasks.approval import SelfApprovalError
+        from app.agent.tasks.approval import SelfApprovalError
 
         repo, _tid, aid = self._pending(tmp_db_path)
         approval = repo.find_pending_approval_by_action(aid)
@@ -100,7 +114,7 @@ class TestSelfApprovalIsBlocked:
         若自审批把状态改成 rejected, 攻击者就能把一个本该被真人批准的动作
         永久卡死 —— 那是拒绝服务, 不只是"没拦住"。
         """
-        from app.tasks.approval import SelfApprovalError
+        from app.agent.tasks.approval import SelfApprovalError
 
         repo, _tid, aid = self._pending(tmp_db_path)
         approval_id = repo.find_pending_approval_by_action(aid)["id"]
@@ -117,7 +131,7 @@ class TestSelfApprovalIsBlocked:
 
     def test_self_rejection_also_blocked(self, tmp_db_path):
         """A2: 连"自己拒自己"也拦, 否则可以先拒掉再换个马甲批。"""
-        from app.tasks.approval import SelfApprovalError
+        from app.agent.tasks.approval import SelfApprovalError
 
         repo, _tid, aid = self._pending(tmp_db_path)
         approval_id = repo.find_pending_approval_by_action(aid)["id"]
@@ -139,7 +153,7 @@ class TestSelfApprovalDualIdentity:
 
     def test_username_requester_vs_userid_decider_is_blocked(self, tmp_db_path):
         """走查事故原形: requested_by='admin', 决策人 user.id='user_admin_seed'。"""
-        from app.tasks.approval import SelfApprovalError
+        from app.agent.tasks.approval import SelfApprovalError
 
         repo, _tid, aid = _pending_approval(tmp_db_path, requested_by="admin", created_by="admin")
         approval_id = repo.find_pending_approval_by_action(aid)["id"]
@@ -154,7 +168,7 @@ class TestSelfApprovalDualIdentity:
 
     def test_userid_requester_vs_username_decider_is_blocked(self, tmp_db_path):
         """反向口径: requested_by 落了 user_id, 决策人只报 username 也该拦。"""
-        from app.tasks.approval import SelfApprovalError
+        from app.agent.tasks.approval import SelfApprovalError
 
         repo, _tid, aid = _pending_approval(
             tmp_db_path, requested_by="user_admin_seed", created_by="user_admin_seed"
@@ -183,7 +197,7 @@ class TestSelfApprovalDualIdentity:
 
     def test_pure_function_alias_semantics(self):
         """纯函数层: aliases 命中即违规; 空 aliases 保持旧语义 (向后兼容)。"""
-        from app.tasks.approval import self_approval_denied
+        from app.agent.tasks.approval import self_approval_denied
 
         # alias 命中
         assert self_approval_denied("admin", "user_admin_seed", decider_aliases=("admin",))
@@ -204,18 +218,19 @@ class TestSelfApprovalDualIdentity:
 
 class TestApprovalDecision:
     def _approval(self, tmp_db_path):
-        from app.actions.bus import ActionBus, ActionRequest
+        from app.agent.actions.bus import ActionBus, ActionRequest
 
         repo = _repo(tmp_db_path)
         tid = repo.create_task(
             title="t", employee_id="hr_assistant", source="manual", created_by="u1"
         )
-        out = ActionBus(executor=lambda t, a: "x").invoke(
+        out = _bus(lambda t, a: "x").invoke(
             ActionRequest(
                 task_id=tid,
                 tool_name="t",
                 args={"a": 1},
                 declared_risk="EXTERNAL",
+                action_id="stub_action",
                 requested_by="u1",
                 task_status="EXECUTING",
             )
@@ -268,18 +283,19 @@ class TestApprovalDecision:
 
 class TestExpiredApproval:
     def test_expired_approval_cannot_be_approved(self, tmp_db_path):
-        from app.actions.bus import ActionBus, ActionRequest
+        from app.agent.actions.bus import ActionBus, ActionRequest
 
         repo = _repo(tmp_db_path)
         tid = repo.create_task(
             title="t", employee_id="hr_assistant", source="manual", created_by="u1"
         )
-        out = ActionBus(executor=lambda t, a: "x").invoke(
+        out = _bus(lambda t, a: "x").invoke(
             ActionRequest(
                 task_id=tid,
                 tool_name="t",
                 args={"a": 2},
                 declared_risk="EXTERNAL",
+                action_id="stub_action",
                 requested_by="u1",
                 task_status="EXECUTING",
             )
@@ -292,7 +308,7 @@ class TestExpiredApproval:
         assert row["status"] == "expired", "过期审批竟然被批准了 —— 等了 72 小时的请求会突然生效"
 
     def test_pending_list_excludes_decided(self, tmp_db_path):
-        from app.actions.bus import ActionBus, ActionRequest
+        from app.agent.actions.bus import ActionBus, ActionRequest
 
         repo = _repo(tmp_db_path)
         ids = []
@@ -300,12 +316,13 @@ class TestExpiredApproval:
             tid = repo.create_task(
                 title=f"t{i}", employee_id="hr_assistant", source="manual", created_by="u1"
             )
-            out = ActionBus(executor=lambda t, a: "x").invoke(
+            out = _bus(lambda t, a: "x").invoke(
                 ActionRequest(
                     task_id=tid,
                     tool_name="t",
                     args={"a": i},
                     declared_risk="EXTERNAL",
+                    action_id="stub_action",
                     requested_by="u1",
                     task_status="EXECUTING",
                 )
@@ -332,14 +349,14 @@ class TestApprovedActionCanExecute:
         这条守的是审批闭环本身。重放分支若只是返回存储结果, 动作会永远停在
         PENDING_APPROVAL —— 表里每一步都"正常", 而任务永远完不成。
         """
-        from app.actions.bus import ActionBus, ActionRequest
+        from app.agent.actions.bus import ActionBus, ActionRequest
 
         repo = _repo(tmp_db_path)
         tid = repo.create_task(
             title="报销差旅", employee_id="hr_assistant", source="manual", created_by="u1"
         )
         seen: list = []
-        bus = ActionBus(executor=lambda t, a: (seen.append(t), "TKT-1")[1])
+        bus = _bus(lambda t, a: (seen.append(t), "TKT-1")[1])
 
         def _req(approved_by=None):
             return ActionRequest(
@@ -348,6 +365,7 @@ class TestApprovedActionCanExecute:
                 args={"amount": 100},
                 server_id="ext_hr",
                 declared_risk="DESTRUCTIVE",
+                action_id="stub_action",
                 requested_by="u1",
                 task_status="EXECUTING",
                 approved_by=approved_by,
@@ -369,19 +387,20 @@ class TestApprovedActionCanExecute:
         assert repo.get_action(first.action_id)["status"] == "EXECUTED"
 
     def test_rejected_action_never_executes(self, tmp_db_path):
-        from app.actions.bus import ActionBus, ActionRequest
+        from app.agent.actions.bus import ActionBus, ActionRequest
 
         repo = _repo(tmp_db_path)
         tid = repo.create_task(
             title="t", employee_id="hr_assistant", source="manual", created_by="u1"
         )
         seen: list = []
-        bus = ActionBus(executor=lambda t, a: (seen.append(t), "x")[1])
+        bus = _bus(lambda t, a: (seen.append(t), "x")[1])
         req = ActionRequest(
             task_id=tid,
             tool_name="t",
             args={"a": 1},
             declared_risk="DESTRUCTIVE",
+            action_id="stub_action",
             requested_by="u1",
             task_status="EXECUTING",
         )

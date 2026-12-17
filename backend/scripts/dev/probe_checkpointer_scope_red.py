@@ -45,7 +45,7 @@ REPO_ROOT = BACKEND_ROOT.parent
 GUARD_FILE = "tests/test_checkpointer_pack_scope.py"
 
 #: 被变异的产品代码（相对副本根）
-CP_REL = "backend/app/kernel/checkpointer.py"
+CP_REL = "backend/app/agent/kernel/checkpointer.py"
 
 #: ── 变异 1: 前缀根本不加（切包后互相看得见）──
 _M1 = '''def scope_thread_id(thread_id: str, pack_id: str | None = None) -> str:

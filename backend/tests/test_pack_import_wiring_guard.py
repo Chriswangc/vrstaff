@@ -8,7 +8,7 @@
 
 为什么这条必须是守卫（2026-12-06 verifier 打回的一条）
 --------------------------------------------------
-切片 1 落地时，`app/kernel/importer.py::import_pack_documents` **全仓没有任何
+切片 1 落地时，`app/agent/kernel/importer.py::import_pack_documents` **全仓没有任何
 生产调用方** —— 只有定义处与一条单元测试引用它。
 ⇒ 导入器是一段**没人调用的死代码** ⇒ 新部署的检索**恒空**
 ⇒ 而"检索恒空"在界面上与"知识库里没有相关资料"**长得一样**
@@ -142,8 +142,8 @@ def test_bm25_stage_works_without_a_vector_store(tmp_path, monkeypatch):
        向量路要 PostgreSQL/pgvector + 嵌入模型（4.5GB），词法路只要
        **磁盘上的文件**。
     """
-    from app.kernel import importer
-    from app.retrieval import vector_store as vector_mod
+    from app.agent.kernel import importer
+    from app.knowledge.retrieval import vector_store as vector_mod
 
     pack = _minimal_pack(tmp_path)
     monkeypatch.setattr(
@@ -162,7 +162,7 @@ def test_bm25_stage_works_without_a_vector_store(tmp_path, monkeypatch):
     index_path = bm25_index_path(str(tmp_path / "data"), pack.id)
     assert index_path.exists(), "词法路没产出索引文件"
 
-    from app.retrieval.bm25 import BM25Index
+    from app.knowledge.retrieval.bm25 import BM25Index
 
     index = BM25Index.load(str(index_path))
     assert index.ids, "索引是空的"
@@ -176,7 +176,7 @@ def test_bm25_stage_works_without_a_vector_store(tmp_path, monkeypatch):
 
 def test_second_import_is_skipped(tmp_path):
     """指纹没变 ⇒ 第二次导入**跳过**（不重复灌）。"""
-    from app.kernel import importer
+    from app.agent.kernel import importer
 
     pack = _minimal_pack(tmp_path)
     data_root = str(tmp_path / "data")

@@ -74,10 +74,10 @@ def probe_domain_literals() -> tuple[str, str]:
 
 def probe_tool_result_injection() -> tuple[str, str]:
     try:
-        from app.kernel import tool_guard  # noqa: F401
+        from app.agent.kernel import tool_guard  # noqa: F401
     except ImportError:
         return (
-            "产品里有显式的工具结果注入检查（切片 1 的 app/kernel/tool_guard.py）",
+            "产品里有显式的工具结果注入检查（切片 1 的 app/agent/tools/tool_guard.py）",
             "该模块不存在 —— 检索结果里的指令没有任何机制拦它",
         )
     return (
