@@ -85,6 +85,20 @@ def preload_state() -> dict:
         }
 
 
+def wait_for_preload(timeout: float | None = None) -> dict:
+    """等待启动期预加载**给出结论**(ready / failed / skipped), 返回状态快照。
+
+    ⚠️ 为什么需要: 启动流程里的后台任务(如包文档向量导入)必须在模型预加载
+       有结论之后再调嵌入接口 —— 否则会在状态还是 not_started 时撞上闸门
+       (请求路径不许自己加载模型) ⇒ 启动期向量导入**恒失败**, 检索静默
+       退化成只有 BM25。
+    有界: 默认最多等一个加载预算(MODEL_LOAD_BUDGET_SECONDS)。
+    """
+    budget = float(settings.MODEL_LOAD_BUDGET_SECONDS) if timeout is None else float(timeout)
+    _PRELOAD_DONE.wait(timeout=max(0.0, budget))
+    return preload_state()
+
+
 def mark_preload_skipped(reason: str, models: tuple[str, ...] = ("embedder", "reranker")) -> None:
     """把指定模型标记为"预加载被跳过", 并给出原因。
 

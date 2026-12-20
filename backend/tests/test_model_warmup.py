@@ -216,3 +216,75 @@ def test_vector_store_warmup_failure_does_not_escape(monkeypatch, capsys):
     assert not thread.is_alive(), "预热线程卡住了 —— 失败没有就地降级"
     out = capsys.readouterr().out
     assert "向量库预热意外失败" in out, f"预热失败没有降级告警: {out!r}"
+
+
+def test_wait_for_preload_blocks_until_preload_done():
+    """wait_for_preload 必须等到预加载置位才返回终端状态（闸门启用的前提）。"""
+    import time
+
+    from app.utils import embedding_client as ec
+
+    ec._PRELOAD_DONE.clear()  # noqa: SLF001 - 测试内直接摆状态
+    ec._set_preload_state("embedder", ec.PRELOAD_PENDING)  # noqa: SLF001
+    finished: list[float] = []
+
+    def _finish():
+        time.sleep(0.15)
+        ec._set_preload_state("embedder", ec.PRELOAD_READY)  # noqa: SLF001
+        ec._PRELOAD_DONE.set()  # noqa: SLF001
+        finished.append(time.monotonic())
+
+    waiter = threading.Thread(target=_finish, daemon=True)
+    waiter.start()
+    started = time.monotonic()
+    state = ec.wait_for_preload(timeout=5)
+    elapsed = time.monotonic() - started
+    waiter.join(timeout=5)
+
+    assert state["embedder"] == ec.PRELOAD_READY
+    assert state["done"] is True
+    assert finished and elapsed >= 0.1, "wait_for_preload 没等预加载置位就返回了"
+
+
+def test_pack_vector_import_waits_for_preload_before_importing(monkeypatch):
+    """⭐ 启动期包文档向量导入不得抢跑：先等预加载结论，再调导入器。
+
+    根因: 向量导入线程与预热线程同时启动时, 嵌入接口在 not_started 状态被
+    闸门拒绝 ⇒ 启动期向量导入恒失败, 检索静默退化成只有 BM25。
+    """
+    import time
+
+    import app.main as main_mod
+    from app.agent.kernel import importer as importer_mod
+    from app.packs import runtime as pack_runtime
+    from app.utils import embedding_client as ec
+
+    order: list[str] = []
+    release = threading.Event()
+
+    class _Report:
+        def summary(self) -> str:
+            return "vectors=imported"
+
+    def fake_wait():
+        release.wait(timeout=5)
+        order.append("warmup")
+        return {"embedder": ec.PRELOAD_READY, "reranker": ec.PRELOAD_READY, "reason": {}, "done": True}
+
+    def fake_import(pack, stages=None):
+        order.append("import")
+        return _Report()
+
+    monkeypatch.setattr(main_mod, "_pack_import_stages", lambda: ("vectors",))
+    monkeypatch.setattr(pack_runtime, "get_active_pack", lambda: object())
+    monkeypatch.setattr(ec, "wait_for_preload", fake_wait)
+    monkeypatch.setattr(importer_mod, "import_pack_documents", fake_import)
+
+    main_mod._import_pack_documents()
+    time.sleep(0.2)
+    assert order == [], "预热还没给出结论, 导入器就被调用了（抢跑）"
+    release.set()
+    deadline = time.monotonic() + 5
+    while "import" not in order and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert order == ["warmup", "import"]

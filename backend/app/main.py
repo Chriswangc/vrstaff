@@ -327,6 +327,12 @@ def _import_pack_documents() -> None:
 
         def _run_vectors() -> None:
             try:
+                # ⚠️ 必须等启动期模型预加载给出结论再导入: 嵌入接口在
+                #   not_started 状态下被闸门拒绝 ⇒ 不等待的话向量导入恒失败
+                #   (启动瞬间预热线程还没跑完, 请求路径又不许自己加载模型)。
+                from app.utils.embedding_client import wait_for_preload
+
+                wait_for_preload()
                 rep = import_pack_documents(pack, stages=("vectors",))
                 print(f"[VRstaff] 包文档向量导入 ({pack.id}): {rep.summary()}")
             except Exception as e:  # noqa: BLE001
@@ -575,6 +581,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[VRstaff] 孤儿会话巡检失败 (非致命): {e}")
 
+    # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
+    #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。
+    #    后台 daemon 线程, 不阻塞启动; 失败已在预热函数内部降级并记录。
+    # ⚠️ 必须在包文档导入**之前**启动: 向量导入线程要等预加载给出结论
+    #    (见 _import_pack_documents 的 _run_vectors), 否则会撞上闸门失败。
+    _start_background_warmup()
+
     # ⭐ 包文档导入 (规约决策 47): 启动时幂等把包内文档灌进检索。
     #    没有它, 新部署的检索**恒空** —— 而"检索恒空"在界面上与
     #    "知识库里没有相关资料"长得一样, 排查者根本想不到是导入没接上。
@@ -590,11 +603,6 @@ async def lifespan(app: FastAPI):
 
     # ⭐ L2 本体契约校验（启动期）：非法契约拒绝启动（不降级）。
     _validate_pack_contract()
-
-    # ⭐ 启动期预热 (2026-10-01): 把 ~25s 的本地大模型加载与 Milvus 首查的
-    #    index 等待移出用户的首个请求 —— 首请求 TTFT 从 ~25s 回到正常基线。
-    #    后台 daemon 线程, 不阻塞启动; 失败已在预热函数内部降级并记录。
-    _start_background_warmup()
 
     # ⭐ 存量实体来源回填 (2026-12-05 评审修复 P0): 没有它, 图谱实体可见性的修复
     #    对已导入的文档不生效。后台 daemon 线程, 幂等, 失败留日志不阻断启动。
