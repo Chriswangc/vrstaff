@@ -5,14 +5,17 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Pagination, Select, Space, Table } from 'antd'
+import { Alert, App, Button, Card, Col, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Modal, Pagination, Row, Segmented, Select, Space, Table, Tabs, Timeline } from 'antd'
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
+import { useDrawerEscape } from '../../hooks/useDrawerEscape'
 import {
   claimFromPool,
+  attachCustomerAsset,
   convertLead,
   createCrm,
   deleteCrm,
   listCrm,
+  listCustomerAssets,
   moveOpportunity,
   releaseToPool,
   updateCrm,
@@ -61,6 +64,8 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<CrmRecord | null>(null)
+  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table')
+  const [detail, setDetail] = useState<CrmRecord | null>(null)
   const [form] = Form.useForm()
 
   const load = useCallback(async () => {
@@ -72,6 +77,29 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
     finally { setLoading(false) }
   }, [def.resource, page, query])
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    if (def.resource !== 'customers' || detail) return
+    const id = new URLSearchParams(window.location.search).get('detail')
+    if (id) {
+      const found = items.find((item) => item.id === id)
+      if (found) setDetail(found)
+    }
+  }, [def.resource, detail, items])
+
+  const openDetail = (row: CrmRecord) => {
+    const url = new URL(window.location.href)
+    url.searchParams.set('detail', row.id)
+    window.history.replaceState({}, '', `${url.pathname}${url.search}`)
+    setDetail(row)
+  }
+
+  const closeDetail = () => {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('detail')
+    window.history.replaceState({}, '', `${url.pathname}${url.search}`)
+    setDetail(null)
+  }
 
   const openCreate = () => { setEditing(null); form.resetFields(); setOpen(true) }
   const openEdit = (row: CrmRecord) => { setEditing(row); form.setFieldsValue(row); setOpen(true) }
@@ -87,6 +115,7 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
   const actionNode = (row: CrmRecord) => (
     <Space size="small">
       <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
+      {def.resource === 'customers' && <Button size="small" onClick={() => openDetail(row)}>详情</Button>}
       {def.resource === 'leads' && row.status === 'QUALIFIED' && <Button size="small" onClick={async () => { await convertLead(row.id); message.success('已转化客户与商机'); await load() }}>转化</Button>}
       {def.resource === 'leads' && <Select size="small" className="fe-select-cap" placeholder="推进状态" options={OPT_STATUS_LEAD} onChange={async (value) => { try { await updateCrm('leads', row.id, { status: value }); message.success('状态已更新'); await load() } catch (e) { message.error(e instanceof Error ? e.message : String(e)) } }} />}
       {def.resource === 'opportunities' && <Select size="small" className="fe-select-cap" placeholder="推进阶段" options={OPT_STAGE} onChange={async (value) => { try { await moveOpportunity(row.id, value); message.success('阶段已更新'); await load() } catch (e) { message.error(e instanceof Error ? e.message : String(e)) } }} />}
@@ -100,13 +129,21 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
   ]
   return (
     <div className="ops-page"><div className="ops-page-inner">
-      <header className="ops-page-head"><div><h2 className="ops-page-title">{def.title}</h2><p className="ops-page-subtitle">共 {total} 条 · 支持搜索、分页与受控写操作</p></div><Space><Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button><Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建</Button></Space></header>
+      <header className="ops-page-head"><div><h2 className="ops-page-title">{def.title}</h2><p className="ops-page-subtitle">共 {total} 条 · 支持搜索、分页与受控写操作</p></div><Space>{def.resource === 'opportunities' && <Segmented aria-label="商机视图" value={viewMode} options={[{ label: '列表', value: 'table' }, { label: '看板', value: 'kanban' }]} onChange={(value) => setViewMode(value as 'table' | 'kanban')} />}<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button><Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建</Button></Space></header>
       <div className="ops-card"><Space><Input.Search className="fe-input-cap" placeholder="搜索名称" allowClear onSearch={(value) => { setPage(1); setQuery(value) }} /><span className="ops-muted">第 {page} 页</span></Space></div>
       {error && <Alert type="error" showIcon message="列表取不到" description={error} />}
-      <div className="ops-card"><Table<CrmRecord> rowKey="id" size="small" loading={loading} dataSource={items} columns={columns} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: loading ? '加载中…' : '暂无记录' }} /><Pagination current={page} pageSize={20} total={total} showSizeChanger={false} onChange={setPage} /></div>
+      {def.resource === 'opportunities' && viewMode === 'kanban' ? (
+        <div data-testid="opportunity-kanban"><Row gutter={[12, 12]}>{OPT_STAGE.map((option) => (
+          <Col xs={24} md={12} xl={8} key={option.value}><Card size="small" title={`${option.label} · ${items.filter((item) => item.stage === option.value).length}`}>
+            {items.filter((item) => item.stage === option.value).map((item) => <Card key={item.id} size="small" onClick={() => openEdit(item)}><strong>{String(item.name)}</strong><div>{String(item.amount ?? 0)} {String(item.currency ?? 'CNY')}</div></Card>)}
+            {items.filter((item) => item.stage === option.value).length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无商机" />}
+          </Card></Col>
+        ))}</Row></div>
+      ) : <div className="ops-card"><Table<CrmRecord> rowKey="id" size="small" loading={loading} dataSource={items} columns={columns} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: loading ? '加载中…' : '暂无记录' }} /><Pagination current={page} pageSize={20} total={total} showSizeChanger={false} onChange={setPage} /></div>}
       <Modal open={open} title={editing ? `编辑${def.title}` : `新建${def.title}`} onOk={() => void submit()} onCancel={() => setOpen(false)} destroyOnHidden>
         <Form form={form} layout="vertical">{def.fields.map((field) => <Form.Item key={field.name} name={field.name} label={field.label} rules={field.required ? [{ required: true, message: `请输入${field.label}` }] : undefined}>{field.type === 'number' ? <InputNumber /> : field.type === 'textarea' ? <Input.TextArea rows={3} /> : field.type === 'select' ? <Select options={field.options} /> : <Input />}</Form.Item>)}</Form>
       </Modal>
+      {def.resource === 'customers' && <CustomerDetailDrawer customer={detail} onClose={closeDetail} />}
     </div></div>
   )
 }
@@ -117,6 +154,49 @@ export function ContactsPage() { return <CrmListPage kind="contacts" /> }
 export function ActivitiesPage() { return <CrmListPage kind="activities" /> }
 export function OpportunitiesPage() { return <CrmListPage kind="opportunities" /> }
 export function CrmTasksPage() { return <CrmListPage kind="tasks" /> }
+
+function CustomerDetailDrawer({ customer, onClose }: { customer: CrmRecord | null; onClose: () => void }) {
+  useDrawerEscape(!!customer, onClose)
+  const [activities, setActivities] = useState<CrmRecord[]>([])
+  const [opportunities, setOpportunities] = useState<CrmRecord[]>([])
+  const [tasks, setTasks] = useState<CrmRecord[]>([])
+  const [assets, setAssets] = useState<Array<{ asset_no: string }>>([])
+  const [assetNo, setAssetNo] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    if (!customer) return
+    setError(null)
+    try {
+      const [followRes, oppRes, taskRes, assetRes] = await Promise.all([
+        listCrm('activities', { page_size: 100 }), listCrm('opportunities', { page_size: 100 }),
+        listCrm('tasks', { page_size: 100 }), listCustomerAssets(customer.id),
+      ])
+      setActivities(followRes.items.filter((item) => item.customer_id === customer.id))
+      setOpportunities(oppRes.items.filter((item) => item.customer_id === customer.id))
+      setTasks(taskRes.items.filter((item) => item.related_id === customer.id))
+      setAssets(assetRes.items)
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+  }, [customer])
+  useEffect(() => { void load() }, [load])
+  const attach = async () => {
+    if (!customer || !assetNo.trim()) return
+    try { await attachCustomerAsset(customer.id, assetNo.trim()); setAssetNo(''); await load() } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+  }
+  const listOrEmpty = (rows: CrmRecord[], render: (row: CrmRecord) => string) => rows.length ? <List size="small" dataSource={rows} renderItem={(row) => <List.Item>{render(row)}</List.Item>} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无记录" />
+  return (
+    <Drawer open={!!customer} onClose={onClose} width="min(880px, 100vw)" mask={false} autoFocus={false} title={customer ? `客户详情 · ${String(customer.name)}` : ''} data-testid="customer-detail-drawer">
+      {error && <Alert type="error" showIcon message="详情数据取不到" description={error} />}
+      {customer && <Tabs items={[
+        { key: 'overview', label: '概览', children: <Descriptions column={2} bordered size="small"><Descriptions.Item label="名称">{String(customer.name)}</Descriptions.Item><Descriptions.Item label="行业">{String(customer.industry ?? '')}</Descriptions.Item><Descriptions.Item label="等级">{String(customer.level ?? '')}</Descriptions.Item><Descriptions.Item label="电话">{String(customer.phone ?? '')}</Descriptions.Item><Descriptions.Item label="邮箱">{String(customer.email ?? '')}</Descriptions.Item><Descriptions.Item label="地址">{String(customer.address ?? '')}</Descriptions.Item></Descriptions> },
+        { key: 'activities', label: '跟进', children: listOrEmpty(activities, (row) => `${String(row.subject)} · ${String(row.occurred_at ?? '')}`) },
+        { key: 'opportunities', label: '商机', children: listOrEmpty(opportunities, (row) => `${String(row.name)} · ${String(row.stage)} · ${String(row.amount)}`) },
+        { key: 'tasks', label: '任务', children: listOrEmpty(tasks, (row) => `${String(row.title)} · ${String(row.status)}`) },
+        { key: 'assets', label: '设备', children: <><Space><Input value={assetNo} onChange={(e) => setAssetNo(e.target.value)} placeholder="EQ-0001" className="fe-input-cap" /><Button onClick={() => void attach()}>关联设备</Button></Space><List size="small" dataSource={assets} renderItem={(row) => <List.Item>{row.asset_no}</List.Item>} locale={{ emptyText: '暂无关联设备' }} /></> },
+        { key: 'timeline', label: '时间线', children: activities.length ? <Timeline items={activities.map((row) => ({ children: `${String(row.occurred_at ?? '')} · ${String(row.subject)}` }))} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无时间线" /> },
+      ]} />}
+    </Drawer>
+  )
+}
 
 export function CrmLifecyclePage() {
   const { message } = App.useApp()

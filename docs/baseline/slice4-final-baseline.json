@@ -34,9 +34,9 @@
     "lines": 2746
   },
   "frontend_unit": {
-    "files": 106,
-    "lines": 18444,
-    "static_cases": 872
+    "files": 107,
+    "lines": 18488,
+    "static_cases": 874
   },
   "judgment_layer": {
     "product_lines": 0,
