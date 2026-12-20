@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-CHAT_PATH = Path(__file__).resolve().parents[1] / "app" / "api" / "chat.py"
+CHAT_PATH = Path(__file__).resolve().parents[1] / "app" / "modules" / "chat" / "router.py"
 
 
 def _find_functions(tree: ast.AST) -> dict:

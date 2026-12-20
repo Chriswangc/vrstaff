@@ -208,5 +208,9 @@ describe('LlmCostPanel 渲染', () => {
       document.querySelector('.ant-empty'),
       '空态不是 Empty 组件渲染的 ⇒ 表格占位行冒充了空态(判据要盯**形态**, 不只盯文案)',
     ).toBeTruthy()
+    expect(
+      document.querySelector('.ui-table'),
+      '没有调用记录时仍渲染 DataTable ⇒ 面板把空态交给了表格兜底, 而不是自己接管',
+    ).toBeNull()
   })
 })

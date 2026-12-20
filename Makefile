@@ -30,7 +30,7 @@ help: ## 显示所有可用命令
 # 基础设施
 # ============================================================
 .PHONY: start
-start: ## 启动全部服务(Neo4j + 模型下载 + Infinity + seed + 后端 + 前端)
+start: ## 启动全部服务(Neo4j + PostgreSQL + 模型下载 + 迁移 + seed + 后端 + 前端)
 	@bash start.sh
 
 .PHONY: stop
@@ -126,8 +126,8 @@ test-e2e-fast: ## 跑端到端测试(跳过依赖真实 LLM 的用例)
 	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and not llm" -v
 
 .PHONY: test-e2e-full
-test-e2e-full: ## 全真链路档·快子集(需 docker + 本地嵌入模型; BM25 那条自带一次摄取, 整档约 1~3 分钟)
-	@echo "ℹ️ 需 Milvus+Neo4j 在环(docker compose -f docker/docker-compose.yml up -d milvus neo4j) + 本地 bge-m3(缺失则 BM25 那条会红)"
+test-e2e-full: ## 全真链路档·快子集(需 PostgreSQL + Neo4j + 本地嵌入模型; BM25 那条自带一次摄取, 整档约 1~3 分钟)
+	@echo "ℹ️ 需 PostgreSQL+Neo4j 在环(docker compose -f docker/docker-compose.yml up -d postgres neo4j) + 本地 bge-m3(缺失则 BM25 那条会红)"
 	@cd $(BACKEND_DIR) && pytest tests_e2e -m "e2e and fullstack" --offline-llm \
 		-k "health or unsupported or bm25_keyword" -v
 
@@ -255,7 +255,7 @@ docker-build: ## 构建后端 Docker 镜像
 	@cd $(BACKEND_DIR) && docker build -t vrstaff-backend:latest .
 
 .PHONY: docker-up
-docker-up: ## 启动 docker-compose(Neo4j + Infinity)
+docker-up: ## 启动 docker-compose(PostgreSQL + Neo4j)
 	@cd $(PROJECT_ROOT)/docker && docker-compose up -d
 
 .PHONY: docker-down

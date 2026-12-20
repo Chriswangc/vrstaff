@@ -35,6 +35,8 @@ VRstaff 是一个面向**工业设备运维与故障处置**的智能体系统�
 ### 核心能力
 
 - ✅ **确定性判定**：动作前领域闸（契约约束 + 控制层联锁，独立于审批）、答案出口确定性校验、执行后复核（`ops.verification_events`）——「刹车不在模型手里」。
+- ✅ **客户经营闭环**：CRM 七资源主干 + 数据范围/公海、报价合同回款、通用业务审批、客户运营、图谱出箱与统一经营看板；写操作统一审计。
+- ✅ **后台式工作台**：模块化 FastAPI（`app/modules/<domain>/`）+ 页面模板原语 + OpenAPI→TypeScript 生成；知识、系统管理与 CRM 页面统一交互与权限门。
 - ✅ **中心型多智能体**：主管 `ops_lead` 委派诊断 / 检修 / 验收专家（深度上限 1、预算触顶即收敛），每个 agent 复用 3 节点内核与自己的 safety。
 - ✅ **动作总线**：四档风险（READ/WRITE/EXTERNAL/DESTRUCTIVE，缺省最严）+ 幂等键 + 双闸（风险/审批 + 自审批拦截）+ 审计流水；联锁独立于契约与审批。
 - ✅ **任务 harness**：初始化器出计划 → 工作者每步全新上下文 → 验收按标准判定；状态落库可续跑；审批拒绝分叉唯一真相源 `approval_transition`。
@@ -49,7 +51,7 @@ VRstaff 是一个面向**工业设备运维与故障处置**的智能体系统�
 
 ```
 前端 React（工业运维工作台 · 单模块 IA）
-  └─ API（FastAPI）：chat SSE · tasks/approvals · ontology · operations · documents · graph · extensions(只读) · admin · traces
+  └─ API（FastAPI 模块）：workspace · crm · approvals · finance · ops/notifications · chat SSE · ontology · documents · graph · admin · traces
        └─ L4 app/agent：kernel(3 节点: agent → tools → safety) · tools · actions(ActionBus) · tasks(harness) · orchestration · validation(三处)
        └─ L3 app/knowledge：retrieval(pgvector+BM25+Neo4j) · mechanism(受控表达式/故障树) · ontology_link(本体语义增强)
        └─ L2 app/ontology：contract/loader(sha256 版本) · rules(纯函数) · alignment(等价闸门) · service(修订+快照) · draft_import(AO 离线初稿)

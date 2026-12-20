@@ -120,7 +120,7 @@
 **它的输出不进 API 响应。** 响应体一律从原始行构造，所以前端仍读 `doc_status`。
 把列名改成 `status` 不影响前后端契约 —— 这是"投影只服务判定"带来的好处，改名不用连带动前端。
 
-**不要手写它。** `app/api/**` 里任何同时含 `status` + `security_level` 的
+**不要手写它。** `app/modules/**` 里任何同时含 `status` + `security_level` 的
 dict 字面量都会被 `tests/test_document_projection.py` 拦下。
 注意禁的是**形状**不是标识符 —— `PermissionsUpdate.doc_status` 是权限更新
 接口的请求字段，合法存在。
@@ -144,6 +144,24 @@ Agent 的 `read_file_tool` / `search_code_tool` **不接受**模型指定的仓�
 
 ⚠️ 模型若能指定 `repo_path`，`file_path` 的穿越校验形同虚设 ——
 校验只管 `file_path` 落在 `repo_path` 之内，不问 `repo_path` 本身指向哪。
+
+---
+
+## DocCRM 对齐重构词汇（2026-12-21）
+
+以下名词以 `specs/doccrm-alignment-refactor-spec.md` 为语义来源，前后端与文档共用同一口径。
+
+| 词 | 一句话 |
+|---|---|
+| **业务模块（Module）** | `app/modules/<domain>/` 下一个业务域的全部：路由、服务、仓储、模型、权限码。 |
+| **工作台（Workspace）** | 登录后的首页，按视角聚合指标、待办、业务漏斗与最近动态。 |
+| **数据范围（Data Scope）** | 角色对某类记录的可见广度：全部 `ALL` / 本团队 `TEAM` / 本人 `SELF`；多角色取并集。 |
+| **公海（Public Pool）** | 无负责人、全员可认领的客户或线索；认领与释放都记审计。 |
+| **业务审批（Business Approval）** | 针对报价、合同等业务对象的审批，区别于任务动作审批。 |
+| **站内消息（Notification）** | 发给单个用户的私有提醒；审批、公海释放、任务到期均产生消息。 |
+| **图谱出箱（Graph Outbox）** | 与 CRM 业务写入同事务落库、提交后排空到 Neo4j 的事件表；失败保留 `PENDING` 可重试。 |
+| **页面模板（Page Template）** | 页头、容器、工具栏、检索、表格、分页、表单弹窗与详情抽屉的统一原语，页面不手写 Table/Modal。 |
+| **刷新令牌族（Refresh Token Family）** | 一次登录产生的一串轮换刷新令牌；重用已作废成员即吊销整族。 |
 
 ---
 

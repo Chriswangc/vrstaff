@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### DocCRM 对齐重构收口（2026-12-21）
+
+- **范围**：`specs/doccrm-alignment-refactor-spec.md` M01–M21 已全部实施；Go/No-Go 的"目标规约已写好"进入可运行交付态。
+- **后端**：存量路由全部迁入 `backend/app/modules/<domain>/router.py`，`app/api/` 仅余依赖出口；
+  CRM 七资源、数据范围、公海、业务审批、合同回款、客户运营、图谱 outbox、经营看板、通知与管理审计落地。
+  刷新令牌轮换/重用吊销、Argon2id 与登录限流落地；MCP/人工动作统一经 ActionBus。
+- **前端**：DocCRM token 与 8 组页面 IA；CRM 详情抽屉/看板/财务/审批/客户运营/图谱/经营看板；
+  通知铃铛与抽屉；知识与系统管理 13 路由全部改用 `components/ui/` 页面模板原语，新增角色整页四页签。
+- **契约与守卫**：OpenAPI 快照 → `types.gen.ts` 双守卫；738 条变异锚点全部命中；
+  OpenAPI / 基线标尺 / 测试计数 / 变异矩阵映射 / CI 超时预算刷新；
+  新增 M10 模板守卫、角色整页行为单测与 13 路由浏览器回归。
+- **本地验证**：后端全量与前端 `typecheck / vitest / build` 结果见规约 §十三轮次 20–21；
+  相关 Playwright 分片通过；design-taste `gate.mjs` 重跑为 `GATE: OPEN 3`（登录页 no-visual / empty-area /
+  h1 左线差 77px；4 条 false-positive waiver，不含 Chrome profile）。
+- **已知边界**：本机无 Gitee API 令牌，远端 PR/CI 未自动核验；向量路在 E2E 低内存环境按预检 skip 并如实标注。
+
 ### 批次 D-1：Milvus 内嵌 etcd「无快照 + 重启循环」根因修法（2026-11-21）
 
 **根因（实测，非推测）**

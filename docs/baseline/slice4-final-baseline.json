@@ -9,7 +9,7 @@
     "cases": 3905,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
     "files": 368,
-    "lines": 88058
+    "lines": 88062
   },
   "domain_literals": {
     "details": [],
@@ -26,7 +26,7 @@
   },
   "frontend_unit": {
     "files": 110,
-    "lines": 18682,
+    "lines": 18686,
     "static_cases": 879
   },
   "judgment_layer": {

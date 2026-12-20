@@ -475,7 +475,7 @@ def test_chat_stream_never_recreates_a_deleted_conversation():
     """
     from pathlib import Path
 
-    chat_py = Path(__file__).resolve().parents[1] / "app" / "api" / "chat.py"
+    chat_py = Path(__file__).resolve().parents[1] / "app" / "modules" / "chat" / "router.py"
     src = _strip_py_comments(chat_py.read_text(encoding="utf-8"))
 
     persist_calls = src.count("persist_turn")

@@ -8149,10 +8149,10 @@ def _now() -> datetime:
             ["tests/fetchState.test.tsx"],
         ),
         (
-            r"[8-T] 成本面板的表不接管空态(落回 antd 的「暂无数据」)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "LlmCostPanel.tsx",
-            r"^(\s+)locale=\{\{ emptyText: '暂无 LLM 调用记录' \}\}\r?$",
-            "\\1locale={{ /* 变异: 忘了接管空态 */ }}",
+            r"[8-T] 运行时数据表不再接管空态(图谱节点表落回 antd 暂无数据)",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ExtraPages.tsx",
+            r"locale=\{\{ emptyText: '输入中心节点后查询' \}\}",
+            "locale={{}}",
             ["tests/fetchState.test.tsx"],
         ),
         (

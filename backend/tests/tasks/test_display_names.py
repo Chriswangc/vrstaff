@@ -416,10 +416,10 @@ class TestFrontendLabelTablesCoverBackendVocabulary:
     def test_n7_source_labels_cover_every_backend_source(self):
         """⭐ 任务来源文案表必须覆盖后端**两个独立来源**给出的取值全集。
 
-          · backend/app/api/tasks.py 的 CreateTaskRequest.source 描述(API 契约)
+          · backend/app/modules/tasks/router.py 的 CreateTaskRequest.source 描述(API 契约)
           · backend/scripts/dev/seed_demo_tasks.py 的 DEMO_SOURCE(演示夹具)
         """
-        api_src = (BACKEND_DIR / "app" / "api" / "tasks.py").read_text(encoding="utf-8")
+        api_src = (BACKEND_DIR / "app" / "modules" / "tasks" / "router.py").read_text(encoding="utf-8")
         m = re.search(r"source:\s*str\s*=\s*Field\([^)]*description=\"([^\"]+)\"", api_src)
         assert m, "后端 API 契约里找不到 source 的取值说明"
         sources = set(re.findall(r"[a-z_]+", m.group(1)))

@@ -95,7 +95,7 @@ class TestSchemaIsSingleSource:
 
     def test_admin_uses_the_shared_ensure(self):
         """api/admin.py 必须走共享入口, 而不是自己建表。"""
-        admin = (_BACKEND_ROOT / "app" / "api" / "admin.py").read_text(encoding="utf-8")
+        admin = (_BACKEND_ROOT / "app" / "modules" / "admin" / "router.py").read_text(encoding="utf-8")
         assert "_ensure_user_roles_table" in admin, \
             "admin.py 应 import 并调用共享的 _ensure_user_roles_table"
         assert "CREATE TABLE IF NOT EXISTS user_roles" not in admin, \

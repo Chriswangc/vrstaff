@@ -42,7 +42,11 @@ class TestNoHandWrittenPermissionLiterals:
 
     def _offending_literals(self):
         offenders = []
-        for path in sorted((APP_DIR / "api").rglob("*.py")):
+        api_files = sorted([
+            *(APP_DIR / "api").rglob("*.py"),
+            *(APP_DIR / "modules").rglob("*.py"),
+        ])
+        for path in api_files:
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Dict):
@@ -107,7 +111,7 @@ class TestNoHandWrittenPermissionLiterals:
 
     def test_permissions_update_request_field_is_not_flagged(self):
         """`PermissionsUpdate.doc_status` 是合法请求字段, 不应被守卫误伤"""
-        src = (APP_DIR / "api" / "documents.py").read_text(encoding="utf-8")
+        src = (APP_DIR / "modules" / "documents" / "router.py").read_text(encoding="utf-8")
         assert "doc_status: str | None = None" in src, (
             "权限更新接口的 doc_status 请求字段应保留 —— "
             "它与行→可判定文档的投影是不同概念"
@@ -124,9 +128,9 @@ class TestCheckerCallSitesUseAdapter:
     def test_all_five_projection_sites_call_the_adapter(self):
         """改造过的 5 处必须真的在调 adapter —— 防止"删了但忘了换"或反之"""
         expected = {
-            "api/chat.py": 1,
-            "api/graph.py": 1,
-            "api/documents.py": 3,
+            "modules/chat/router.py": 1,
+            "modules/graph/legacy_router.py": 1,
+            "modules/documents/router.py": 3,
         }
         for rel, count in expected.items():
             src = (APP_DIR / rel).read_text(encoding="utf-8")
@@ -141,7 +145,7 @@ class TestCheckerCallSitesUseAdapter:
         用 AST 找函数定义而不是搜字符串 —— 否则"解释为什么删掉它"的注释
         自己会把守卫弄红(这次就发生了)。
         """
-        for rel in ("api/chat.py", "api/graph.py", "api/documents.py"):
+        for rel in ("modules/chat/router.py", "modules/graph/legacy_router.py", "modules/documents/router.py"):
             tree = ast.parse((APP_DIR / rel).read_text(encoding="utf-8"))
             defined = {
                 n.name
@@ -359,7 +363,7 @@ class TestParseIdList:
 class TestApiResponseContractUnchanged:
     def test_projection_does_not_feed_the_response_body(self):
         """投影只喂权限判定; 响应体从原始行构造, 所以前端仍读 doc_status"""
-        src = (APP_DIR / "api" / "documents.py").read_text(encoding="utf-8")
+        src = (APP_DIR / "modules" / "documents" / "router.py").read_text(encoding="utf-8")
         # get_documents: 用原始行过滤, 而不是用投影结果
         assert 'return {"documents": [d for d in all_docs if d["id"] in permitted_ids]}' in src, (
             "响应体应从原始行构造 —— 若改成返回投影结果, 前端的 doc_status 会消失"

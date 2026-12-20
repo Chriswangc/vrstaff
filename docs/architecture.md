@@ -182,22 +182,27 @@ packs/equipment_ops/
 - **测试库**：`vrstaff_test`（`tests/_pg_isolation.py` 派生 + 自动建库/迁移）⇒ 测试不写脏生产库。
 - **端口**：后端 **18000**（不是 8000）；前端 `localhost:3100` 经 vite 代理 `/api/*`。
 
-## 八、前端：URL 路由与 DocCRM 对齐外壳（M05）
+## 八、模块化后端与 DocCRM 对齐工作台（M01–M21）
 
-- `frontend/src/views.ts` 登记 14 个页面的路径、标题与权限码；`config/navigation.ts` 只声明菜单分组与顺序，
-  路径和权限码从登记表读取；`router/routes.tsx` 按页面懒加载并逐路由检查权限。
-- `main.tsx` 挂 `BrowserRouter`；`App.tsx` 负责登录回跳，`layouts/AppLayout.tsx` 组合 64px 顶栏、
-  232 / 64px 侧栏、内容区与 `AppDrawer`。窄屏（≤768px）侧栏改 Drawer，选页后自动收起。
-- S1 落地页 `/ai`（S2 改 `/workspace`）。存量页面：`chat`、`docs`、`devices`、`graph`、`ontology`、
-  `alignments`、`mechanism`、`draft-import`、`approvals`、`tasks`、`observability`、`settings`、
-  `extensions`、`admin`；会话列表已回到 AI 页面内部。
+- **模块化后端**：存量 API 已全部迁入 `backend/app/modules/<domain>/router.py`，`app/api/` 仅保留统一
+  鉴权/权限依赖出口 `deps.py`；`module_registry.py` 是路由挂载真相源。新 CRM 域按
+  `router / service / repository / schemas / permissions` 分层，沿用统一错误码、分页、审计与数据范围。
+- **业务能力**：CRM 七资源主干（线索/客户/联系人/跟进/商机/任务/客户资产）→ 合同回款与业务审批 →
+  服务工单/交付/客户成功 → Neo4j 图谱 outbox → 统一经营看板；认证采用 Argon2id、refresh 轮换与重用吊销。
+- **前端路由与外壳**：`frontend/src/views.ts` 登记页面路径、标题与权限码；`config/navigation.ts` 只声明菜单
+  分组与顺序；`router/routes.tsx` 懒加载并逐路由检查权限。`AppLayout.tsx` 组合顶栏、232/64px 侧栏与
+  非模态 `AppDrawer`，≤768px 切抽屉导航，登录后首页为 `/workspace`。
+- **页面模板**：`components/ui/` 提供 `PageContainer / AppPageHeader / Panel / PageToolbar / SearchInput /
+  DataTable / Pagination / FormDialog / FormGrid / DetailDrawer / StatusTag`；列表、表单、详情统一通过这些
+  原语拼装，`DataTable` 负责 loading/error/empty 判相，`DetailDrawer` 与 `?detail=<id>` 双向同步。
 - **单主题 + token 管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` →
   `theme/antdTheme.ts`；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）。
-  主色品牌蓝 `#1769E0`（DocCRM 对齐：淡蓝白纸面 + Noto Sans SC；语义色 = TDesign 默认调色板，agent 紫与检索青是自有强调色）。
-- 全局详情 `AppDrawer.tsx` 保持非模态；顶栏「通知铃铛 + 用户菜单」取代旧 `MessageDock` 与品牌条；
-  演示数据 `DemoBadge` 角标（守卫 `demoBadgeGuard`）；
-  登录页 `LoginPage.tsx`（左对齐卡片、可见 `<label>`、单焦点环）。
-- 前端全量重构后旧的虚拟办公室 / 双模块切换 / 自定义工作流 / 员工工作台组件已删除（`docs/archive/`）。
+  主色品牌蓝 `#1769E0`，语义色取 TDesign 默认调色板；agent 紫与检索青为自有强调色。
+- **接口类型生成**：后端 `export_openapi.py` 产出 `frontend/openapi.json`，`npm run gen:api` 生成
+  `src/api/types.gen.ts`；`apiTypesGenSync` 与后端 OpenAPI 同步守卫防止手写漂移。
+- **知识/系统管理**：本体契约、对齐复核、机理、AO 初稿、图谱、用户/团队/角色（含角色整页四页签）、
+  智能体任务、审计观测、拓展与设置全部模板化；拓展保持只读探活，登录页可见 label 与键盘焦点环。
+- 旧的虚拟办公室 / 双模块切换 / 自定义工作流组件已删除，历史说明见 `docs/archive/`。
 
 ## 九、评测与守卫
 

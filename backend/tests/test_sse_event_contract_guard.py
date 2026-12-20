@@ -68,7 +68,7 @@ REPO_ROOT = BACKEND_ROOT.parent
 FRONTEND_ROOT = REPO_ROOT / "frontend"
 
 #: 后端下发 SSE 事件的唯一位置（实测：全仓只有它构造 event-stream）
-CHAT_PY = BACKEND_ROOT / "app" / "api" / "chat.py"
+CHAT_PY = BACKEND_ROOT / "app" / "modules" / "chat" / "router.py"
 
 #: ⭐ 后端**会发**的 SSE 事件类型 —— 契约快照（改它 = 一次显式的契约变更）
 BACKEND_SSE_EVENT_TYPES = frozenset(

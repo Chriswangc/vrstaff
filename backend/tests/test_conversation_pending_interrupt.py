@@ -222,7 +222,7 @@ def test_chat_wires_pending_flag_both_directions():
     import ast
     from pathlib import Path
 
-    src = (Path(__file__).resolve().parents[1] / "app" / "api" / "chat.py").read_text(
+    src = (Path(__file__).resolve().parents[1] / "app" / "modules" / "chat" / "router.py").read_text(
         encoding="utf-8"
     )
     tree = ast.parse(src)

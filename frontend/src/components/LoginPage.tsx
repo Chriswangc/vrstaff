@@ -63,8 +63,8 @@ export default function LoginPage() {
   return (
     <main className="admin-login-page">
       <section className="admin-login-section" aria-label="登录">
-        <div className="admin-login-wrap">
-          <div className="admin-login-card">
+        <div className="wrap admin-login-wrap">
+          <div className="admin-login-card hero-text">
         <div className="admin-login-brand-row">
           {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系
              下保持纯描边, 与 LeftNav 品牌标同源。 */}
@@ -76,7 +76,7 @@ export default function LoginPage() {
         <Text className="fe-typo-login-text">
           {mustChangePassword
             ? '首次登录 — 请修改密码'
-            : 'VRstaff · 查台账、判机理、走审批开检修工单'}
+            : 'VRstaff · 4 层工业 AI 架构，查台账、判机理、走审批开检修工单'}
         </Text>
 
         {(error || localError) && (
@@ -134,6 +134,9 @@ export default function LoginPage() {
               >
                 登录
               </Button>
+              <div role="status" aria-live="polite" className="admin-login-status">
+                {submitting || loading ? '正在登录…' : ''}
+              </div>
             </Space>
           </form>
         ) : (
@@ -177,12 +180,15 @@ export default function LoginPage() {
               >
                 修改密码并登录
               </Button>
+              <div role="status" aria-live="polite" className="admin-login-status">
+                {submitting || loading ? '正在修改密码…' : ''}
+              </div>
             </Space>
           </form>
         )}
 
             <Text className="fe-typo-login-note">
-              默认管理员账号由系统初始化脚本创建
+              首次登录请使用系统初始化的管理员账号
             </Text>
           </div>
         </div>

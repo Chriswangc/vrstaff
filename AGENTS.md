@@ -23,11 +23,15 @@
   浏览器级 e2e 16 条全绿（`frontend/e2e/*.spec.ts`）。
 - ✅ **S6**：动作守门黄金集 v2.0（14 条，`--suite task` 通过）；本体增强对照实验 24 题 × 三档离线档可复跑
   （`docs/baseline/ontology-ablation.md`，**真模型档未运行 = 未验证**）；清账 + 文档 + 台账。
+- ✅ **DocCRM 对齐重构 M01–M21 已实施**：模块化后端（`app/modules/<domain>/`、`app/api/` 仅余依赖出口）、
+  CRM 主干/审批/财务/客户运营/图谱出箱/经营看板、Argon2id+refresh 轮换、知识与系统管理全页模板化、
+  页面模板原语与 OpenAPI→TS 生成管线。实施与逐轮证据见 `specs/doccrm-alignment-refactor-spec.md` §十三。
 - ⛔ **未验证的**（**skip ≠ 通过**）：
   - 对照实验**真模型档**未跑（本机 `LLM_API_KEY` 为空；`--mode real` 缺 key 拒绝运行、不写假数）；
   - 向量检索路在本机降级（`.run/vrstaff-data/models` 为空 + `VRSTAFF_DISABLE_MODEL_WARMUP=1`）⇒ 评测数字是词法路口径；
-  - design-taste `gate.mjs` 终态 `GATE: OPEN 3`（3 条 open FAIL 已入 `frontend/.taste-skill/waivers.json` 共 5 条 + 检查器未覆盖的工作台内页）；
-  - 浏览器级 e2e 未覆盖：权限门 / 窄屏 / 文档与图谱抽屉 / admin / extensions / 登录页；
+  - design-taste `gate.mjs` 终态 `GATE: OPEN 3`：登录页的 `no-visual / empty-area / h1 与容器左线差 77px` 仍未解决；
+    `frontend/.taste-skill/waivers.json` 共 4 条（vendor focus reset ×2、SPA `#root`、登录后 SPA 不装营销 moment）；检查器不覆盖工作台内页；
+  - 浏览器级 e2e 已覆盖 M10 13 路由与核心业务闭环，但全量最终复跑结果以 M21 台账为准；
   - 墙矩阵变异（`ci_budget_measurements.json`）仍为旧基线，仅 `ci_timeout_budget.py check` 绿。
 - ⚠️ **测试数字是生成产物**：`docs/test-counts.json` + `docs/baseline/slice4-final-baseline.{md,json}`
   ⇒ 精确条数**别手写**（刷新命令见「常用命令」）。下界写法：**3800+ 条后端测试**、**800+ 条前端测试**。
@@ -95,8 +99,10 @@ VRstaff/
 │   │   │   └── validation/   # 三处校验: action_gate(动作前) / output_check(出口) / post_check(执行后复核)
 │   │   ├── packs/      # 领域包运行时: models / loader(字段级校验) / runtime / redaction / storage / docindex
 │   │   ├── storage/    # PG 存储层: pool/tx/ports/dbx/errors/loop
-│   │   ├── api/        # FastAPI: chat(SSE)/ tasks / ontology_contract / operations / documents / graph
+│   │   ├── modules/    # 业务模块路由：chat(SSE) / tasks / ontology_contract / ops / documents / graph
 │   │   │               #   / extensions(只读) / admin / dashboard / traces / settings / profile / auth / conversation / feedback
+│   │   │               #   / crm / approvals / rbac / logging / notifications / graph_sync / workspace
+│   │   ├── api/        # 仅 deps.py（统一鉴权/权限依赖出口）
 │   │   ├── observability/ # 自建 trace: TraceCallbackHandler + agent_traces 表
 │   │   ├── auth/ ├── permissions/ ├── rbac.py
 │   │   ├── evaluation/ # 评估层: runner / action_guards(+G6 expected_denials) / pack_golden / task_metrics ...
@@ -122,7 +128,7 @@ VRstaff/
 
 ⚠️ **已退役的遗留物，别照着它们改**：切片 5 起 Milvus / SQLite 已退役（业务库 + 向量 + checkpointer 全在 PostgreSQL 17 + pgvector），
 Infinity 也不在 compose 里 ⇒ `docker/milvus/`、`ops/milvus_*`、`data/conversations.db` 只是残留；
-Makefile `start` / `docker-up` / `test-e2e-full` 的 help 文案仍写 Infinity / Milvus —— 依赖定义以 `docker/docker-compose.yml` 为准。
+依赖定义以 `docker/docker-compose.yml` 为准（Neo4j / PostgreSQL / backend / frontend），Makefile help 已同步。
 
 ## 常用命令
 

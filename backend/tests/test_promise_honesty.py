@@ -307,7 +307,7 @@ class TestTransferPromise:
         那个新起点就**不会**带 hotline/hours ⇒ 界面在某些路径上又变回写死。
         ⇒ 数量 > 1 就是"某条路径漏了字段"的信号。
         """
-        src = _backend_source("api/chat.py")
+        src = _backend_source("modules/chat/router.py")
         hits = re.findall(r'"type"\s*:\s*"transfer"', src)
         assert len(hits) == 1, (
             f"chat.py 里 \"type\": \"transfer\" 出现了 {len(hits)} 处 ⇒ "

@@ -990,7 +990,7 @@ skip 不等于通过；数字必须是实测产物。
 | M18 `analytics` | S8 | 已实现（统一看板/漏斗/视角收窄/CRM 指标） | — |
 | M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
 | M20 `legacy-migration` | S9 | 已实现（15 个存量路由全部迁入业务模块，`app/api/` 仅余依赖出口） | — |
-| M21 `finish` | S10 | 未开始 | — |
+| M21 `finish` | S10 | 已实现（design-taste 重跑记录、文档/生成物刷新、全量本地证据；OPEN3 与远端 CI 令牌为显式未验证项） | — |
 
 ### 13.2 逐轮进度
 
@@ -1230,6 +1230,27 @@ skip 不等于通过；数字必须是实测产物。
   设计 CSS/孤儿类名/抽屉/间距/UX-v7/`fetchState` 守卫通过；相关 Playwright 11 条（M10 2 条 + 既有 9 条）通过。
 - 未验证项：本轮后尚未再次整体跑全量 Playwright 与后端全量；远端 CI 因缺 Gitee 令牌仍属流程例外（§14.4）。
   下一步：M21 design-taste、文档、生成产物与全量回归收口。
+
+**轮次 21 · M21 收口（2026-12-21）**
+
+- **design-taste 复跑**：本机 Chrome + `gate.mjs` 3 轮，终态 `GATE: OPEN 3`。已真实修复登录输入直接焦点环、
+  状态播报 `role=status`、容器 `.wrap/.hero-text` 与登录页硬事实文案；保留 4 条有理由 waiver
+  （AntD vendor focus reset ×2、SPA `#root` 挂载点、登录后 SPA 不装营销 moment）。3 条未解 open：
+  登录页 `no-visual`、`empty-area`、h1 与容器左线差 77px；工作台内页仍不在检查器覆盖面。
+  `chrome-check/` 已 `.gitignore` 且 `git ls-files` 为 0，记录与截图入库。
+- **文档/命令**：`AGENTS.md`（<600 行）同步模块化后端、页面模板与真实验证状态；`architecture.md` 更新
+  M01–M21 模块/前端模板/OpenAPI 管线；`CONTEXT.md` 增补 9 个 DocCRM 词汇；README、CHANGELOG 更新；
+  Makefile 的 `start/docker-up/test-e2e-full` help 去除 Infinity/Milvus 旧口径。
+- **生成物/锚点**：OpenAPI、`types.gen.ts`、测试计数、基线标尺、变异矩阵映射、前端待补测清单刷新；
+  738 条锚点全部恰好命中。迁移使成本面板旧变异锚点失效，改挂“运行时表显式接管空态”新锚点；
+  DataTable 空态文案变异已实跑变红。
+- **本地验证**：前端 107 文件 / 832 条、两套 `tsc`、生产 build 全通过；全量 Playwright **21/21** 通过（1m）；
+  后端全量首轮 3882 passed / 17 failed / 6 skipped，17 条均为 M20 迁移后的旧路径/变异清单引用，
+  修复后定向 57 passed；最终全量复跑 3895 passed / 4 failed / 6 skipped，4 条均为最后修测试后的
+  计数/基线生成物过期，刷新后相关 34 passed。向量路 E2E 因低内存未挂模型按预检 skip；Windows/Milvus/
+  RAGAS 等 6 条 skip 如实保留。未声称存在一次“修完后单一全量全绿”日志。
+- **流程例外/下一步**：Gitee API 无令牌，远端 PR/CI 无法自动创建与核验（§14.4）；
+  登录页 3 条设计门禁需产品所有者决定是否做双栏产品视觉，或继续按 SPA 登录页口径接受。
 
 ---
 

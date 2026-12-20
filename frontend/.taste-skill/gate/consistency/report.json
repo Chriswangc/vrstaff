@@ -1,7 +1,7 @@
 {
  "page": "/Users/wanghaibin/codePlace/vrstaff/frontend/dist/index.html",
  "url": "http://127.0.0.1:5200/index.html",
- "at": "2026-12-16T22:29:42.837Z",
+ "at": "2026-12-20T21:58:12.607Z",
  "out": "/Users/wanghaibin/codePlace/vrstaff/frontend/.taste-skill/gate/consistency",
  "widths": [
   {
@@ -14,7 +14,7 @@
     {
      "check": "no-visual",
      "sev": "FAIL",
-     "sel": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section",
+     "sel": "div#root > div.css-1vj1dda.ant-app > main.admin-login-page > section.admin-login-section",
      "text": "设备运维工作台",
      "msg": "no picture, effect or mock in this section; a feature section needs a visual",
      "stop": 0,
@@ -22,31 +22,21 @@
      "fix": "give the section a visual: a UI fragment on a ground, real icons, or a photograph that fits"
     },
     {
-     "check": "copy-fact",
-     "sev": "FAIL",
-     "sel": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title",
-     "text": "设备运维工作台",
-     "msg": "the first screen holds no number, price, date, place, platform or genre",
-     "stop": 0,
-     "crop": "1440-02-copy-fact.jpg",
-     "fix": "put one hard fact from the brief on the first screen: a number, a price, a date, the place, the platforms it runs on or a game's genre; take it from the brief or remove the claim"
-    },
-    {
      "check": "empty-area",
      "sev": "FAIL",
-     "sel": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section",
+     "sel": "div#root > div.css-1vj1dda.ant-app > main.admin-login-page > section.admin-login-section",
      "text": "设备运维工作台",
-     "msg": "79% of the section is empty: 176px above its first content, 192px under its last (div.admin-login-card.hero-text), 39% beside content that covers under half the container, in its 900px of rows (WARN over 35%, FAIL over 50%)",
+     "msg": "78% of the section is empty: 160px above its first content, 176px under its last (div.admin-login-card.hero-text), 42% beside content that covers under half the container, in its 900px of rows (WARN over 35%, FAIL over 50%)",
      "stop": 0,
-     "crop": "1440-03-empty-area.jpg",
+     "crop": "1440-02-empty-area.jpg",
      "fix": "fill the section: a picture or a second column beside the words, or more of its own content; the section stays one or two screens tall (T-height)"
     },
     {
      "check": "focus-ring",
      "sev": "FAIL",
-     "sel": ":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f",
+     "sel": ":where(.css-1vj1dda).ant-input-borderless:focus, :where(.css-1vj1dda).ant-input-borderless",
      "text": "",
-     "msg": "\":where(.css-1yn4bm).ant-input-borderless:focus, :where(.css-1yn4bm).ant-input-borderless:f\" in the page removes the focus outline and sets nothing in its place",
+     "msg": "\":where(.css-1vj1dda).ant-input-borderless:focus, :where(.css-1vj1dda).ant-input-borderless\" in the page removes the focus outline and sets nothing in its place",
      "stop": null,
      "fix": "keep the kit's :focus-visible ring, or put a change of the same strength (a 2px line in --action) in the rule that removes it"
     },
@@ -67,7 +57,7 @@
      "msg": "the form sits 3 boxes deep: div.admin-login-card.hero-text > span.ant-input-affix-wrapper.ant-input-affix-wrapper-lg > its fields",
      "fix": "set the form on the section or on one card: its fields are the second box",
      "stop": 0,
-     "crop": "1440-04-nesting.jpg"
+     "crop": "1440-03-nesting.jpg"
     },
     {
      "check": "copy-headline",
@@ -76,7 +66,7 @@
      "text": "设备运维工作台",
      "msg": "\"设备运维工作台\": no category known to check it against (pass --category, or write the <title> as \"Name: what it is for whom\")",
      "stop": 0,
-     "crop": "1440-05-copy-headline.jpg",
+     "crop": "1440-04-copy-headline.jpg",
      "fix": "put the category noun in the h1 (and who it is for, or where), in 2 to 8 words"
     },
     {
@@ -86,18 +76,8 @@
      "text": "设备运维工作台",
      "msg": "the h1 has 0 words (2 to 8 read at a glance)",
      "stop": 0,
-     "crop": "1440-06-copy-headline.jpg",
+     "crop": "1440-05-copy-headline.jpg",
      "fix": "put the category noun in the h1 (and who it is for, or where), in 2 to 8 words"
-    },
-    {
-     "check": "stagger",
-     "sev": "WARN",
-     "sel": "div.wrap.admin-login-wrap > div.admin-login-card.hero-text > form > div.ant-space.css-1yn4bm",
-     "text": "用户名 密码 登 录",
-     "msg": "3 rows start at 2 different left offsets (+0, +0, +135px)",
-     "stop": 0,
-     "crop": "1440-07-stagger.jpg",
-     "fix": "start every row of the list on one left edge"
     },
     {
      "check": "moment-none",
@@ -127,20 +107,10 @@
      "fix": "copy the head block of starter.html: og tags, twitter:card, the icon and theme-color (references/system.md, Head)"
     },
     {
-     "check": "form-fields",
-     "sev": "WARN",
-     "sel": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > form",
-     "text": "",
-     "msg": "the form has no status line (role=\"status\"): sending, sent and errors are never read out",
-     "stop": 0,
-     "crop": "1440-08-form-fields.jpg",
-     "fix": "give each field its type, autocomplete and inputmode, never block paste or disable the button before a submit, and add the status line (references/system.md, Forms)"
-    },
-    {
      "check": "container-edges",
      "sev": "FAIL",
      "sel": "div#root",
-     "text": "设备运维工作台VRstaff · 查台账、判机理、走审批开检修工单用户名密码登 ",
+     "text": "设备运维工作台VRstaff · 4 层工业 AI 架构，查台账、判机理、走审批",
      "msg": "a <div> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)",
      "fix": "build the page as header.nav, a main of sections (each one in-flow .wrap plus background layers) and footer.closing",
      "rule": "SR-6 T1-structure",
@@ -151,7 +121,7 @@
      "sev": "FAIL",
      "sel": "section.admin-login-section > div.wrap.admin-login-wrap > div.admin-login-card.hero-text > h1.ant-typography.fe-typo-login-title",
      "text": "设备运维工作台",
-     "msg": "the h1 starts 97px right of the container's left: every h1 and h2 starts on it, 2px either way (SR-6)",
+     "msg": "the h1 starts 77px right of the container's left: every h1 and h2 starts on it, 2px either way (SR-6)",
      "fix": "start the text on the container's left, or on the one split line every split shares",
      "rule": "SR-6 T3-left-lines"
     }
@@ -168,7 +138,7 @@
     {
      "check": "no-visual",
      "sev": "FAIL",
-     "sel": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section",
+     "sel": "div#root > div.css-1vj1dda.ant-app > main.admin-login-page > section.admin-login-section",
      "text": "设备运维工作台",
      "msg": "no picture, effect or mock in this section; a feature section needs a visual",
      "stop": 0,
@@ -180,7 +150,7 @@
      "sev": "WARN",
      "sel": "input#login-username",
      "text": "",
-     "msg": "a 236x30px tap target: under the 44px a phone needs",
+     "msg": "a 248x24px tap target: under the 44px a phone needs",
      "stop": 0,
      "crop": "390-02-tap-size.jpg",
      "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box"
@@ -190,7 +160,7 @@
      "sev": "WARN",
      "sel": "input#login-password",
      "text": "",
-     "msg": "a 212x30px tap target: under the 44px a phone needs",
+     "msg": "a 228x24px tap target: under the 44px a phone needs",
      "stop": 0,
      "crop": "390-03-tap-size.jpg",
      "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box"
@@ -198,32 +168,12 @@
     {
      "check": "tap-size",
      "sev": "WARN",
-     "sel": "form > div.ant-space.css-1yn4bm > div.ant-space-item:nth-of-type(3) > button.ant-btn.css-1yn4bm",
+     "sel": "form > div.ant-space.css-1vj1dda > div.ant-space-item:nth-of-type(3) > button.ant-btn.css-1vj1dda",
      "text": "登 录",
-     "msg": "a 284x40px tap target: under the 44px a phone needs",
+     "msg": "a 292x40px tap target: under the 44px a phone needs",
      "stop": 0,
      "crop": "390-04-tap-size.jpg",
      "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box"
-    },
-    {
-     "check": "stagger",
-     "sev": "WARN",
-     "sel": "div.wrap.admin-login-wrap > div.admin-login-card.hero-text > form > div.ant-space.css-1yn4bm",
-     "text": "用户名 密码 登 录",
-     "msg": "3 rows start at 2 different left offsets (+0, +0, +120px)",
-     "stop": 0,
-     "crop": "390-05-stagger.jpg",
-     "fix": "start every row of the list on one left edge"
-    },
-    {
-     "check": "empty-area",
-     "sev": "WARN",
-     "sel": "div#root > div.css-1yn4bm.ant-app > main.admin-login-page > section.admin-login-section",
-     "text": "设备运维工作台",
-     "msg": "38% of the section is empty: 160px above its first content, 160px under its last (div.admin-login-card.hero-text), in its 844px of rows (WARN over 35%, FAIL over 50%)",
-     "stop": 0,
-     "crop": "390-06-empty-area.jpg",
-     "fix": "fill the section: a picture or a second column beside the words, or more of its own content; the section stays one or two screens tall (T-height)"
     }
    ],
    "glAsked": 0
@@ -266,7 +216,7 @@
     "sev": "WARN",
     "sel": "input#login-username",
     "text": "",
-    "msg": "a 166x30px tap target: under the 44px a phone needs",
+    "msg": "a 178x24px tap target: under the 44px a phone needs",
     "crop": "narrow-320-01-tap-size.jpg",
     "width": 320,
     "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box"
@@ -276,7 +226,7 @@
     "sev": "WARN",
     "sel": "input#login-password",
     "text": "",
-    "msg": "a 142x30px tap target: under the 44px a phone needs",
+    "msg": "a 158x24px tap target: under the 44px a phone needs",
     "crop": "narrow-320-02-tap-size.jpg",
     "width": 320,
     "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box"
@@ -284,9 +234,9 @@
    {
     "check": "tap-size",
     "sev": "WARN",
-    "sel": "form > div.ant-space.css-1yn4bm > div.ant-space-item:nth-of-type(3) > button.ant-btn.css-1yn4bm",
+    "sel": "form > div.ant-space.css-1vj1dda > div.ant-space-item:nth-of-type(3) > button.ant-btn.css-1vj1dda",
     "text": "登 录",
-    "msg": "a 214x40px tap target: under the 44px a phone needs",
+    "msg": "a 222x40px tap target: under the 44px a phone needs",
     "crop": "narrow-320-03-tap-size.jpg",
     "width": 320,
     "fix": "make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box"
@@ -294,8 +244,8 @@
   ]
  },
  "counts": {
-  "FAIL": 8,
-  "WARN": 16
+  "FAIL": 7,
+  "WARN": 12
  },
  "checks": {
   "assets": "PASS",
@@ -346,12 +296,12 @@
   "cta": "PASS",
   "pricing-tiers": "PASS",
   "copy-headline": "WARN",
-  "copy-fact": "FAIL",
+  "copy-fact": "PASS",
   "copy-headings": "PASS",
   "copy-buttons": "PASS",
   "copy-actions": "PASS",
   "heading-scale": "PASS",
-  "stagger": "WARN",
+  "stagger": "PASS",
   "top-stagger": "PASS",
   "off-grid": "PASS",
   "col-edge": "PASS",
@@ -441,7 +391,7 @@
   "open-now": "PASS",
   "assumed": "PASS",
   "run-on": "PASS",
-  "form-fields": "WARN",
+  "form-fields": "PASS",
   "form-send": "PASS"
  }
 }
