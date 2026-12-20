@@ -13,6 +13,7 @@ export const tokens = {
   brandPressed: '#104793',
   brandSoft: 'rgba(23, 105, 224, 0.08)',
   brandSoftHover: 'rgba(23, 105, 224, 0.14)',
+  brandLight: '#EDF4FF',
   brandText: '#1458C0',
   brandRing: 'rgba(23, 105, 224, 0.28)',
   brandSecondary: '#379392',

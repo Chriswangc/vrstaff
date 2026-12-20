@@ -171,6 +171,8 @@ describe('抽屉家族 · 统一契约 (8-W)', () => {
       'components/TraceRunDrawer.tsx',
       'components/ExtensionManager.tsx',
       'components/GraphView.tsx',
+      // 2026-12-21 页面模板的详情抽屉 (与 URL ?detail=<id> 同步)
+      'components/ui/DetailDrawer.tsx',
     ]
     for (const k of known) {
       expect(files, `扫描器没看见 ${k} ⇒ 提取器失明 = 判据失明`).toContain(k)

@@ -210,6 +210,8 @@ describe('强调色身份', () => {
     expect(tokenIn(ROOT_BLOCK, 'brand-pressed')).toMatch(/^#104793$/i)
     // 链接文字 = 加深档 (DocCRM 的 --td-text-color-link 同款)
     expect(tokenIn(ROOT_BLOCK, 'brand-text')).toMatch(/^#1458C0$/i)
+    // 品牌浅底 (浅底标签 / 选中行 / 菜单激活项): 文字档在它上面 ≥ 5.8:1
+    expect(tokenIn(ROOT_BLOCK, 'brand-light')).toMatch(/^#EDF4FF$/i)
   })
 
   it('antdTheme 的 colorPrimary 从 token 表派生(单一真相源)', () => {

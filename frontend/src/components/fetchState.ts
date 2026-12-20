@@ -199,6 +199,8 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
   { file: 'components/pages/AlignmentsPage.tsx', label: '对齐复核页 · 对齐映射', kind: 'error' },
   { file: 'components/pages/MechanismPage.tsx', label: '机理规则页 · 机理配置', kind: 'error' },
   { file: 'components/AuditLedgerPanel.tsx', label: '审计与观测 · 动作账本 / 复核事件', kind: 'error' },
+  // ⭐ 2026-12-21 页面模板 (DocCRM 对齐): 数据表自己判相 —— 取不到就整表换成错误态
+  { file: 'components/ui/DataTable.tsx', label: '页面模板 · 数据表', kind: 'error' },
 
   { file: 'components/MessageDock.tsx', label: '通知 FAB · 忙碌员工读屏文案', kind: 'error' },
   {

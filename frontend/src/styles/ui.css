@@ -1,0 +1,297 @@
+/* ============================================================
+   ui.css — 页面模板原语 (components/ui/*) 的样式
+   ------------------------------------------------------------
+   ⭐ 规约 specs/doccrm-alignment-refactor-spec.md §6.8 / §八 M04 (DocCRM 对齐):
+      页头 = 24px 标题 + 说明 + 右侧操作; 工具栏 = 筛选在左 / 操作在右, 坐在卡片面板顶部;
+      表格 = 表头 48 / 行高 60 / 正文 14 / 表头 12; 浅底状态标签圆角 5;
+      表单弹窗 = 页头页脚各一条发丝边, 只有正文滚动; 详情抽屉非模态。
+
+   ⚠️ 类名约定: ui-<原语>__<部位>; 变体一律走 data-* 属性
+      (全仓禁止 `--` 修饰符类名, 见 uxv7ClassNameGuard)。
+   ⚠️ 这里只放**原语自己的**规则; 页面专属样式仍归 styles/views/*.css。
+   ============================================================ */
+
+/* ---------- 页面容器: 留白走 --page-padding, 内容居中限宽 ---------- */
+.ui-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: var(--page-padding);
+}
+
+/* ---------- 卡片面板 ---------- */
+.ui-panel {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ---------- 页头 ---------- */
+.ui-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+.ui-page-header__main {
+  min-width: 0;
+}
+.ui-page-header__title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-display);
+  overflow-wrap: anywhere;
+}
+.ui-page-header__description {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.ui-page-header__actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* ---------- 工具栏 ---------- */
+.ui-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+}
+.ui-toolbar__filters {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.ui-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+/* ---------- 检索框 (宽度由 SearchInput 经 --ui-search-width 下发) ---------- */
+.ui-search {
+  width: var(--ui-search-width, 260px);
+}
+
+/* ---------- 数据表 ---------- */
+/* 模板表格的正文是 14 (DocCRM): 在原语内部把「表格字号档」指回正文档,
+   不动全站的 --text-table (存量密集表格仍是 12)。 */
+.ui-table {
+  --text-table: var(--text-base);
+
+  min-width: 0;
+}
+.ui-table .ant-table-thead > tr > th {
+  height: 48px;
+  padding-top: 0;
+  padding-bottom: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-display);
+  background: var(--bg-subtle);
+}
+.ui-table .ant-table-tbody > tr > td {
+  height: 60px;
+}
+.ui-table .ant-table-thead > tr > th:first-child,
+.ui-table .ant-table-tbody > tr > td:first-child {
+  padding-left: var(--space-6);
+}
+.ui-table .ant-table-thead > tr > th:last-child,
+.ui-table .ant-table-tbody > tr > td:last-child {
+  padding-right: var(--space-6);
+}
+.ui-table .ant-table-tbody > tr.ui-table-row-clickable > td {
+  cursor: pointer;
+}
+/* 深链落地的那一行: 品牌浅底 (与选中行同一档) */
+.ui-table .ant-table-tbody > tr.ui-table-row-highlighted > td {
+  background: var(--brand-light);
+}
+
+/* ---------- 状态标签 (浅底; 色档走 data-tone) ---------- */
+.ui-status {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: var(--leading-body);
+  white-space: nowrap;
+  background: var(--bg-hover);
+  border-radius: var(--radius-xs);
+}
+.ui-status[data-tone='primary'] {
+  color: var(--brand-text);
+  background: var(--brand-light);
+}
+.ui-status[data-tone='success'] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.ui-status[data-tone='warning'] {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+.ui-status[data-tone='danger'] {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* ---------- 表单栅格 ---------- */
+.ui-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--space-6);
+}
+.ui-form-grid[data-columns='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ui-form-grid__wide {
+  grid-column: 1 / -1;
+}
+
+/* ---------- 表单弹窗: 页头页脚固定, 只有正文滚动 ---------- */
+.ui-dialog .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-diffusion);
+}
+.ui-dialog .ant-modal-header {
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border-default);
+}
+.ui-dialog .ant-modal-close {
+  top: var(--space-4);
+  inset-inline-end: var(--space-4);
+}
+.ui-dialog .ant-modal-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-5) var(--space-6);
+  overflow: auto;
+}
+.ui-dialog .ant-modal-footer {
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--border-default);
+}
+.ui-dialog__body {
+  min-width: 0;
+}
+.ui-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* ---------- 详情抽屉 (非模态) ---------- */
+.ui-drawer .ant-drawer-header {
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border-default);
+}
+.ui-drawer .ant-drawer-body {
+  padding: var(--space-6);
+  background: var(--bg-canvas);
+}
+.ui-drawer .ant-drawer-footer {
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--border-default);
+}
+
+/* ---------- 分页 ---------- */
+.ui-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: var(--space-4);
+}
+.ui-panel .ui-pagination {
+  margin-top: 0;
+  padding: 0 var(--space-5) var(--space-4);
+}
+
+/* ============================================================
+   响应式 (刻度: 1350 / 900 / 768 / 480; 页面留白的降档由 --page-padding 承担)
+   ============================================================ */
+@media (max-width: 900px) {
+  /* 工具栏两槽各占一行; 检索框铺满 */
+  .ui-toolbar {
+    flex-wrap: wrap;
+  }
+  .ui-toolbar__filters {
+    flex-basis: 100%;
+  }
+  .ui-search {
+    flex: 1 1 100%;
+    width: auto;
+  }
+  .ui-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  /* 页头竖排: 操作靠左占满一行 */
+  .ui-page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ui-page-header__actions {
+    justify-content: flex-start;
+  }
+  /* 表格不再钉行高 (窄屏内容会换行), 改用上下留白 */
+  .ui-table .ant-table-thead > tr > th,
+  .ui-table .ant-table-tbody > tr > td {
+    height: auto;
+    padding-top: var(--space-3);
+    padding-bottom: var(--space-3);
+  }
+  .ui-pagination {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .ui-toolbar {
+    padding: var(--space-4);
+  }
+  .ui-dialog .ant-modal-header,
+  .ui-dialog .ant-modal-body,
+  .ui-dialog .ant-modal-footer {
+    padding: var(--space-4);
+  }
+  .ui-drawer .ant-drawer-header,
+  .ui-drawer .ant-drawer-body,
+  .ui-drawer .ant-drawer-footer {
+    padding: var(--space-4);
+  }
+}

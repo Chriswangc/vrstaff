@@ -56,6 +56,8 @@
   --brand-pressed: #104793;
   --brand-soft: rgba(23, 105, 224, 0.08);
   --brand-soft-hover: rgba(23, 105, 224, 0.14);
+  /* 品牌浅底 (DocCRM --td-brand-color-light): 浅底标签、选中行、菜单激活项 */
+  --brand-light: #EDF4FF;
   /* 链接 / 激活态文字: 同色相加深一档 (各表面 ≥ 5.8:1) */
   --brand-text: #1458C0;
   --brand-ring: rgba(23, 105, 224, 0.28);

@@ -303,6 +303,10 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     contentBg: t.bgCanvas,
     contentPadding: `${t.space2} ${t.space3}`,
   },
+  // 2026-12-21 页面模板 <Pagination> (列表页统一 20 / 50 / 100)
+  Pagination: {
+    itemActiveBg: t.bgActive,
+  },
 } as const
 
 /**

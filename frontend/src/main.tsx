@@ -39,6 +39,8 @@ import './styles/views/ops.css'
 import './styles/views/admin.css'
 import './styles/views/app.css'
 import './styles/views/settings.css'
+// ⭐ 2026-12-21 页面模板原语 (components/ui/*) 的样式层 —— 排在视图层之后
+import './styles/ui.css'
 // ⭐ 「计划步骤」卡的样式（**共享组件**：任务台 + 员工工作台两处都在用）
 //   ⇒ 功能级样式住 styles/ 顶层（与 office.css 同款），不属于任何一个视图。
 import './styles/plan-steps.css'
