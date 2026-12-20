@@ -23,10 +23,16 @@ import {
   ApiOutlined,
   AuditOutlined,
   CheckSquareOutlined,
+  DashboardOutlined,
   DeploymentUnitOutlined,
   ExperimentOutlined,
   FolderOutlined,
   ImportOutlined,
+  ContactsOutlined,
+  DollarOutlined,
+  FundOutlined,
+  ScheduleOutlined,
+  TeamOutlined,
   MessageOutlined,
   MonitorOutlined,
   PartitionOutlined,
@@ -39,10 +45,33 @@ export const SIDER_WIDTH = 232
 export const SIDER_COLLAPSED = 64
 
 export type View =
+  | 'workspace'     // 独立首页 · 工作台
+  | 'crm-leads'     // 客户经营 · 线索管理
+  | 'crm-lifecycle' // 客户经营 · 公海与去重
+  | 'crm-customers' // 客户经营 · 客户管理
+  | 'crm-contacts'  // 客户经营 · 联系人
+  | 'crm-activities'// 客户经营 · 跟进记录
+  | 'crm-opportunities' // 客户经营 · 商机管理
+  | 'crm-tasks'     // 客户经营 · 任务管理
   | 'chat'          // 文档与智能 · AI 工作台 (主管 + 专家轨迹)
   | 'tasks'         // 系统管理 · 智能体任务 (任务列表 + 动作账本详情)
   | 'approvals'     // 合同与回款 · 我的待审批 (审批中心)
+  | 'approvals-initiated' // 合同与回款 · 我发起的
+  | 'approvals-processed' // 合同与回款 · 我已处理的
+  | 'finance-quotes' // 合同与回款 · 报价管理
+  | 'finance-contracts' // 合同与回款 · 合同管理
+  | 'finance-payments' // 合同与回款 · 回款管理
+  | 'intelligence'  // 文档与智能 · 业务智能
+  | 'crm-graph'     // 文档与智能 · 业务关系图谱
+  | 'business-overview' // 经营分析 · 统一经营看板
+  | 'customer-success' // 客户运营 · 客户成功与续约
+  | 'service-tickets' // 客户运营 · 服务工单
+  | 'deliveries'    // 客户运营 · 交付项目
+  | 'audit-logs'    // 系统管理 · 操作审计
+  | 'graph-sync'    // 系统管理 · 图谱同步
   | 'devices'       // 设备运维 · 设备台账 (详情走 device 抽屉)
+  | 'ops-alarms'    // 设备运维 · 报警管理
+  | 'ops-work-orders' // 设备运维 · 检修工单
   | 'docs'          // 文档与智能 · 文档资料库
   | 'graph'         // 知识与语义 · 知识图谱
   | 'ontology'      // 知识与语义 · 本体契约 (对象/关系/约束/动作/状态)
@@ -65,11 +94,27 @@ export interface ViewDef {
    * ⭐ 与后端同口径: 后端按 require_permission(权限码) 判, 前端按同一个码。
    */
   requiresPermission?: string
+  /** 任一权限码命中即可进入（例如公海两种资源的选择性权限）。 */
+  anyPermissions?: string[]
   /** 页/抽屉标题; 缺省用 label */
   title?: string
 }
 
 export const VIEWS: Record<View, ViewDef> = {
+  workspace: {
+    label: '工作台',
+    icon: DashboardOutlined,
+    path: '/workspace',
+    title: '工作台',
+  },
+  // ---------- 客户经营 ----------
+  'crm-leads': { label: '线索管理', icon: FundOutlined, path: '/crm/leads', requiresPermission: 'crm:lead:read', title: '线索管理' },
+  'crm-lifecycle': { label: '公海与去重', icon: TeamOutlined, path: '/crm/lifecycle', anyPermissions: ['crm:customer:pool:read', 'crm:lead:pool:read'], title: '公海与去重' },
+  'crm-customers': { label: '客户管理', icon: ContactsOutlined, path: '/crm/customers', requiresPermission: 'crm:customer:read', title: '客户管理' },
+  'crm-contacts': { label: '联系人', icon: ContactsOutlined, path: '/crm/contacts', requiresPermission: 'crm:contact:read', title: '联系人' },
+  'crm-activities': { label: '跟进记录', icon: ScheduleOutlined, path: '/crm/activities', requiresPermission: 'crm:activity:read', title: '跟进记录' },
+  'crm-opportunities': { label: '商机管理', icon: FundOutlined, path: '/crm/opportunities', requiresPermission: 'crm:opportunity:read', title: '商机管理' },
+  'crm-tasks': { label: '任务管理', icon: CheckSquareOutlined, path: '/crm/tasks', requiresPermission: 'crm:task:read', title: '任务管理' },
   // ---------- 文档与智能 ----------
   chat: {
     label: 'AI 工作台',
@@ -92,6 +137,8 @@ export const VIEWS: Record<View, ViewDef> = {
     requiresPermission: 'equipment:read',
     title: '设备台账',
   },
+  'ops-alarms': { label: '报警管理', icon: MonitorOutlined, path: '/ops/alarms', requiresPermission: 'equipment:read', title: '报警管理' },
+  'ops-work-orders': { label: '检修工单', icon: ScheduleOutlined, path: '/ops/work-orders', requiresPermission: 'equipment:read', title: '检修工单' },
 
   // ---------- 知识与语义 ----------
   graph: {
@@ -137,6 +184,19 @@ export const VIEWS: Record<View, ViewDef> = {
     requiresPermission: 'action:approve',
     title: '审批中心',
   },
+  'approvals-initiated': { label: '我发起的', icon: AuditOutlined, path: '/approvals/initiated', requiresPermission: 'approval:initiated:read', title: '我发起的审批' },
+  'approvals-processed': { label: '我已处理的', icon: AuditOutlined, path: '/approvals/processed', requiresPermission: 'approval:processed:read', title: '我已处理的审批' },
+  'finance-quotes': { label: '报价管理', icon: DollarOutlined, path: '/finance/quotes', requiresPermission: 'crm:quote:read', title: '报价管理' },
+  'finance-contracts': { label: '合同管理', icon: DollarOutlined, path: '/finance/contracts', requiresPermission: 'crm:contract:read', title: '合同管理' },
+  'finance-payments': { label: '回款管理', icon: DollarOutlined, path: '/finance/payments', requiresPermission: 'crm:payment:read', title: '回款管理' },
+  intelligence: { label: '业务智能', icon: ExperimentOutlined, path: '/intelligence', requiresPermission: 'crm:intelligence:use', title: '业务智能' },
+  'crm-graph': { label: '业务关系图谱', icon: ApartmentOutlined, path: '/graph', requiresPermission: 'graph:read', title: '业务关系图谱' },
+  'business-overview': { label: '统一经营看板', icon: DashboardOutlined, path: '/business-overview', requiresPermission: 'bi:overview:read', title: '统一经营看板' },
+  'customer-success': { label: '客户成功与续约', icon: ContactsOutlined, path: '/customer-success', requiresPermission: 'ops:success:read', title: '客户成功与续约' },
+  'service-tickets': { label: '服务工单', icon: ScheduleOutlined, path: '/service/tickets', requiresPermission: 'ops:ticket:read', title: '服务工单' },
+  deliveries: { label: '交付项目', icon: DeploymentUnitOutlined, path: '/delivery', requiresPermission: 'ops:delivery:read', title: '交付项目' },
+  'audit-logs': { label: '操作审计', icon: AuditOutlined, path: '/admin/audit-logs', requiresPermission: 'system:audit:read', title: '操作审计' },
+  'graph-sync': { label: '图谱同步', icon: ApartmentOutlined, path: '/admin/graph', requiresPermission: 'graph:manage', title: '图谱同步' },
 
   // ---------- 系统管理 ----------
   tasks: {
@@ -178,9 +238,9 @@ export const VIEWS: Record<View, ViewDef> = {
 /**
  * 落地页 —— 登录后、以及「品牌位 / 无权限访问」的落点, **单一出处**。
  *
- * ⭐ 2026-12-21 S1: 工作台落地前的临时落点是 AI 工作台; S2 工作台上线后改为工作台。
+ * ⭐ 2026-12-21 S2: 工作台已上线，登录与无权限访问统一落这里。
  */
-export const LANDING_VIEW: View = 'chat'
+export const LANDING_VIEW: View = 'workspace'
 
 /** 管理页 (用户 / 团队 / 角色) 的页签 —— 同一个 View, 路径的最后一段就是页签名。 */
 export const ADMIN_TABS = ['users', 'teams', 'roles'] as const
@@ -249,9 +309,10 @@ export function viewPath(view: View): string {
  * ⭐ 与后端**同一个口径**: 没有这个权限码就看不见这个视图。
  */
 export function canSee(view: View, permissions: string[] | undefined): boolean {
-  const req = VIEWS[view].requiresPermission
-  if (!req) return true
-  return !!permissions?.includes(req)
+  const def = VIEWS[view]
+  if (def.anyPermissions?.length) return def.anyPermissions.some((code) => permissions?.includes(code))
+  if (!def.requiresPermission) return true
+  return !!permissions?.includes(def.requiresPermission)
 }
 
 /**

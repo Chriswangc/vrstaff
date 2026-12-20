@@ -1,0 +1,24 @@
+/** 报价 / 合同 / 回款 API。 */
+import { request } from './client'
+export interface FinanceRecord { id: string; [key: string]: unknown }
+export async function listFinance(kind: 'quotes' | 'contracts' | 'payments', page = 1) {
+  return request<{ items: FinanceRecord[]; total: number }>(`/finance/${kind}?page=${page}&page_size=20`)
+}
+export async function createFinance(kind: 'quotes' | 'contracts' | 'payments', data: Record<string, unknown>) {
+  return request<FinanceRecord>(`/finance/${kind}`, { method: 'POST', body: JSON.stringify(data) })
+}
+export async function updateFinance(kind: 'quotes' | 'contracts', id: string, data: Record<string, unknown>) {
+  return request<FinanceRecord>(`/finance/${kind}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) })
+}
+export async function deleteFinance(kind: 'quotes' | 'contracts' | 'payments', id: string) {
+  return request(`/finance/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+export async function submitFinance(kind: 'quotes' | 'contracts', id: string) {
+  return request<{ approval_id: string }>(`/finance/${kind}/${encodeURIComponent(id)}/submit`, { method: 'POST' })
+}
+export async function listContractItems(id: string) {
+  return request<{ items: Array<{ id: string; asset_no: string; description: string }> }>(`/finance/contracts/${encodeURIComponent(id)}/items`)
+}
+export async function addContractItem(id: string, assetNo: string) {
+  return request(`/finance/contracts/${encodeURIComponent(id)}/items`, { method: 'POST', body: JSON.stringify({ asset_no: assetNo }) })
+}

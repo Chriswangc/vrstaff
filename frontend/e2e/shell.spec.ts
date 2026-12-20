@@ -42,6 +42,7 @@ function faultReport(faults: PageFaults): string {
 }
 
 const ROUTES: Array<{ view: NavView; path: string; title: string }> = [
+  { view: 'workspace', path: '/workspace', title: '工作台' },
   { view: 'chat', path: '/ai', title: 'AI 工作台' },
   { view: 'docs', path: '/documents', title: '文档资料库' },
   { view: 'devices', path: '/ops/devices', title: '设备台账' },
@@ -61,12 +62,13 @@ const ROUTES: Array<{ view: NavView; path: string; title: string }> = [
 test.describe('一致化后的应用外壳', () => {
   test('五组当前菜单、顶栏与旧外壳清退', async ({ page }) => {
     await page.goto('/')
-    await expect(page).toHaveURL(/\/ai$/)
-    await expect(page.getByPlaceholder('输入您的问题...').first()).toBeVisible({ timeout: 20_000 })
+    await expect(page).toHaveURL(/\/workspace$/)
+    await expect(page.getByTestId('workspace-page')).toBeVisible({ timeout: 20_000 })
     await expect(page.getByTestId('app-sidebar')).toBeVisible()
-    await expect(page.getByTestId('app-header-title')).toHaveText('AI 工作台')
+    await expect(page.getByTestId('app-header-title')).toHaveText('工作台')
 
     for (const [id, title] of [
+      ['home', '工作台'],
       ['contracts', '合同与回款'],
       ['knowledge-ai', '文档与智能'],
       ['ops', '设备运维'],
@@ -89,7 +91,7 @@ test.describe('一致化后的应用外壳', () => {
   test('每个菜单项直达且刷新后保持，标题与选中项同步', async ({ page }) => {
     test.setTimeout(120_000)
     const faults = watchFaults(page)
-    await page.goto('/ai')
+    await page.goto('/workspace')
     await expect(page.getByTestId('app-sidebar')).toBeVisible({ timeout: 20_000 })
 
     for (const route of ROUTES) {

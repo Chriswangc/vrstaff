@@ -1,0 +1,131 @@
+"""
+模块名: modules.workspace.service
+作用: 聚合设备、报警、工单、任务与待审批，逐数据源隔离失败。
+对应 SPEC: specs/doccrm-alignment-refactor-spec.md · M09
+
+设计思路: 每个数据源独立 try/except；调用方得到 `sources[name].status`，
+失败时不会把空列表误写成 0。CRM 指标在 M11/M14 落地后由后续扩展补齐。
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from app.api.deps import UserContext
+
+ACTIVE_TASK_STATUSES = {
+    "PENDING",
+    "PLANNING",
+    "PLANNED",
+    "EXECUTING",
+    "WAITING_APPROVAL",
+    "VERIFYING",
+}
+
+
+def _source(fn: Callable[[], Any]) -> dict[str, Any]:
+    try:
+        return {"status": "ok", "data": fn()}
+    except Exception as exc:  # noqa: BLE001 - 单个面板失败不能拖垮整张工作台
+        return {"status": "error", "data": None, "error": str(exc)}
+
+
+def _equipment_source() -> dict[str, Any]:
+    from app.data import db
+
+    rows = db.list_equipment(limit=500)
+    states: Counter[str] = Counter()
+    for row in rows:
+        state = db.get_device_state(row["asset_no"])
+        states[str(state["state"]) if state else "unrecorded"] += 1
+    alarms = db.list_alarms(status="active", limit=500)
+    orders = db.list_work_orders(limit=500)
+    return {
+        "total": len(rows),
+        "by_state": dict(states),
+        "active_alarms": len(alarms),
+        "open_work_orders": sum(1 for order in orders if not order.get("closed_at")),
+    }
+
+
+def _visible_user_ids(user: UserContext) -> set[str]:
+    if not user.team_id:
+        return {user.id}
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        rows = conn.execute("SELECT id FROM users WHERE team_id = ?", (user.team_id,)).fetchall()
+        return {str(row[0]) for row in rows} | {user.id}
+    finally:
+        conn.close()
+
+
+def _tasks_source(user: UserContext, perspective: str) -> dict[str, Any]:
+    from app.agent.tasks import repo
+
+    rows = repo.list_tasks(limit=500)
+    if perspective == "self":
+        rows = [row for row in rows if str(row.get("created_by") or "") == user.id]
+    elif perspective == "team":
+        allowed = _visible_user_ids(user)
+        rows = [row for row in rows if str(row.get("created_by") or "") in allowed]
+    by_status = Counter(str(row.get("status") or "") for row in rows)
+    return {
+        "total": len(rows),
+        "active": sum(1 for row in rows if row.get("status") in ACTIVE_TASK_STATUSES),
+        "by_status": dict(by_status),
+        "recent": rows[:8],
+    }
+
+
+def _approvals_source(user: UserContext) -> dict[str, Any]:
+    from app.agent.tasks import repo
+
+    if "action:approve" not in user.permissions:
+        return {"pending": 0, "recent": []}
+    rows = repo.list_approvals(status="pending", limit=8)
+    return {
+        "pending": repo.count_approvals(status="pending"),
+        "recent": rows,
+    }
+
+
+def build_workspace(user: UserContext, perspective: str = "all") -> dict[str, Any]:
+    """返回工作台首版聚合；未知 perspective 由路由层校验为 422。"""
+    sources = {
+        "equipment": _source(_equipment_source),
+        "tasks": _source(lambda: _tasks_source(user, perspective)),
+        "approvals": _source(lambda: _approvals_source(user)),
+        "crm": _source(
+            lambda: __import__("app.modules.analytics.service", fromlist=["overview"]).overview(
+                user, perspective
+            )
+        ),
+    }
+    equipment = sources["equipment"]["data"] or {}
+    tasks = sources["tasks"]["data"] or {}
+    approvals = sources["approvals"]["data"] or {}
+    crm = sources["crm"]["data"] or {}
+    return {
+        "perspective": perspective,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "kpis": {
+            "equipment_total": equipment.get("total"),
+            "active_alarms": equipment.get("active_alarms"),
+            "open_work_orders": equipment.get("open_work_orders"),
+            "active_tasks": tasks.get("active"),
+            "pending_approvals": approvals.get("pending"),
+        },
+        "equipment": equipment,
+        "tasks": tasks,
+        "approvals": approvals,
+        "crm": crm,
+        "sources": {
+            name: {k: v for k, v in value.items() if k != "data"} for name, value in sources.items()
+        },
+        "crm_ready": sources["crm"]["status"] == "ok",
+    }

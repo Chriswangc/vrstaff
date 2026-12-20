@@ -159,6 +159,15 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     hoverBorderColor: t.brandHover,
     paddingBlock: px(t.space1),
   },
+  InputNumber: {
+    colorBgContainer: t.bgCanvas,
+    activeBorderColor: t.brand,
+    hoverBorderColor: t.brandHover,
+  },
+  Progress: {
+    defaultColor: t.brand,
+    remainingColor: t.bgHover,
+  },
   Button: {
     /* ⭐ DocCRM 对齐 (2026-12-21) · 动作按钮规范 (对应 --crm-brand-action-*):
          primary   = 实心品牌蓝 / 白字, hover 与 active **加深**一档

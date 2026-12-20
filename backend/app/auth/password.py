@@ -1,34 +1,34 @@
-"""
-================================================================
-密码哈希 + 校验 + 强度策略
-对应规约: specs/auth-permissions-spec.md 第 1.4 节
-================================================================
-设计思路:
-1. 不依赖 passlib（与 bcrypt 5.x 不兼容，会触发 __about__ AttributeError），
-   直接用 bcrypt 库，API 极简、行为一致。
-2. bcrypt 输出是 bytes，存 SQLite 时统一 decode 成 str（UTF-8）。
-3. 6 位最小长度策略——Demo 简化版，生产可加混合复杂度。
-================================================================
-"""
+"""密码哈希：新密码 Argon2id，存量 bcrypt 透明校验并升级。"""
+
+from __future__ import annotations
 
 import bcrypt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+
+_HASHER = PasswordHasher()
 
 
 def hash_password(plain: str) -> str:
-    """bcrypt 哈希明文密码, cost=12."""
+    """Argon2id 哈希明文密码。"""
     if not isinstance(plain, str):
         raise TypeError("password must be str")
-    salt = bcrypt.gensalt(rounds=12)
-    return bcrypt.hashpw(plain.encode("utf-8"), salt).decode("utf-8")
+    return _HASHER.hash(plain)
+
+
+def is_legacy_hash(hashed: str) -> bool:
+    return hashed.startswith(("$2a$", "$2b$", "$2y$"))
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    """校验明文与哈希是否匹配. 错误密码/格式异常返回 False, 不抛异常."""
+    """校验 Argon2id 或存量 bcrypt；错误密码与坏格式一律 False。"""
     if not plain or not hashed:
         return False
     try:
+        if hashed.startswith("$argon2"):
+            return _HASHER.verify(hashed, plain)
         return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
-    except (ValueError, TypeError):
+    except (VerifyMismatchError, VerificationError, InvalidHashError, ValueError, TypeError):
         return False
 
 

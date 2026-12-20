@@ -39,11 +39,11 @@ describe('登录与回跳纯规则', () => {
     expect(safeRedirect(null)).toBeNull()
   })
 
-  it('登录后回安全目标，否则去落地页 /ai', () => {
-    expect(landingPath()).toBe('/ai')
+  it('登录后回安全目标，否则去落地页 /workspace', () => {
+    expect(landingPath()).toBe('/workspace')
     expect(postLoginTarget('?redirect=%2Fops%2Fdevices')).toBe('/ops/devices')
-    expect(postLoginTarget('?redirect=https%3A%2F%2Fevil.example')).toBe('/ai')
-    expect(postLoginTarget('')).toBe('/ai')
+    expect(postLoginTarget('?redirect=https%3A%2F%2Fevil.example')).toBe('/workspace')
+    expect(postLoginTarget('')).toBe('/workspace')
   })
 
   it('loginPath 保留原路径与查询串', () => {
@@ -75,7 +75,7 @@ describe('路由守卫效果', () => {
     expect(screen.getByRole('button', { name: /登\s*录/ })).toBeTruthy()
   })
 
-  it('无权限访问 → 回 /ai，受保护内容不渲染', async () => {
+  it('无权限访问 → 回 /workspace，受保护内容不渲染', async () => {
     useAuthStore.setState({ user: { id: 'u1', username: 'viewer', roles: ['viewer'], permissions: [] } })
     render(
       <MemoryRouter initialEntries={['/ops/devices']}>
@@ -88,12 +88,12 @@ describe('路由守卫效果', () => {
               </PermissionRoute>
             }
           />
-          <Route path="/ai" element={<div data-testid="landing">AI 工作台</div>} />
+          <Route path="/workspace" element={<div data-testid="landing">工作台</div>} />
         </Routes>
         <LocationProbe />
       </MemoryRouter>,
     )
-    expect(screen.getByTestId('location').textContent).toBe('/ai')
+    expect(screen.getByTestId('location').textContent).toBe('/workspace')
     expect(screen.getByTestId('landing')).toBeTruthy()
     expect(screen.queryByTestId('secret-devices')).toBeNull()
   })

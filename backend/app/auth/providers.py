@@ -14,8 +14,13 @@ IdentityProvider 抽象 + LocalAuthProvider 实现
 from abc import ABC, abstractmethod
 from typing import Any
 
-from app.auth.password import verify_password
-from app.auth.user_repo import get_role_labels, get_user_by_username, get_user_roles
+from app.auth.password import hash_password, is_legacy_hash, verify_password
+from app.auth.user_repo import (
+    get_role_labels,
+    get_user_by_username,
+    get_user_roles,
+    update_password_hash,
+)
 from app.rbac import SYSTEM_ROLE_ID_TO_NAME, resolve_user_permissions
 
 
@@ -47,6 +52,8 @@ class LocalAuthProvider(IdentityProvider):
             return None
         if not verify_password(password, user["password_hash"]):
             return None
+        if is_legacy_hash(user["password_hash"]):
+            update_password_hash(user["id"], hash_password(password))
         role_ids = get_user_roles(user["id"])
         # 翻译为 RBAC 短名
         short_roles = [self._ROLE_ID_TO_SHORT.get(r, r) for r in role_ids]

@@ -153,6 +153,7 @@ async function tryRefresh(): Promise<boolean> {
     const data = await res.json()
     if (data.access_token) {
       localStorage.setItem(ACCESS_KEY, data.access_token)
+      if (data.refresh_token) localStorage.setItem(REFRESH_KEY, data.refresh_token)
       return true
     }
     return false
@@ -207,7 +208,10 @@ export async function currentUser() {
 /** 登出 */
 export async function logout() {
   try {
-    await request('/auth/logout', { method: 'POST' })
+    await request('/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refresh_token: getRefreshToken() }),
+    })
   } catch {
     // 即使服务端报错, 本地清 token
   }

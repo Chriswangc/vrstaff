@@ -34,6 +34,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 # Helpers
 # ============================================================
 
+
 def _gen_password(length: int = 16) -> str:
     """生成 16 位随机初始密码 (字母+数字)."""
     alphabet = string.ascii_letters + string.digits
@@ -157,6 +158,7 @@ def _ensure_tables():
        ⇒ 这里只留**业务数据**的 seed（默认团队 / 权限码 / 系统角色 / 角色-权限关联）。
     """
     from app.auth.user_repo import _ensure_user_roles_table, _ensure_users_table
+
     _ensure_users_table()
     c = _conn()
     try:
@@ -201,6 +203,40 @@ def _ensure_tables():
             ("perm_ontology_read", "ontology:read", "查看本体语义层", "ontology"),
             ("perm_ontology_manage", "ontology:manage", "编辑本体语义层", "ontology"),
         ]
+        # DocCRM 新权限码：目录必须与 rbac 常量同源（test_permission_catalog_parity）。
+        for _code in (
+            *(
+                f"crm:{resource}:{action}"
+                for resource in (
+                    "lead",
+                    "customer",
+                    "contact",
+                    "activity",
+                    "opportunity",
+                    "task",
+                    "quote",
+                    "contract",
+                    "payment",
+                )
+                for action in ("read", "create", "update", "delete")
+            ),
+            "crm:customer:pool:read",
+            "crm:lead:pool:read",
+            "crm:intelligence:use",
+            *(f"approval:{name}:read" for name in ("inbox", "initiated", "processed")),
+            "approval:quote:decide",
+            "approval:contract:decide",
+            "graph:read",
+            "graph:manage",
+            "bi:overview:read",
+            *(
+                f"ops:{resource}:{action}"
+                for resource in ("ticket", "delivery", "success")
+                for action in ("read", "create")
+            ),
+            "system:audit:read",
+        ):
+            perms.append((f"perm_{_code.replace(':', '_')}", _code, _code, _code.split(":", 1)[0]))
         perm_id_by_code: dict[str, str] = {}
         for pid, code, desc, cat in perms:
             perm_id_by_code[code] = pid
@@ -262,12 +298,14 @@ def _ensure_tables():
 
 def _now():
     from datetime import datetime
+
     return datetime.now(UTC).isoformat()
 
 
 # ============================================================
 # Schemas
 # ============================================================
+
 
 class CreateUserRequest(BaseModel):
     username: str
@@ -323,6 +361,7 @@ def seed_initial_admin() -> str | None:
     生产环境应在 start.sh / lifespan 中调用一次.
     """
     from app.auth.password import hash_password as _hp
+
     _ensure_tables()
     c = _conn()
     try:
@@ -331,8 +370,7 @@ def seed_initial_admin() -> str | None:
             return None
         # 确保 admin 角色 + team_default 团队存在
         c.execute(
-            "INSERT OR IGNORE INTO teams (id, name, description, created_at) "
-            "VALUES (?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO teams (id, name, description, created_at) VALUES (?, ?, ?, ?)",
             ("team_default", "默认团队", "默认全员团队", _now()),
         )
         c.execute(
@@ -374,11 +412,16 @@ def list_users(_: UserContext = Depends(require_permission("user:manage"))):
             roles = c.execute(
                 "SELECT role_id FROM user_roles WHERE user_id = ?", (r[0],)
             ).fetchall()
-            users.append({
-                "id": r[0], "username": r[1], "team_id": r[2],
-                "status": r[3], "must_change_password": bool(r[4]),
-                "roles": [x[0] for x in roles],
-            })
+            users.append(
+                {
+                    "id": r[0],
+                    "username": r[1],
+                    "team_id": r[2],
+                    "status": r[3],
+                    "must_change_password": bool(r[4]),
+                    "roles": [x[0] for x in roles],
+                }
+            )
         return {"users": users}
     finally:
         c.close()
@@ -390,8 +433,10 @@ def create_user(
     _: UserContext = Depends(require_permission("user:manage")),
 ):
     from app.auth.password import hash_password as _hp
+
     _ensure_tables()
     import uuid
+
     user_id = f"user_{uuid.uuid4().hex[:12]}"
     initial_pwd = _gen_password()
     c = _conn()
@@ -404,11 +449,18 @@ def create_user(
             c.execute(
                 "INSERT INTO users (id, username, password_hash, must_change_password, "
                 "team_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (user_id, req.username, _hp(initial_pwd),
-                 # ⚠️ PG 的 must_change_password 是 boolean —— 必须写 True/False,
-                 #   写 1/0 会被 PG 拒（integer 塞不进 boolean 列）。
-                 bool(req.must_change_password),
-                 req.team_id, "active", _now(), _now()),
+                (
+                    user_id,
+                    req.username,
+                    _hp(initial_pwd),
+                    # ⚠️ PG 的 must_change_password 是 boolean —— 必须写 True/False,
+                    #   写 1/0 会被 PG 拒（integer 塞不进 boolean 列）。
+                    bool(req.must_change_password),
+                    req.team_id,
+                    "active",
+                    _now(),
+                    _now(),
+                ),
             )
         except dbx.IntegrityError:
             raise HTTPException(status_code=409, detail="Username already exists") from None
@@ -524,6 +576,7 @@ def reset_password(
 ):
     _ensure_tables()
     from app.auth.password import hash_password as _hp
+
     c = _conn()
     try:
         # ⚠️ 对不存在的用户不能还给他一个初始密码 —— 那是给幽灵发凭证:
@@ -545,6 +598,7 @@ def reset_password(
 # ============================================================
 # Role / Permission management (需要 role:manage)
 # ============================================================
+
 
 def _validate_permission_ids(c: dbx.Connection, permission_ids: list[str]) -> None:
     """校验 permission_id 都真实存在于 permissions 表.
@@ -583,11 +637,15 @@ def list_roles(_: UserContext = Depends(require_permission("role:manage"))):
                     (r[0],),
                 ).fetchall()
                 codes = [p[0] for p in perms]
-            result.append({
-                "id": r[0], "name": r[1], "description": r[2],
-                "is_system": bool(r[3]),
-                "permissions": codes,
-            })
+            result.append(
+                {
+                    "id": r[0],
+                    "name": r[1],
+                    "description": r[2],
+                    "is_system": bool(r[3]),
+                    "permissions": codes,
+                }
+            )
         return {"roles": result}
     finally:
         c.close()
@@ -600,6 +658,7 @@ def create_role(
 ):
     _ensure_tables()
     import uuid
+
     role_id = f"role_{uuid.uuid4().hex[:12]}"
     c = _conn()
     try:
@@ -640,7 +699,8 @@ def update_role(
             raise HTTPException(status_code=409, detail="Cannot rename system role")
         if req.name is not None:
             c.execute(
-                "UPDATE roles SET name = ? WHERE id = ?", (req.name, role_id),
+                "UPDATE roles SET name = ? WHERE id = ?",
+                (req.name, role_id),
             )
         if req.description is not None:
             c.execute(
@@ -703,8 +763,7 @@ def list_permissions(_: UserContext = Depends(require_permission("role:manage"))
         ).fetchall()
         return {
             "permissions": [
-                {"id": r[0], "code": r[1], "description": r[2], "category": r[3]}
-                for r in rows
+                {"id": r[0], "code": r[1], "description": r[2], "category": r[3]} for r in rows
             ]
         }
     finally:
@@ -714,6 +773,7 @@ def list_permissions(_: UserContext = Depends(require_permission("role:manage"))
 # ============================================================
 # Team management (需要 team:manage)
 # ============================================================
+
 
 @router.get("/teams", response_model=dict)
 def list_teams(_: UserContext = Depends(require_permission("team:manage"))):
@@ -733,6 +793,7 @@ def create_team(
 ):
     _ensure_tables()
     import uuid
+
     team_id = f"team_{uuid.uuid4().hex[:12]}"
     c = _conn()
     try:

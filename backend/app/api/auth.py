@@ -12,15 +12,12 @@
 ================================================================
 """
 
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.api.deps import UserContext, get_current_user
 from app.auth.jwt_handler import (
-    decode_token,
     issue_access_token,
-    issue_refresh_token,
 )
 from app.auth.password import (
     hash_password,
@@ -28,6 +25,7 @@ from app.auth.password import (
     verify_password,
 )
 from app.auth.providers import LocalAuthProvider
+from app.auth.rate_limit import check_login_rate
 from app.auth.user_repo import (
     get_role_labels,
     get_user_by_username,
@@ -40,6 +38,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 # ============================================================
 # Request / Response schemas
 # ============================================================
+
 
 class LoginRequest(BaseModel):
     username: str
@@ -79,19 +78,33 @@ class LoginResponse(BaseModel):
 
 class RefreshResponse(BaseModel):
     access_token: str
+    refresh_token: str
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None
 
 
 # ============================================================
 # Endpoints
 # ============================================================
 
+
 @router.post("/login", response_model=LoginResponse)
-def login(req: LoginRequest):
-    """本地账号密码登录. 返回 access + refresh JWT."""
+def login(req: LoginRequest, request: Request):
+    """本地账号密码登录；refresh 为服务端可轮换的不透明随机值。"""
+    ip = request.client.host if request.client else "unknown"
+    if not check_login_rate(req.username, ip):
+        raise HTTPException(status_code=429, detail="登录尝试过多，请稍后再试")
     provider = LocalAuthProvider()
     user = provider.authenticate(req.username, req.password)
     if user is None:
-        # 审计 + 401
+        try:
+            from app.modules.logging.audit import audit
+
+            audit.record("", "auth.login", "user", req.username, "FAILURE")
+        except Exception:  # noqa: BLE001 - 审计不可用不改变认证结论
+            pass
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
@@ -101,10 +114,9 @@ def login(req: LoginRequest):
         username=user["username"],
         roles=user["roles"],
     )
-    refresh_token = issue_refresh_token(
-        user_id=user["id"],
-        username=user["username"],
-    )
+    from app.modules.auth import token_service
+
+    refresh_token = token_service.issue(user["id"])
     return LoginResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -145,21 +157,32 @@ def me(user: UserContext = Depends(get_current_user)):
 
 @router.post("/refresh", response_model=RefreshResponse)
 def refresh(req: RefreshRequest):
-    """用 refresh token 换新 access token."""
+    """轮换 refresh token：旧值立即失效；重用旧值会吊销整个令牌族。"""
+    from app.modules.auth.token_service import RefreshInvalid, RefreshReuseDetected, rotate
+
     try:
-        payload = decode_token(req.refresh_token)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token",
-        ) from None
-    if payload.get("type") != "refresh":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not a refresh token",
-        )
+        rotated = rotate(req.refresh_token)
+    except RefreshReuseDetected as exc:
+        try:
+            from app.modules.logging.audit import audit
+
+            audit.record("", "auth.refresh.reuse_detected", "refresh_token", "", "FAILURE")
+        except Exception:  # noqa: BLE001
+            pass
+        raise HTTPException(status_code=401, detail="Refresh token reuse detected") from exc
+    except RefreshInvalid as exc:
+        raise HTTPException(status_code=401, detail="Invalid refresh token") from exc
     # 重新查 user 确认 status=active
-    user = get_user_by_username(payload.get("username", ""))
+    from app.storage import dbx
+
+    conn = dbx.connect()
+    try:
+        row = conn.execute(
+            "SELECT username FROM users WHERE id = ?", (rotated["user_id"],)
+        ).fetchone()
+    finally:
+        conn.close()
+    user = get_user_by_username(row[0]) if row else None
     if not user or user["status"] != "active":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -179,7 +202,7 @@ def refresh(req: RefreshRequest):
         username=user["username"],
         roles=roles,
     )
-    return RefreshResponse(access_token=access_token)
+    return RefreshResponse(access_token=access_token, refresh_token=rotated["refresh_token"])
 
 
 @router.post("/change-password")
@@ -208,7 +231,16 @@ def change_password(
 
 
 @router.post("/logout")
-def logout(user: UserContext = Depends(get_current_user)):
-    """登出: 仅审计, 前端清 localStorage tokens. 无服务端强制失效."""
-    # 真实生产可写 audit_log + (可选) 服务端黑名单
+def logout(req: LogoutRequest | None = None, user: UserContext = Depends(get_current_user)):
+    """登出并吊销当前 refresh token 族。"""
+    if req and req.refresh_token:
+        from app.modules.auth.token_service import revoke
+
+        revoke(req.refresh_token)
+    try:
+        from app.modules.logging.audit import audit
+
+        audit.record(user.id, "auth.logout", "user", user.id, "SUCCESS")
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True}

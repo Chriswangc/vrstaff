@@ -68,6 +68,28 @@
   font-size: var(--text-sm);
 }
 
+.workspace-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-status-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+}
+
+.workspace-status-list strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
 .ops-cell-text {
   color: var(--text-primary);
 }

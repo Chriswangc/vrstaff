@@ -20,10 +20,17 @@ import {
 } from '../src/views'
 
 const EXPECTED_VIEWS: View[] = [
+  'workspace',
+  'crm-leads', 'crm-lifecycle', 'crm-customers', 'crm-contacts', 'crm-activities', 'crm-opportunities', 'crm-tasks',
   'chat',
   'tasks',
   'approvals',
+  'approvals-initiated', 'approvals-processed',
+  'finance-quotes', 'finance-contracts', 'finance-payments',
   'devices',
+  'ops-alarms', 'ops-work-orders',
+  'intelligence', 'crm-graph', 'business-overview', 'customer-success', 'service-tickets', 'deliveries',
+  'audit-logs', 'graph-sync',
   'docs',
   'graph',
   'ontology',
@@ -37,7 +44,7 @@ const EXPECTED_VIEWS: View[] = [
 ]
 
 describe('页面登记表', () => {
-  it('恰好覆盖现有 14 个页面', () => {
+  it('恰好覆盖现有 35 个页面', () => {
     expect(Object.keys(VIEWS).sort()).toEqual([...EXPECTED_VIEWS].sort())
   })
 
@@ -51,9 +58,9 @@ describe('页面登记表', () => {
     expect(new Set(paths).size).toBe(paths.length)
   })
 
-  it('S1 落地页是 AI 工作台，侧栏宽度为 232 / 64', () => {
-    expect(LANDING_VIEW).toBe('chat')
-    expect(viewPath(LANDING_VIEW)).toBe('/ai')
+  it('S2 落地页是工作台，侧栏宽度为 232 / 64', () => {
+    expect(LANDING_VIEW).toBe('workspace')
+    expect(viewPath(LANDING_VIEW)).toBe('/workspace')
     expect(SIDER_WIDTH).toBe(232)
     expect(SIDER_COLLAPSED).toBe(64)
   })

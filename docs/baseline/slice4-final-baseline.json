@@ -6,15 +6,24 @@
     "lines": 3838
   },
   "backend_unit": {
-    "cases": 3828,
+    "cases": 3884,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
-    "files": 359,
-    "lines": 87356
+    "files": 363,
+    "lines": 87685
   },
   "domain_literals": {
-    "details": [],
-    "files": 0,
-    "hits": 0
+    "details": [
+      {
+        "file": "app/modules/customer_ops/service.py",
+        "literal": "work_order_ops"
+      },
+      {
+        "file": "app/modules/ops/service.py",
+        "literal": "work_order_ops"
+      }
+    ],
+    "files": 2,
+    "hits": 2
   },
   "eval_suites": {
     "answer_text_pack": 14,
@@ -22,12 +31,12 @@
   },
   "frontend_e2e": {
     "files": 15,
-    "lines": 2743
+    "lines": 2746
   },
   "frontend_unit": {
-    "files": 104,
-    "lines": 18325,
-    "static_cases": 867
+    "files": 105,
+    "lines": 18412,
+    "static_cases": 870
   },
   "judgment_layer": {
     "product_lines": 0,

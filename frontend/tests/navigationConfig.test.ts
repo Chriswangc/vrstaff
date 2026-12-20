@@ -9,17 +9,21 @@ import { VIEWS, viewPath, type View } from '../src/views'
 const ALL_VIEWS = Object.keys(VIEWS) as View[]
 
 describe('主导航声明', () => {
-  it('分组与顺序固定为当前已接入的五个业务组', () => {
+  it('分组与顺序为工作台 + 八个业务组', () => {
     expect(NAVIGATION_GROUPS.map((group) => group.label)).toEqual([
+      '',
+      '客户经营',
       '合同与回款',
       '文档与智能',
+      '经营分析',
+      '客户运营',
       '设备运维',
       '知识与语义',
       '系统管理',
     ])
   })
 
-  it('14 个现有页面每个恰好出现一次，没有死入口', () => {
+  it('35 个现有页面每个恰好出现一次，没有死入口', () => {
     const listed = NAVIGATION_GROUPS.flatMap((group) => group.items)
     expect(new Set(listed).size).toBe(listed.length)
     expect([...listed].sort()).toEqual([...ALL_VIEWS].sort())
@@ -38,8 +42,8 @@ describe('主导航声明', () => {
 describe('权限过滤', () => {
   it('只给设备权限时只剩设备组和机理入口，且不保留空分组', () => {
     const groups = visibleNavigation(['equipment:read'])
-    expect(groups.map((group) => group.id)).toEqual(['knowledge-ai', 'ops', 'semantics', 'system'])
-    expect(groups.find((group) => group.id === 'ops')?.items.map((item) => item.view)).toEqual(['devices'])
+    expect(groups.map((group) => group.id)).toEqual(['home', 'knowledge-ai', 'ops', 'semantics', 'system'])
+    expect(groups.find((group) => group.id === 'ops')?.items.map((item) => item.view)).toEqual(['devices', 'ops-alarms', 'ops-work-orders'])
     expect(groups.find((group) => group.id === 'semantics')?.items.map((item) => item.view)).toEqual([
       'graph',
       'mechanism',
@@ -48,7 +52,7 @@ describe('权限过滤', () => {
 
   it('只给 ontology:read 时只显示语义组中的两个页面', () => {
     const groups = visibleNavigation(['ontology:read'])
-    expect(groups.map((group) => group.id)).toEqual(['knowledge-ai', 'semantics', 'system'])
+    expect(groups.map((group) => group.id)).toEqual(['home', 'knowledge-ai', 'semantics', 'system'])
     expect(groups.find((group) => group.id === 'semantics')?.items.map((item) => item.view)).toEqual([
       'graph',
       'ontology',
@@ -58,7 +62,7 @@ describe('权限过滤', () => {
 
   it('什么权限都没有时仍保留免权限页面，受保护入口全部隐藏', () => {
     const visible = visibleNavigation([]).flatMap((group) => group.items.map((item) => item.view))
-    expect(visible).toEqual(['chat', 'docs', 'graph', 'settings', 'extensions'])
+    expect(visible).toEqual(['workspace', 'chat', 'docs', 'graph', 'settings', 'extensions'])
   })
 
   it('管理页按 role:manage 出现', () => {

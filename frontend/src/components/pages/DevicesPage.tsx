@@ -68,6 +68,11 @@ export default function DevicesPage() {
     void load()
   }, [load])
 
+  useEffect(() => {
+    const detail = new URLSearchParams(window.location.search).get('detail')
+    if (detail) openDrawer('device', { assetNo: detail })
+  }, [openDrawer])
+
   const phase = fetchPhase({ loading, error, count: rows.length })
 
   return (
@@ -125,7 +130,12 @@ export default function DevicesPage() {
             pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
             scroll={{ x: 'max-content' }}
             onRow={(record) => ({
-              onClick: () => openDrawer('device', { assetNo: record.asset_no }),
+              onClick: () => {
+                const url = new URL(window.location.href)
+                url.searchParams.set('detail', record.asset_no)
+                window.history.replaceState({}, '', `${url.pathname}${url.search}`)
+                openDrawer('device', { assetNo: record.asset_no })
+              },
             })}
             rowClassName="ops-row-clickable"
             locale={{

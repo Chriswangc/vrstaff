@@ -23,7 +23,7 @@ from typing import Any
 from jose import JWTError, jwt
 
 # 2h access token, 30d refresh token (Demo 简化策略)
-ACCESS_TOKEN_EXPIRE_SECONDS = 2 * 60 * 60
+ACCESS_TOKEN_EXPIRE_SECONDS = 30 * 60
 REFRESH_TOKEN_EXPIRE_SECONDS = 30 * 24 * 60 * 60
 
 ALGORITHM = "HS256"
@@ -33,7 +33,9 @@ JWT_SECRET_MIN_LENGTH = 32
 _KNOWN_PLACEHOLDERS = {
     "dev-secret-key-change-in-production",
     "replace-me-with-python-secrets-token-urlsafe-32-output",
-    "change-me", "your-secret-key", "changeme",
+    "change-me",
+    "your-secret-key",
+    "changeme",
 }
 
 
@@ -58,26 +60,26 @@ def _get_secret_key() -> str:
         raise RuntimeError(
             f"JWT_SECRET_KEY 长度不足 (当前 {len(secret)} 字节, 要求 ≥ "
             f"{JWT_SECRET_MIN_LENGTH} 字节 / 256 位). "
-            "生成方式: python -c \"import secrets; print(secrets.token_urlsafe(32))\""
+            '生成方式: python -c "import secrets; print(secrets.token_urlsafe(32))"'
         )
     if secret.lower() in _KNOWN_PLACEHOLDERS:
         raise RuntimeError(
-            "JWT_SECRET_KEY 是已公开的占位符 (从 git 历史泄露), "
-            "必须更换为随机强密钥。"
+            "JWT_SECRET_KEY 是已公开的占位符 (从 git 历史泄露), 必须更换为随机强密钥。"
         )
     return secret
 
 
 def issue_access_token(user_id: str, username: str, roles: list[str]) -> str:
-    """签发 access token (2h 过期)."""
+    """签发 access token（默认 30 分钟，可由 JWT_ACCESS_TTL_SECONDS 覆盖）。"""
     now = int(time.time())
+    ttl = int(os.getenv("JWT_ACCESS_TTL_SECONDS", str(ACCESS_TOKEN_EXPIRE_SECONDS)))
     payload = {
         "user_id": user_id,
         "username": username,
         "roles": roles,
         "type": "access",
         "iat": now,
-        "exp": now + ACCESS_TOKEN_EXPIRE_SECONDS,
+        "exp": now + ttl,
     }
     return jwt.encode(payload, _get_secret_key(), algorithm=ALGORITHM)
 

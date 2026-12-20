@@ -5,7 +5,7 @@
  * 徽标遵守「取不到 ≠ 0」：加载失败显示问号，不静默消失。
  */
 
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BellOutlined } from '@ant-design/icons'
 import CountBadge, { UnknownCountBadge } from '../CountBadge'
 import { useChatStore } from '../../stores/chat'
@@ -15,6 +15,7 @@ import {
   pendingApprovalCount,
   pendingApprovalUnavailable,
 } from '../../stores/workforce'
+import { unreadNotificationCount } from '../../api/notifications'
 
 export default function NotificationBell() {
   const isStreaming = useChatStore((s) => s.isStreaming)
@@ -24,10 +25,23 @@ export default function NotificationBell() {
   const loadApprovals = useWorkforceStore((s) => s.loadApprovals)
   const badgeCount = useWorkforceStore(pendingApprovalCount)
   const unavailable = useWorkforceStore(pendingApprovalUnavailable)
+  const [unread, setUnread] = useState<number | null>(null)
 
   useEffect(() => {
     void loadApprovals()
   }, [loadApprovals])
+
+  useEffect(() => {
+    let alive = true
+    const refresh = () => {
+      void unreadNotificationCount()
+        .then((result) => { if (alive) setUnread(result.unread) })
+        .catch(() => { /* 站内消息不可用时保留旧值，不把取不到伪装成 0 */ })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 30_000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [])
 
   const open = drawerKind === 'notification'
   const toggle = useCallback(() => {
@@ -39,7 +53,10 @@ export default function NotificationBell() {
     openDrawer('notification')
   }, [open, loadApprovals, openDrawer, closeDrawer])
 
-  const label = unavailable
+  const displayCount = unread ?? badgeCount
+  const label = unread != null
+    ? `通知，${unread} 条未读`
+    : unavailable
     ? '通知，待审批数取不到'
     : badgeCount != null
       ? `通知，待审批 ${badgeCount}`
@@ -60,7 +77,7 @@ export default function NotificationBell() {
           <BellOutlined />
         </UnknownCountBadge>
       ) : (
-        <CountBadge count={badgeCount ?? 0} size="small" offset={[-2, 2]}>
+        <CountBadge count={displayCount ?? 0} size="small" offset={[-2, 2]}>
           <BellOutlined />
         </CountBadge>
       )}

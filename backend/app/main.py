@@ -720,6 +720,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+from app.modules.common.errors import ApiError, api_error_handler
+
+app.add_exception_handler(ApiError, api_error_handler)
+
 # ============================================================
 # CORS 中间件 — 允许前端跨域访问
 # ============================================================
@@ -939,6 +943,12 @@ app.include_router(operations_api.router)
 app.include_router(profile_api.router)
 # Super-agent 运行时开关 (specs/super-agent-alignment-spec.md §2)
 app.include_router(settings_api.router)
+
+# DocCRM 对齐后的业务模块（M03 起由注册表统一挂载）
+from app.module_registry import module_routers
+
+for _module_router in module_routers():
+    app.include_router(_module_router)
 
 
 # ============================================================

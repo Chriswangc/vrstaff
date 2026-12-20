@@ -11,6 +11,7 @@ import { expect, type Page } from '@playwright/test'
 export const NARROW_BREAKPOINT = 768
 
 const NAV_VIEWS = [
+  'workspace',
   'chat',
   'tasks',
   'approvals',

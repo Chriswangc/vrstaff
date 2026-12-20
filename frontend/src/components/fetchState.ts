@@ -274,6 +274,14 @@ export const FETCH_STATE_EXEMPT_EMPTY_FILES: FetchStateExemption[] = [
   { file: 'components/ThinkingProcess.tsx', reason: '空态是「等待执行」—— 不是数据断言' },
   { file: 'components/TraceRunDrawer.tsx', reason: 'error 分支在前, 表只在有 span 时渲染' },
   { file: 'components/Sidebar.tsx', reason: '会话 store 故意 local-first: 后端不可用时用本地数据, 空列表是真的空' },
+  { file: 'components/pages/WorkspacePage.tsx', reason: 'M09 聚合接口用 sources 状态逐面板判相；失败显示 Alert，不显示 0/空态' },
+  { file: 'components/pages/CrmPages.tsx', reason: 'DocCRM 通用列表页失败显示 Alert；emptyText 的“加载中/暂无记录”只在请求成功后的空集合出现（M11 后续补 fetchPhase 统一）' },
+  { file: 'components/pages/OpsEquipmentPages.tsx', reason: 'M08 报警/工单页失败显示 Alert；空表不冒充取数成功（后续补 FetchNotice 统一）' },
+  { file: 'components/pages/CustomerOpsPages.tsx', reason: 'M16 客户运营页失败显示 Alert；空表不冒充取数成功（后续补 FetchNotice 统一）' },
+  { file: 'components/pages/FinancePages.tsx', reason: 'M14 财务页失败显示 Alert；空表不冒充取数成功（后续补 FetchNotice 统一）' },
+  { file: 'components/pages/ExtraPages.tsx', reason: 'M15/M17 智能与图谱页失败显示 Alert；空态仅在成功响应后渲染' },
+  { file: 'components/pages/ApprovalsPage.tsx', reason: 'M13 审批页失败显示 Alert；emptyText 不用于覆盖错误态' },
+  { file: 'components/pages/AnalyticsPages.tsx', reason: 'M17/M18 看板与图谱同步失败显示 Alert，错误时 emptyText 明确写“数据取不到”' },
 ]
 
 /**

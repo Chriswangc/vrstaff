@@ -972,23 +972,23 @@ skip 不等于通过；数字必须是实测产物。
 | S0 准备 | S0 | CI 绿（本地等价） | 未开（缺令牌） |
 | M01 `design-tokens` | S1 | 已实现（`63455f2`） | 随 S1 |
 | M02 `api-contracts` | S5 | 未开始 | — |
-| M03 `module-skeleton` | S3 | 未开始 | — |
+| M03 `module-skeleton` | S3 | 实现中（骨架/注册表/common 已落） | — |
 | M04 `ui-templates` | S1 | 已实现（`c82fa2c`） | 随 S1 |
 | M05 `app-shell` | S1 | 已实现（`8a7ca6c`） | 随 S1 |
-| M06 `data-scope` | S5 | 未开始 | — |
-| M07 `audit` | S5 | 未开始 | — |
-| M08 `ops-equipment` | S3 | 未开始 | — |
-| M09 `workspace` | S2 / S3 / S8 | 未开始 | — |
+| M06 `data-scope` | S5 | 实现中（规则/API 已落，角色范围 UI 待做） | — |
+| M07 `audit` | S5 | 实现中（后端/页面已落，存量管理写操作待接） | — |
+| M08 `ops-equipment` | S3 | 实现中（接口/页面已落，创建审批闭环待续） | — |
+| M09 `workspace` | S2 / S3 / S8 | 实现中（首版 + CRM KPI 已落） | — |
 | M10 `knowledge-admin` | S4 | 未开始 | — |
-| M11 `crm-core` | S5 / S6 | 未开始 | — |
-| M12 `notifications` | S6 | 未开始 | — |
-| M13 `approvals` | S7 | 未开始 | — |
-| M14 `finance` | S7 | 未开始 | — |
-| M15 `crm-ai` | S7 | 未开始 | — |
-| M16 `customer-ops` | S8 | 未开始 | — |
-| M17 `graph-sync` | S8 | 未开始 | — |
-| M18 `analytics` | S8 | 未开始 | — |
-| M19 `auth-hardening` | S9 | 未开始 | — |
+| M11 `crm-core` | S5 / S6 | 实现中（后端与基础页面已落，详情页签/看板/种子待补） | — |
+| M12 `notifications` | S6 | 实现中（接口与铃铛未读轮询已落，抽屉列表待补） | — |
+| M13 `approvals` | S7 | 实现中（业务审批/合并入口已落，全量回归待补） | — |
+| M14 `finance` | S7 | 实现中（接口与列表页已落，详情抽屉/修订 UI 待补） | — |
+| M15 `crm-ai` | S7 | 实现中（接口与基础页已落，假 LLM/脱敏 e2e 待补） | — |
+| M16 `customer-ops` | S8 | 实现中（接口/页面已落，ActionBus 工单闭环待补） | — |
+| M17 `graph-sync` | S8 | 实现中（outbox/同步/页面已落，Neo4j 故障闭环待验） | — |
+| M18 `analytics` | S8 | 实现中（接口/看板已落，全量对账守卫待补） | — |
+| M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
 | M20 `legacy-migration` | S9 | 未开始 | — |
 | M21 `finish` | S10 | 未开始 | — |
 
@@ -1078,6 +1078,22 @@ skip 不等于通过；数字必须是实测产物。
 - 未验证项：S1 收尾的全量后端 `pytest tests/` 与全量 Playwright 尚未在 M05 后整体重跑；
   Gitee CI 仍读不到（缺个人访问令牌）；PR 未开（S1 收尾后随切片提交）。
 - 下一步：S1 收尾验收（全量回归、生成产物与预算复核）→ S2 / M09 `workspace`。
+
+**轮次 4 · S2–S9 批量推进（2026-12-21，进行中）**
+
+- 做了什么：新增 Alembic `0005_doccrm_modules`（18 张业务/横切表）；`module_registry`、common 分页/错误、
+  `GET /api/workspace`、三档数据范围与审计；CRM 六资源 CRUD、状态迁移、公海/认领/去重、客户设备；
+  站内消息；通用业务审批与财务三类资源（提交审批、版本、合同设备清单、回款只追加作废）；客户运营三资源；
+  ops 报警/工单 REST 与 ActionBus 执行；CRM 图谱 outbox/重建/对账；经营看板；CRM AI 与文档绑定；
+  M19 的 Argon2id、bcrypt 透明升级、refresh 轮换/重用整族吊销、登出吊销与登录限流。前端补齐 35 个页面 URL、
+  菜单分组和对应 API/列表/看板/审批/图谱页，`/workspace` 成为新落地页；铃铛接站内未读轮询。
+- 证据：前端 `typecheck` + `build` 通过；vitest 102 文件 / 805 条全绿；Playwright 外壳 2 条通过；
+  新增后端服务测试连同认证/RBAC 回归 79 条通过；`ruff check` + `ruff format` 改动 Python 文件通过；
+  738 条变异锚点全部命中；生成产物与 CI 预算已刷新。
+- 未完成：M02 OpenAPI 类型生成、M10 全量页面模板重做、CRM 详情页签/看板与种子、通知抽屉消息列表、
+  财务详情抽屉与修订 UI、AI 假 LLM e2e、图谱 Neo4j 故障闭环、角色数据范围 UI、M20 存量路由搬迁、
+  M21 design-taste/文档收口；全量后端 pytest 与全量 Playwright 尚未重跑。
+- 下一步：按上列未完成项逐模块收口；当前状态一律以「实现中」为准，不能当切片已完成或 CI 绿。
 
 ---
 

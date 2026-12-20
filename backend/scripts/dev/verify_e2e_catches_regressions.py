@@ -7154,7 +7154,7 @@ def _now() -> datetime:
             # ⭐ 前端: canSee 拿角色名去比权限码 ⇒ 权限码永远匹配不上。
             r"[8-O] canSee 拿角色名比权限码(那个视图永远看不见)",
             BACKEND_ROOT.parent / "frontend" / "src" / "views.ts",
-            r"^([ \t]+)return !!permissions\?\.includes\(req\)$",
+            r"^([ \t]+)return !!permissions\?\.includes\(def\.requiresPermission\)$",
             r"\1return !!permissions?.includes('admin')  // 变异: 拿角色名比权限码",
             ["tests/permissionVisibility.test.tsx"],
         ),

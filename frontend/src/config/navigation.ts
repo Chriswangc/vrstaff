@@ -27,9 +27,13 @@ export interface NavigationGroup {
 
 /** 已接入路由的菜单。后续切片新增页面时在对应位置追加视图 id。 */
 export const NAVIGATION_GROUPS: NavigationGroupDef[] = [
-  { id: 'contracts', label: '合同与回款', items: ['approvals'] },
-  { id: 'knowledge-ai', label: '文档与智能', items: ['chat', 'docs'] },
-  { id: 'ops', label: '设备运维', items: ['devices'] },
+  { id: 'home', label: '', items: ['workspace'] },
+  { id: 'crm', label: '客户经营', items: ['crm-leads', 'crm-lifecycle', 'crm-customers', 'crm-contacts', 'crm-activities', 'crm-opportunities', 'crm-tasks'] },
+  { id: 'contracts', label: '合同与回款', items: ['finance-quotes', 'finance-contracts', 'finance-payments', 'approvals', 'approvals-initiated', 'approvals-processed'] },
+  { id: 'knowledge-ai', label: '文档与智能', items: ['chat', 'docs', 'intelligence', 'crm-graph'] },
+  { id: 'analytics', label: '经营分析', items: ['business-overview'] },
+  { id: 'customer-ops', label: '客户运营', items: ['customer-success', 'service-tickets', 'deliveries'] },
+  { id: 'ops', label: '设备运维', items: ['devices', 'ops-alarms', 'ops-work-orders'] },
   {
     id: 'semantics',
     label: '知识与语义',
@@ -38,7 +42,7 @@ export const NAVIGATION_GROUPS: NavigationGroupDef[] = [
   {
     id: 'system',
     label: '系统管理',
-    items: ['tasks', 'observability', 'settings', 'extensions', 'admin'],
+    items: ['tasks', 'observability', 'graph-sync', 'audit-logs', 'settings', 'extensions', 'admin'],
   },
 ]
 

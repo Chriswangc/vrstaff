@@ -93,6 +93,42 @@ _SYSTEM_ROLE_PERMS: dict = {
     },
 }
 
+# DocCRM 新权限码（A04）：editor 拿 CRM/客户运营/业务智能读写，admin 另拿审批与管理类。
+_CRM_RESOURCES = ("lead", "customer", "contact", "activity", "opportunity", "task")
+_CRM_EDITOR_PERMS = {
+    *(
+        f"crm:{resource}:{action}"
+        for resource in _CRM_RESOURCES
+        for action in ("read", "create", "update", "delete")
+    ),
+    "crm:customer:pool:read",
+    "crm:lead:pool:read",
+    *(
+        f"crm:{resource}:{action}"
+        for resource in ("quote", "contract", "payment")
+        for action in ("read", "create", "update", "delete")
+    ),
+    "crm:intelligence:use",
+    *(
+        f"ops:{resource}:{action}"
+        for resource in ("ticket", "delivery", "success")
+        for action in ("read", "create")
+    ),
+}
+_ADMIN_ONLY_NEW_PERMS = {
+    "approval:inbox:read",
+    "approval:initiated:read",
+    "approval:processed:read",
+    "approval:quote:decide",
+    "approval:contract:decide",
+    "graph:read",
+    "graph:manage",
+    "bi:overview:read",
+    "system:audit:read",
+}
+_SYSTEM_ROLE_PERMS["admin"].update(_CRM_EDITOR_PERMS | _ADMIN_ONLY_NEW_PERMS)
+_SYSTEM_ROLE_PERMS["editor"].update(_CRM_EDITOR_PERMS)
+
 #: 系统角色短名集合 (= _SYSTEM_ROLE_PERMS 的键)
 SYSTEM_ROLE_NAMES = frozenset(_SYSTEM_ROLE_PERMS.keys())
 

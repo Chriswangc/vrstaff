@@ -31,7 +31,9 @@ function SidebarContent({
     <nav className="app-sidebar-nav" aria-label="主导航" data-testid="app-sidebar">
       {groups.map((group) => (
         <section className="app-sidebar-group" key={group.id} data-testid={`nav-group-${group.id}`}>
-          {!collapsed && <h2 className="app-sidebar-group-title">{group.label}</h2>}
+          {!collapsed && group.label && (
+            <h2 className="app-sidebar-group-title">{group.label}</h2>
+          )}
           {group.items.map((item) => {
             const Icon = VIEWS[item.view].icon
             const active = currentView === item.view
