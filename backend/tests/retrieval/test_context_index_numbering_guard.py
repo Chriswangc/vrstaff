@@ -18,7 +18,7 @@
     2. 写侧（`app/agent/kernel/knowledge.py::format_entries`）渲染出来的 `[n]`
        必须与 `entries[].index` 一致;
     3. 写侧 ↔ 读侧的**闭合回路**: 答案里的编号必须能原样解析回同一条证据,
-       且前端来源面板（`app/api/chat.py::_build_sources_payload` 用的
+       且前端来源面板（`app/modules/chat/router.py::_build_sources_payload` 用的
        `app/knowledge/retrieval/context_index.py::numbered_entries`）必须给出同一套编号。
 
 ⚠️ 2026-12-10 (切片 5): 原第 2 组断言守的是
@@ -221,7 +221,7 @@ def test_panel_numbering_matches_the_kernel_numbering():
     """
     ⭐⭐ 同一份检索结果，**面板**与**内核**必须给出同一套编号。
 
-    前端来源面板走的是 `app/api/chat.py::_build_sources_payload` →
+    前端来源面板走的是 `app/modules/chat/router.py::_build_sources_payload` →
     `context_index.numbered_entries`；内核写侧走 `knowledge.format_entries`。
     两边若各算各的，答案里的 `[2]` 就可能指向面板上的第 3 条 ——
     这正是缺陷 A-4 的形态（编号规则有两份）。

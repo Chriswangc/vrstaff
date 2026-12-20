@@ -48,7 +48,7 @@ from tests._conv_pg import seed_user as _seed_user
 @pytest.fixture
 def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
 
     conversation_api._db_initialized = False
     conversation_api._conn_mgr.reset_for_tests()
@@ -103,7 +103,7 @@ def test_schema_has_pending_interrupt_column():
 
 
 def test_set_pending_interrupt_true_then_false():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c1", title="排障")
@@ -116,7 +116,7 @@ def test_set_pending_interrupt_true_then_false():
 
 def test_set_pending_interrupt_is_idempotent():
     """重复置位/清零不能报错, 也不能把行搞没。"""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c2", title="排障")
@@ -133,7 +133,7 @@ def test_set_pending_interrupt_is_idempotent():
 
 def test_get_pending_interrupt_default_false():
     """没置过位的老会话必须读成 False (而不是 None / 抛错)."""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c3", title="普通会话")
@@ -142,7 +142,7 @@ def test_get_pending_interrupt_default_false():
 
 def test_get_pending_interrupt_unknown_id():
     """查一个不存在的会话 ⇒ False, 不抛异常 (列表里可能有刚被删的会话)."""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     assert conversation._read_pending_interrupt("nope") is False
@@ -156,7 +156,7 @@ def test_get_pending_interrupt_unknown_id():
 def test_list_exposes_pending_interrupt_as_bool(conv_client):
     """⭐ 标记必须以 **bool** 暴露 —— 0/1 会让前端 `if (c.pending_interrupt)`
     虽然也成立, 但 JSON 里混着数字会让"字段有没有"这种判断变得含糊。"""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     uid = _seed_user("pi_admin", ["admin"])
     _seed_conv("c1", "排障会话", uid)
@@ -185,7 +185,7 @@ def test_list_pending_interrupt_defaults_false(conv_client):
 
 def test_list_exposes_pending_flag_per_conversation(conv_client):
     """⭐ 每条会话各带各的标记 —— 不能整批一个值。"""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     uid = _seed_user("pi_admin3", ["admin"])
     _seed_conv("c3", "挂起的", uid)

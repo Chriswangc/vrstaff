@@ -48,7 +48,7 @@ test_e2e_health_auth.py — 健康降级 + 认证/RBAC 端到端
     (实测: 两者无 token / 坏 token 均返回 401, 详见下)
   · "RBAC 权限模型不是一律拒绝 / 缺权限被权限层拦 / 权限检查先于资源存在性
     / viewer 至少有只读权限位" —— RBAC 这套**机制本身还活着**
-    (`app/rbac.py` 的矩阵 + `require_permission` + `app/api/admin.py`、
+    (`app/rbac.py` 的矩阵 + `require_permission` + `app/modules/admin/router.py`、
     `app/api/documents.py` 都还在用), 只是它**当前唯一被停用的消费者**
     是任务/审批端点 ⇒ 用**活着的**受保护端点重建等价探针。
 

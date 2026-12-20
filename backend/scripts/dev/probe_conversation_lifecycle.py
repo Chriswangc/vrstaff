@@ -14,7 +14,7 @@
      checkpointer ⇒ 残留的 interrupt 会让下一条消息被当成"对旧追问的回复")
 
 ⭐ 切片 5.5：SQLite 已整体退役 ⇒ 本探针的两条前提都变了:
-  · 会话/消息在 **PG 的 conversations / messages 表**（app.api.conversation）
+  · 会话/消息在 **PG 的 conversations / messages 表**（app.modules.conversation.router）
   · checkpoint 在 **PG 的 checkpoints / checkpoint_blobs / checkpoint_writes**
     （LangGraph 自建的表, thread_id 形如 `{pack_id}:{conversation_id}`）
   ⇒ 隔离不再是"把路径指到临时目录"，而是"**换库**"：本探针跑在
@@ -148,7 +148,7 @@ def _checkpoint_thread_counts(thread_id: str) -> dict[str, int]:
 
 
 def _row(conv_id: str):
-    from app.api.conversation import get_db
+    from app.modules.conversation.router import get_db
 
     conn = get_db()
     try:
@@ -167,7 +167,7 @@ async def _delete_guard(conv_id: str, viewer_id: str, is_admin: bool) -> int:
 
 def _msg_count(conv_id: str) -> int:
     """这条会话下的消息条数 —— 回答"删掉的内容是不是也回来了"。"""
-    from app.api.conversation import get_db
+    from app.modules.conversation.router import get_db
 
     conn = get_db()
     try:
@@ -182,7 +182,7 @@ def _msg_count(conv_id: str) -> int:
 
 def _visible_to(conv_id: str, viewer_id: str, is_admin: bool) -> bool:
     """复刻 list_conversations 的可见性判据(同一条 WHERE, 同参数序)。"""
-    from app.api.conversation import get_db
+    from app.modules.conversation.router import get_db
 
     admin_flag = 1 if is_admin else 0
     conn = get_db()
@@ -199,14 +199,14 @@ def _visible_to(conv_id: str, viewer_id: str, is_admin: bool) -> bool:
 
 
 async def _delete_via_endpoint(conv_id: str, viewer_id: str, is_admin: bool) -> int:
-    """调**真的** DELETE 端点(app/api/conversation.py::delete_conversation), 返回 HTTP 码。
+    """调**真的** DELETE 端点(app/modules/conversation/router.py::delete_conversation), 返回 HTTP 码。
 
     ⭐⭐⭐ 8-V 收尾修正(2026-10-31): 旧版这里"**复刻**"了端点的两条 SQL ⇒
       修好 D2/D3 之后, 这个探针**仍然报"缺陷还在"**
       ⇒ 一个**会说谎**的诊断器(它报告的是"它自己写的那套逻辑", 不是产品)。
       ⇒ 探针必须打**真路径** —— 否则它测的是副本, 而副本永远是旧的。
     """
-    from app.api.conversation import delete_conversation
+    from app.modules.conversation.router import delete_conversation
     from app.api.deps import UserContext
     from fastapi import HTTPException
 
@@ -224,7 +224,7 @@ async def _delete_via_endpoint(conv_id: str, viewer_id: str, is_admin: bool) -> 
 
 async def _probe_resurrection(conv_id: str, owner: str) -> dict:
     """Q1+Q2: 删除之后, 这一轮流式生成的收尾动作会不会把它建回来?"""
-    from app.api.conversation import ensure_conversation, persist_turn
+    from app.modules.conversation.router import ensure_conversation, persist_turn
 
     # —— 流式开始: chat.py 入口处的 ensure(带 user_id) ——
     ensure_conversation(conv_id, title="新对话", user_id=owner)
@@ -303,7 +303,7 @@ async def _probe_checkpoint_residue(conv_id: str) -> dict:
     # —— 用户删掉了会话 ——
     #   ⚠️ 必须先有**业务库里的那一行**, 否则真端点会 404("对话不存在")
     #   ⇒ 也就不会走到"清 checkpoint"那一步 ⇒ 探针会误报"缺陷还在"。
-    from app.api.conversation import ensure_conversation
+    from app.modules.conversation.router import ensure_conversation
 
     ensure_conversation(conv_id, title="新对话", user_id="user_probe_1")
     code = await _delete_via_endpoint(conv_id, "user_probe_1", False)
@@ -334,7 +334,7 @@ async def _probe_truncate_regenerate(conv_id: str) -> dict:
     复刻前端 handleRegenerate: truncateFrom(本地) + sendMessage(重发)。
     后端**没有任何**删消息的接口(只有整会话删除与孤儿清理) ⇒ 旧轮次必然留着。
     """
-    from app.api.conversation import ensure_conversation, load_messages, save_message
+    from app.modules.conversation.router import ensure_conversation, load_messages, save_message
 
     ensure_conversation(conv_id, title="新对话", user_id="user_probe_1")
     # 第一轮

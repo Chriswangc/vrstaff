@@ -1,7 +1,7 @@
 """
 ================================================================
 测试: Phase 4 — 自建 trace 可观测 + SSE sources 引用溯源事件
-对应: app/observability/tracer.py + app/api/chat.py (sources)
+对应: app/observability/tracer.py + app/modules/chat/router.py (sources)
 ================================================================
 ⭐ 切片 5.5：trace 账本从 SQLite 迁到 PostgreSQL ⇒
    · tracer 的 `db_path=` 形参**已删除**（PG 没有"库文件路径"这回事）；
@@ -140,7 +140,7 @@ def test_aggregate_traces_summary(trace_db):
 
 def test_stream_response_emits_sources_event():
     """检索节点的 merged → SSE sources 事件 (title/source/score)"""
-    from app.api import chat
+    from app.modules.chat import router as chat
 
     async def fake_astream(*args, **kwargs):
         yield {

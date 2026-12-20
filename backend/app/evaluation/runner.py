@@ -262,7 +262,7 @@ def extract_final_answer(state: dict) -> str:
 
     ⭐ 内核**没有** `agent_outputs["final"]` —— 最终答案在消息流的
       **最后一条**（合规层用**同一个 id** 原地替换最后一条消息 ⇒ 取
-      `messages[-1]`；见 `app/api/chat.py` 的同一段）。
+      `messages[-1]`；见 `app/modules/chat/router.py` 的同一段）。
 
     ⚠️ 取 `messages[0]` 会拿到**用户那句提问** —— 那是"什么都答不上来"
       的完美伪装：评估会拿用户的问题去判关键词覆盖与合规声明，

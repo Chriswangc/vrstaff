@@ -27,7 +27,7 @@ def _column_names(table: str) -> set[str]:
 
 def test_ensure_db_idempotent():
     """ensure_db 现在是**空操作**（schema 归 Alembic）⇒ 调多次不炸，表仍在。"""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_db()
@@ -42,7 +42,7 @@ def test_schema_tables_exist():
 
 
 def test_ensure_conversation():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c1", title="测试对话")
@@ -54,7 +54,7 @@ def test_ensure_conversation():
 
 
 def test_ensure_conversation_default_title():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c2")
@@ -65,7 +65,7 @@ def test_ensure_conversation_default_title():
 
 
 def test_ensure_conversation_with_user():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c3", title="T", user_id="u1")
@@ -76,7 +76,7 @@ def test_ensure_conversation_with_user():
 
 
 def test_save_message():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c4")
@@ -90,7 +90,7 @@ def test_save_message():
 
 def test_save_message_idempotent_ignores():
     """INSERT OR IGNORE — second save with same id is a no-op (v1 stays)."""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c5")
@@ -104,7 +104,7 @@ def test_save_message_idempotent_ignores():
 
 
 def test_load_messages_empty():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c6")
@@ -113,7 +113,7 @@ def test_load_messages_empty():
 
 
 def test_load_messages_limit():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c7")
@@ -124,7 +124,7 @@ def test_load_messages_limit():
 
 
 def test_load_messages_order():
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c8")
@@ -138,7 +138,7 @@ def test_load_messages_order():
 
 def test_ensure_conversation_idempotent():
     """INSERT OR IGNORE — ensure_conversation 不会覆盖已存在的 title。"""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c9", title="测试")

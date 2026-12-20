@@ -8,7 +8,7 @@
 -------------------------------------------------------
 SQLite 时代的原形态（`tests/test_sqlite_connection_hygiene_guard.py`，
 已随 SQLite 退役而删除）守的是：
-  `app/api/conversation.py::_ConnMgr.ensure_db()` 的**两条路径**
+  `app/modules/conversation/router.py::_ConnMgr.ensure_db()` 的**两条路径**
   （首次 / 已初始化后再调）各自开出来的连接**必须都已经关闭**。
   ⇒ 2026-12-08 实测挖到的真缺陷：`ensure_db()` 在 `_initialized` 为真时
     **提前 return 却不关连接** ⇒ 第一次调用看不出来，第二次之后每次都漏
@@ -106,12 +106,12 @@ def test_closing_a_connection_returns_it_to_the_pool():
 
 
 def test_connection_manager_connections_also_return_to_the_pool():
-    """⭐ 连接管理器（`app.api.conversation`）取的连接也一样要还。
+    """⭐ 连接管理器（`app.modules.conversation.router`）取的连接也一样要还。
 
     ⚠️ 为什么单独一条: 它是**业务代码最常用的取连接入口**
       （会话 / 消息 / 文档全都走它）⇒ 它漏了 = 全仓漏。
     """
-    from app.api import conversation as conv
+    from app.modules.conversation import router as conv
 
     conns = [conv.get_db() for _ in range(3)]
     held = _available()

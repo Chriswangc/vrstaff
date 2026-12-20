@@ -58,10 +58,10 @@ def app_client(temp_db):
     fake_security.mask_sensitive = lambda msg, **kw: (msg, False)
     _sys.modules["app.utils.security"] = fake_security
 
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.modules.auth import router as auth_api
-    from app.api import chat as chat_api
-    from app.api import conversation as conversation_api
+    from app.modules.chat import router as chat_api
+    from app.modules.conversation import router as conversation_api
 
     conversation_api._db_initialized = False
 
@@ -82,7 +82,7 @@ def temp_db(tmp_db_path):
     ⭐ 切片 5.5: 隔离改成**换库**（PG_DSN 指向 `<生产库名>_test`），全局守卫负责。
     """
     try:
-        from app.api import conversation as conv
+        from app.modules.conversation import router as conv
         conv._db_initialized = False
     except Exception:
         pass
@@ -90,7 +90,7 @@ def temp_db(tmp_db_path):
 
 
 def _login_as_admin(client: TestClient) -> str:
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:
@@ -222,12 +222,12 @@ class TestConversationOwnershipAtChatEntry:
 
     @staticmethod
     def _own(cid: str, uid: str | None) -> None:
-        from app.api.conversation import ensure_conversation
+        from app.modules.conversation.router import ensure_conversation
 
         ensure_conversation(cid, user_id=uid)
 
     def _client(self, monkeypatch, user, stream_calls: list):
-        from app.api import chat as chat_api
+        from app.modules.chat import router as chat_api
         from app.api.deps import get_current_user
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -244,7 +244,7 @@ class TestConversationOwnershipAtChatEntry:
 
     def test_pure_rule(self):
         """判据 (纯函数): 不存在 / 是自己的 / 无主行 ⇒ 允许; 别人的 ⇒ 拒绝。"""
-        from app.api.conversation import chat_conversation_allowed
+        from app.modules.conversation.router import chat_conversation_allowed
 
         assert chat_conversation_allowed(False, None, "u-b") is True, "新会话归调用者"
         assert chat_conversation_allowed(True, "u-b", "u-b") is True, "自己的会话"
@@ -253,7 +253,7 @@ class TestConversationOwnershipAtChatEntry:
 
     def test_owner_lookup_distinguishes_missing_and_ownerless(self, tmp_db_path):
         """查属主只读不建行, 且分得清「不存在」与「存在但无主」。"""
-        from app.api.conversation import conversation_exists, conversation_owner
+        from app.modules.conversation.router import conversation_exists, conversation_owner
 
         assert conversation_owner("conv_missing_zz") == (False, None)
         assert not conversation_exists("conv_missing_zz"), "查一下不许把会话建出来"
@@ -264,7 +264,7 @@ class TestConversationOwnershipAtChatEntry:
 
     def test_foreign_conversation_is_rejected_and_left_untouched(self, tmp_db_path, monkeypatch):
         """别人的会话: 404 (不泄露存在性), 流不起, 一条消息都不落。"""
-        from app.api.conversation import load_messages
+        from app.modules.conversation.router import load_messages
 
         self._own("conv_of_a_zz", "u-a")
         calls: list[str] = []
@@ -294,7 +294,7 @@ class TestConversationOwnershipAtChatEntry:
 
     def test_brand_new_conversation_is_claimed_for_the_caller(self, tmp_db_path, monkeypatch):
         """第一次说话的会话建出来就归调用者 —— 之后别人就进不来了。"""
-        from app.api.conversation import conversation_owner
+        from app.modules.conversation.router import conversation_owner
 
         calls: list[str] = []
         client = self._client(monkeypatch, self._user("u-b"), calls)
@@ -308,7 +308,7 @@ class TestConversationOwnershipAtChatEntry:
 
     def test_ownerless_legacy_row_keeps_previous_behaviour(self, tmp_db_path, monkeypatch):
         """早期无主行 (user_id 为空): 维持原行为 —— 拿到 id 就能用, 不因本次修复变红。"""
-        from app.api.conversation import conversation_owner
+        from app.modules.conversation.router import conversation_owner
 
         self._own("conv_legacy_zz", None)
         calls: list[str] = []

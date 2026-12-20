@@ -28,7 +28,7 @@ from tests._conv_pg import seed_user as _seed_user
 @pytest.fixture
 def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
 
     conversation_api._db_initialized = False
     conversation_api._conn_mgr.reset_for_tests()
@@ -85,7 +85,7 @@ def test_limit_clamped_to_200(conv_client):
 
     import inspect
 
-    from app.api import conversation as conv_mod
+    from app.modules.conversation import router as conv_mod
     src = inspect.getsource(conv_mod.list_conversations)
     assert "min(int(limit), 200)" in src, "limit 必须有上限钳制"
 
@@ -167,7 +167,7 @@ def test_count_orphan_conversations(conv_client):
     _seed_conv("pg8_real", "正常", admin_id, "2026-08-01T00:00:00")
     _seed_conv("pg8_orphan", "孤儿", "ghost_user", "2026-08-02T00:00:00")
 
-    from app.api.conversation import count_orphan_conversations
+    from app.modules.conversation.router import count_orphan_conversations
     assert count_orphan_conversations() == 1
 
 
@@ -177,7 +177,7 @@ def test_purge_dry_run_deletes_nothing(conv_client):
     _seed_conv("pg9_real", "正常", admin_id, "2026-09-01T00:00:00")
     _seed_conv("pg9_orphan", "孤儿", "ghost_user", "2026-09-02T00:00:00")
 
-    from app.api.conversation import count_orphan_conversations, purge_orphan_conversations
+    from app.modules.conversation.router import count_orphan_conversations, purge_orphan_conversations
     result = purge_orphan_conversations(dry_run=True)
     assert result["conversations"] == 1
     assert result["dry_run"] is True
@@ -194,7 +194,7 @@ def test_purge_removes_orphan_and_its_messages(conv_client):
     _seed_conv("pg10_real", "正常", admin_id, "2026-10-01T00:00:00")
     _seed_conv("pg10_orphan", "孤儿", "ghost_user", "2026-10-02T00:00:00")
 
-    from app.api.conversation import get_db, purge_orphan_conversations, save_message
+    from app.modules.conversation.router import get_db, purge_orphan_conversations, save_message
     save_message("pg10_real", "pg10_m1", "user", "保留消息")
     save_message("pg10_orphan", "pg10_m2", "user", "孤儿消息")
 
@@ -221,10 +221,10 @@ def test_purge_keeps_real_conversations(conv_client):
     admin_id = _seed_user("pg_admin11", ["admin"])
     _seed_conv("pg11_keep", "要保留", admin_id, "2026-11-01T00:00:00")
 
-    from app.api.conversation import count_orphan_conversations, purge_orphan_conversations
+    from app.modules.conversation.router import count_orphan_conversations, purge_orphan_conversations
     purge_orphan_conversations()
 
-    from app.api.conversation import get_db
+    from app.modules.conversation.router import get_db
     conn = get_db()
     try:
         n = conn.execute("SELECT COUNT(*) FROM conversations WHERE id=?", ("pg11_keep",)).fetchone()[0]

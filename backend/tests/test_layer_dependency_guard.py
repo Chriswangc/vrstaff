@@ -269,12 +269,12 @@ def _knowledge_files() -> list[Path]:
 def test_scanner_detects_planted_knowledge_violation() -> None:
     """自检：L3 合成样本里的向上依赖与 packs.loader 必须被报出来（防恒绿）。"""
     planted = (
-        "import app.api.chat\n"
+        "import app.modules.chat.router\n"
         "from app.packs.loader import load_pack\n"
         "from app.agent.kernel import graph\n"
     )
     hits = _knowledge_violations_in_source(planted)
-    assert "app.api.chat" in hits, hits
+    assert "app.modules.chat.router" in hits, hits
     assert "app.packs.loader" in hits, hits
     assert "app.agent.kernel" in hits, hits
 

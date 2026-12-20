@@ -53,7 +53,7 @@ def app_client(tmp_db_path):
     ⚠️ 切片 1 起**不再挂 tasks router**: 任务/审批端点已停用(恒 503),
       当探针用只会得到"停用"而不是"放行/拒绝"。
     """
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.modules.auth import router as auth_api
 
     app = FastAPI()

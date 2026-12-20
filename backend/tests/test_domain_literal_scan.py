@@ -64,7 +64,7 @@ from app.packs.loader import Pack, available_packs, load_pack  # noqa: E402
 #: ⚠️ 挑的是「一定存在、且一定是产品代码」的文件 ⇒ 扫错目录时它们不在列 ⇒ 红。
 SENTINEL_FILES: tuple[str, ...] = (
     "app/config.py",
-    "app/api/chat.py",
+    "app/modules/chat/router.py",
     "app/agent/kernel/graph.py",
     "app/packs/loader.py",
 )

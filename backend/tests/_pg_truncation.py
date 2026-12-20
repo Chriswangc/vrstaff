@@ -86,11 +86,11 @@ def _seed_reference_data() -> None:
     """把参考数据种回去（幂等）。
 
     ⭐ 为什么复用产品的 seed 而不是自己写一份:
-       → 参考数据的真相源是产品代码（`app/api/admin.py::_ensure_tables`），
+       → 参考数据的真相源是产品代码（`app/modules/admin/router.py::_ensure_tables`），
          这里另抄一份 ⇒ 两份迟早漂（当年 user_roles 的三份 DDL 就是这么来的）。
     """
     try:
-        from app.api import admin as admin_api
+        from app.modules.admin import router as admin_api
 
         admin_api._ensure_tables()
     except Exception:  # noqa: BLE001 —— 播种失败不该让整个套件起不来

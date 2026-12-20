@@ -32,14 +32,14 @@ def preview_client(tmp_db_path):
     """admin 登录的 TestClient (上传时 mock 掉真正的导入流水线).
 
     ⚠️ 切片 5.5：这里**不**走 `admin_api.seed_initial_admin()`。
-       理由: 那条路径正在被 admin.py 的迁移改写（app/api/admin.py 由
+       理由: 那条路径正在被 admin.py 的迁移改写（app/modules/admin/router.py 由
        切片 5 的其它执行者负责），而本文件要守的性质是
        **"文档预览端点的行为"**，不是"admin 种子怎么建" ⇒ 用例不该
        被 admin 层的迁移细节绑住。
        ⇒ 权限位仍由 `admin_api._ensure_tables()` 播种（系统角色
        role_admin + 权限码），用户本身用 `app.auth.user_repo` 建。
     """
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.auth.password import hash_password
     from app.auth.user_repo import (
         create_user,
@@ -281,7 +281,7 @@ class TestPreviewPermissions:
         用例一旦跳过就等于没人验证, 而"平时是绿的"骗不了人。
         viewer 只读 public, 没有 doc:read:confidential, 正好用来验证拒绝路径。
         """
-        from app.api import admin as admin_api
+        from app.modules.admin import router as admin_api
         from app.auth.password import hash_password
         from app.auth.user_repo import create_user, get_user_by_username
         admin_api._ensure_tables()

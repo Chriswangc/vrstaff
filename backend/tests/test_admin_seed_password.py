@@ -40,7 +40,7 @@ class TestSeedPasswordSource:
         再用 verify_password 反查落库的那个哈希。
         """
         from app import config
-        from app.api import admin as admin_mod
+        from app.modules.admin import router as admin_mod
         from app.auth.password import verify_password
 
         _use_tmp_db(monkeypatch, tmp_path)
@@ -60,7 +60,7 @@ class TestSeedPasswordSource:
     def test_seed_reads_config(self, monkeypatch, tmp_path):
         """配置了固定密码时, 必须用它建账号而不是随机密码"""
         from app import config
-        from app.api import admin as admin_mod
+        from app.modules.admin import router as admin_mod
         from app.auth.password import verify_password
 
         _use_tmp_db(monkeypatch, tmp_path)
@@ -218,7 +218,7 @@ def _use_tmp_db(monkeypatch, tmp_path):
     ⇒ 所以这个 helper 现在的职责从"改路径"变成"**验证隔离仍然生效**"：
       admin 的写入口（seed_initial_admin）落进哪个库，必须当场问连接本身。
     """
-    from app.api import admin as admin_mod
+    from app.modules.admin import router as admin_mod
 
     conn = admin_mod._conn()
     try:

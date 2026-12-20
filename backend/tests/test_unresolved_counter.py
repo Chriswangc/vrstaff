@@ -31,7 +31,7 @@ unresolved_count=0, `>= 3` 永远为假 —— AGENTS.md 规则 5 写着的
   新落点: `app/agent/kernel/graph.py::safety_node`（结算）
           + `app/agent/kernel/safety.py::apply_compliance`（判定"本轮未解决"）
           + `app/agent/kernel/state.py::KernelState`（声明）
-          + `app/api/chat.py`（从 checkpoint 回读注入）
+          + `app/modules/chat/router.py`（从 checkpoint 回读注入）
 
   ⚠️ 判定源从"旧画像的 TRANSFER_KEYWORDS"改成**包的**
      `pack.safety.transfer.unresolved_keywords`（规约决策 21）。
@@ -147,7 +147,7 @@ class TestCounterIsWiredThroughState:
         """
         import inspect
 
-        from app.api import chat
+        from app.modules.chat import router as chat
 
         src = inspect.getsource(chat)
         assert "unresolved_count=_prev_unresolved" in src, (

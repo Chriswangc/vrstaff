@@ -105,7 +105,7 @@ APPEND_MUTATIONS = [
     ),
     (
         "M10 admin.UserOut / RoleOut / TeamOut 复活",
-        "app/api/admin.py",
+        "app/modules/admin/router.py",
         "\n\nclass UserOut(BaseModel):\n    id: str\n\n\n"
         "class RoleOut(BaseModel):\n    id: str\n\n\n"
         "class TeamOut(BaseModel):\n    id: str\n",

@@ -90,7 +90,7 @@ def test_done_event_carries_run_id():
 
     这是整条链路的**唯一接口** —— 后端不下发, 前端就永远查不到。
     """
-    from app.api import chat
+    from app.modules.chat import router as chat
 
     graph = _fake_graph_with_done()
     with patch.object(chat, "_get_graph_for_stream", return_value=graph):
@@ -117,7 +117,7 @@ def test_run_id_is_the_one_used_for_writing_spans():
       这三者同号, 生产环境(真实图)才查得到。
     """
     import app.observability.tracer as tracer_mod
-    from app.api import chat
+    from app.modules.chat import router as chat
 
     captured: dict = {}
 
@@ -159,7 +159,7 @@ def test_interrupted_done_also_carries_run_id():
     """
     import inspect
 
-    from app.api import chat
+    from app.modules.chat import router as chat
 
     src = inspect.getsource(chat._stream_response)
     # done 事件有两处 (挂起 + 正常), 两处都必须带 run_id
@@ -177,7 +177,7 @@ def test_run_id_initialised_before_use():
     """
     import inspect
 
-    from app.api import chat
+    from app.modules.chat import router as chat
 
     src = inspect.getsource(chat._stream_response)
     init_idx = src.find("_run_id = \"\"")

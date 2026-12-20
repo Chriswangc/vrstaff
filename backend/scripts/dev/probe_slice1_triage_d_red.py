@@ -83,7 +83,7 @@ MUTATIONS = [
     # ---------- ③ 转人工声明 + 载荷（kernel/safety.py, api/chat.py）----------
     (
         "转人工载荷偷偷下发 sla_text（界面许诺包没承诺的时限）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '        "hotline": transfer.hotline,\n',
             '        "hotline": transfer.hotline,\n'
@@ -93,7 +93,7 @@ MUTATIONS = [
     ),
     (
         "转人工载荷丢掉热线（用户不知道找谁）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '        "hotline": transfer.hotline,\n',
             '        "hotline": "",\n',
@@ -102,7 +102,7 @@ MUTATIONS = [
     ),
     (
         "受理组名写死（与包里声明的漂移 —— 两份真相源）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '        "to_agent": resolved,\n',
             '        "to_agent": "IT 服务台",\n',
@@ -163,7 +163,7 @@ MUTATIONS = [
     # ---------- ⑦ SSE 取值与真流式（api/chat.py）----------
     (
         "on_chain_end 取值不再只认 dict 层（取到链层文本 / 结构化对象）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             "    if isinstance(inner, dict) and inner:\n        return inner\n",
             "    if inner is not None:\n        return inner\n",
@@ -172,7 +172,7 @@ MUTATIONS = [
     ),
     (
         "内核路径改回读 agent_outputs（旧编排的取值路径复活）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '                msgs = node_output.get("messages") or []\n',
             '                msgs = node_output.get("agent_outputs") or []\n',
@@ -181,7 +181,7 @@ MUTATIONS = [
     ),
     (
         "token 白名单放开（非 agent 节点的正文也流给用户）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '            if etype == "on_chat_model_stream" and node == "agent":\n',
             '            if etype == "on_chat_model_stream":\n',
@@ -194,7 +194,7 @@ MUTATIONS = [
     # ---------- ⑧ 思考面板（api/chat.py）----------
     (
         "内核节点少一个展示文案（面板上出现没有名字的步骤）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '    "tools": {"label": "调用工具", "desc": "检索知识库与图谱"},\n',
             "",

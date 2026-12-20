@@ -41,9 +41,9 @@ def temp_db(tmp_db_path):
 @pytest.fixture
 def app_client(temp_db):
     """最小 FastAPI: auth/admin/conversation/documents."""
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.modules.auth import router as auth_api
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     from app.modules.documents import router as documents_api
     conversation_api._db_initialized = False
 
@@ -58,7 +58,7 @@ def app_client(temp_db):
 
 def _bootstrap_admin_and_login(client: TestClient) -> str:
     """Bootstrap default admin + login, return access_token."""
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:
@@ -135,7 +135,7 @@ def test_refresh_token_flow(app_client):
         json={"username": "admin", "password": _bootstrap_admin_and_login.__name__ or ""},
     )
     # 重新拿完整 login response (用 _bootstrap 返回的 token 模式)
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     admin_api._ensure_tables()
     pwd = admin_api.seed_initial_admin()
     if pwd is None:

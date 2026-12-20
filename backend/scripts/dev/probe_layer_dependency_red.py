@@ -58,7 +58,7 @@ MUTATIONS = [
     (
         "L3 knowledge 塞入向上 import（app.api）",
         "backend/app/knowledge/_probe_upward_import.py",
-        ("NEW", "import app.api.chat  # probe mutation\n"),
+        ("NEW", "import app.modules.chat.router  # probe mutation\n"),
         "test_knowledge_layer_has_no_upward_imports",
     ),
     (

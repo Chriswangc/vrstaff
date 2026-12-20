@@ -205,7 +205,7 @@ cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_de
 - **HITL**：`ask_user` 触发 `interrupt()` 挂图 → SSE `interrupt` → `Command(resume)` 恢复。
 - **多轮记忆**：`AsyncPostgresSaver` + 包前缀（thread_id = `{pack_id}:{conversation_id}`）；
   同步 saver 在 `astream_events`/`ainvoke` 下 NotImplementedError ⇒ 生产入口一律 `await get_kernel_graph_async()`。
-- **真流式**（`api/chat.py::_iter_graph_events`）：`astream_events(v2)` 监听 `on_chat_model_stream`；
+- **真流式**（`app/modules/chat/router.py::_iter_graph_events`）：`astream_events(v2)` 监听 `on_chat_model_stream`；
   SSE 新增 `agent` 事件（专家轨迹 start/end，含 `parent_agent`）；`interrupt` / `sources` / `token` 既有契约不变。
 - **中心型多智能体**（`agent/orchestration/`）：包里 `agents:` 声明主管 `ops_lead`（can_dispatch →
   `diagnostician` / `maintenance_engineer` / `verifier`）与专家；每个 agent 复用 3 节点内核

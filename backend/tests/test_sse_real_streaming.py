@@ -17,9 +17,9 @@
 切片 1 的落点迁移(2026-12-06)
 ================================================================
   旧落点: `app/agents/base.py::BaseAgent` / `app/agents/knowledge.py`
-          + `app/api/chat.py::ANSWER_STREAM_NODES`（按 intent 的白名单）
+          + `app/modules/chat/router.py::ANSWER_STREAM_NODES`（按 intent 的白名单）
   新落点: `app/agent/kernel/graph.py`（内核只有 **agent** 一个节点产 token）
-          + `app/api/chat.py::_iter_graph_events`
+          + `app/modules/chat/router.py::_iter_graph_events`
 
   ⭐ 内核的拓扑让"token 白名单"这个概念**整个消失**：
     旧实现要靠一张"节点名白名单"排除 intent/entity（它们是元数据调用，
@@ -101,7 +101,7 @@ async def test_streaming_still_works_via_chat_model_stream():
     """
     from typing import TypedDict
 
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from langgraph.graph import END, StateGraph
 
@@ -149,7 +149,7 @@ async def test_tokens_only_come_from_the_agent_node():
     """
     from typing import TypedDict
 
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from langgraph.graph import END, StateGraph
 
@@ -199,7 +199,7 @@ async def test_iter_graph_events_real_langgraph_emits_tokens_and_steps():
     """真实编译图 (CompiledStateGraph) 走 astream_events: 应产出 token + step 事件"""
     from typing import TypedDict
 
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
     from langchain_core.language_models.fake_chat_models import FakeListChatModel
     from langgraph.graph import END, StateGraph
 
@@ -259,7 +259,7 @@ async def test_iter_graph_events_fake_graph_falls_back_to_updates():
        本测试真正要守的是"回退路径没有流式 token"(fake graph 不产 on_chat_model_stream),
        所以断言改成不依赖事件序列的完整形状。
     """
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
 
     class _FakeGraph:
         async def astream(self, state, stream_mode=None, **kw):

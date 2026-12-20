@@ -989,7 +989,7 @@ skip 不等于通过；数字必须是实测产物。
 | M17 `graph-sync` | S8 | 已实现（事务 outbox/立即排空/重试/重建/对账） | — |
 | M18 `analytics` | S8 | 已实现（统一看板/漏斗/视角收窄/CRM 指标） | — |
 | M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
-| M20 `legacy-migration` | S9 | 实现中（已迁 12/15；余 admin/chat/conversation） | — |
+| M20 `legacy-migration` | S9 | 已实现（15 个存量路由全部迁入业务模块，`app/api/` 仅余依赖出口） | — |
 | M21 `finish` | S10 | 未开始 | — |
 
 ### 13.2 逐轮进度
@@ -1205,6 +1205,17 @@ skip 不等于通过；数字必须是实测产物。
   测试/脚本 patch 路径与 import 同步迁移。
 - documents 相关回归 64 条通过；tasks/审批/诚实计数/分层/OpenAPI 相关回归 65 条通过。
   M20 已迁 12/15，仅剩 admin/chat/conversation 三个大模块。
+
+**轮次 19 · M20 收尾：最后三个存量路由迁移（2026-12-21）**
+
+- `admin → modules/admin/router.py`、`conversation → modules/conversation/router.py`、
+  `chat → modules/chat/router.py`；`main.py` 已全部经 `module_registry` 挂载，
+  原 `backend/app/api/` 仅保留 `__init__.py` 与 `deps.py`。三个模块的测试、脚本与补丁路径同步迁移。
+- 全量刷新 OpenAPI、前端生成类型、测试计数、基线标尺、变异矩阵冻结台账与 CI 超时预算；
+  738 条变异锚点全部恰好命中 1 次。admin / conversation / chat / 分层 / OpenAPI / 变异矩阵 /
+  领域字面量 / 死代码 / 权限目录 / PG 连接守卫共 91 条定向回归通过。
+- 未验证项：本轮迁移后尚未再次整体重跑后端全量；远端 CI 因缺 Gitee 令牌仍属流程例外（§14.4）。
+  下一步：M10 知识与系统管理页面模板迁移。
 
 ---
 

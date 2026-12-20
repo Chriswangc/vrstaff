@@ -126,7 +126,7 @@ MUTATIONS = [
     # ---------- ④ 转人工不许许诺（api/chat.py）----------
     (
         "转人工载荷偷偷下发 sla_text（界面许诺包没承诺的时限）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '        "hotline": transfer.hotline,\n',
             '        "hotline": transfer.hotline,\n'
@@ -207,7 +207,7 @@ MUTATIONS = [
     # ---------- ⑧ 会话删除连带清 checkpoint（api/conversation.py）----------
     (
         "删除会话不清 checkpoint（挂起态残留 ⇒ 界面说删了、正文还在库里）",
-        "app/api/conversation.py",
+        "app/modules/conversation/router.py",
         [(
             "        await saver.adelete_thread(conversation_id)\n",
             "        pass\n",

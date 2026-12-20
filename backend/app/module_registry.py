@@ -4,9 +4,12 @@
 对应 SPEC: specs/doccrm-alignment-refactor-spec.md · M03
 """
 
+from app.modules.admin.router import router as admin_router
 from app.modules.analytics.router import router as analytics_router
 from app.modules.approvals.router import router as approvals_router
 from app.modules.auth.router import router as auth_router
+from app.modules.chat.router import router as chat_router
+from app.modules.conversation.router import router as conversation_router
 from app.modules.crm.ai_router import router as crm_ai_router
 from app.modules.crm.router import router as crm_router
 from app.modules.customer_ops.router import router as customer_ops_router
@@ -57,4 +60,7 @@ def module_routers() -> list:
         dashboard_router,
         documents_router,
         tasks_router,
+        admin_router,
+        conversation_router,
+        chat_router,
     ]

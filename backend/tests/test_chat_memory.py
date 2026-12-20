@@ -26,7 +26,7 @@ def setup_temp_db():
        第二个返回值保留仅为兼容既有 with 块里的 orig。
     """
     from app import config
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation._db_initialized = False
     conversation.ensure_db()
@@ -40,7 +40,7 @@ def _reset_conversations(*conv_ids):
        （SQLite 时代每个用例一份临时文件、天然隔离）⇒ 上一轮跑过的行
        还在库里 ⇒ "恰好 3 条消息"这类计数断言会被**自己的历史**污染。
     """
-    from app.api.conversation import get_db
+    from app.modules.conversation.router import get_db
 
     conn = get_db()
     try:
@@ -57,7 +57,7 @@ def _reset_conversations(*conv_ids):
 
 def test_chat_request_accepts_history_field():
     """ChatRequest 必须支持 history 字段（多轮消息列表）"""
-    from app.api.chat import ChatRequest
+    from app.modules.chat.router import ChatRequest
     req = ChatRequest(
         message="继续诊断",
         conversation_id="conv_001",
@@ -74,7 +74,7 @@ def test_chat_request_accepts_history_field():
 
 def test_chat_request_history_defaults_to_empty():
     """history 字段缺省时为 []"""
-    from app.api.chat import ChatRequest
+    from app.modules.chat.router import ChatRequest
     req = ChatRequest(message="首条消息")
     assert req.history == []
 
@@ -83,7 +83,7 @@ def test_chat_request_accepts_task_id_for_dispatch():
     """⭐ 数字员工派单 (P0 §2.5): ChatRequest 必须支持 task_id ——
     带 task_id 的对话以任务身份进图 (thread_id=task_id, 走员工分支),
     为空 = 普通对话, 行为一字不变。"""
-    from app.api.chat import ChatRequest
+    from app.modules.chat.router import ChatRequest
 
     fields = ChatRequest.model_fields
     assert "task_id" in fields, "ChatRequest 缺少 task_id 字段 —— 人工派单的对话路径断了"
@@ -151,7 +151,7 @@ def test_kernel_state_has_a_single_source_of_truth_for_the_answer():
 
 def test_load_messages_returns_ordered_by_time():
     """load_messages 应按 created_at 升序返回"""
-    from app.api.conversation import ensure_conversation, ensure_db, load_messages, save_message
+    from app.modules.conversation.router import ensure_conversation, ensure_db, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
     try:
@@ -173,7 +173,7 @@ def test_load_messages_returns_ordered_by_time():
 
 def test_load_messages_returns_empty_for_unknown_conversation():
     """未知会话 ID 返回空列表"""
-    from app.api.conversation import load_messages
+    from app.modules.conversation.router import load_messages
     msgs = load_messages("conv_nonexistent_xxx")
     assert msgs == []
 
@@ -184,7 +184,7 @@ def test_load_messages_returns_empty_for_unknown_conversation():
 
 def test_messages_isolated_between_conversations():
     """A 会话不出现 B 会话内容"""
-    from app.api.conversation import ensure_conversation, load_messages, save_message
+    from app.modules.conversation.router import ensure_conversation, load_messages, save_message
 
     tmp_name, orig = setup_temp_db()
     try:
@@ -211,7 +211,7 @@ def test_messages_isolated_between_conversations():
 
 def test_send_chat_request_passes_history():
     """ChatRequest 模型必须包含 history 字段（前端传参）"""
-    from app.api.chat import ChatRequest
+    from app.modules.chat.router import ChatRequest
     fields = ChatRequest.model_fields
     assert "history" in fields, "ChatRequest 缺少 history 字段"
     assert fields["history"].default == []

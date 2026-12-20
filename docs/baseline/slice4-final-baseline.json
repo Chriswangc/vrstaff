@@ -6,7 +6,7 @@
     "lines": 3838
   },
   "backend_unit": {
-    "cases": 3903,
+    "cases": 3905,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
     "files": 368,
     "lines": 88058

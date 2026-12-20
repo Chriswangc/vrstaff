@@ -5,7 +5,7 @@
 守什么
 ------
   `app/rbac.py::_SYSTEM_ROLE_PERMS` 决定**实际生效**的权限;
-  `app/api/admin.py::_ensure_tables` 的 `perms` 列表决定**权限矩阵 UI 能勾什么**、
+  `app/modules/admin/router.py::_ensure_tables` 的 `perms` 列表决定**权限矩阵 UI 能勾什么**、
   以及 `role_permissions` 表里能不能落行。
 
   ⚠️ 两者漂了的后果（**全部不会自己报错**）:
@@ -28,7 +28,7 @@ from __future__ import annotations
 
 def _catalog_codes() -> set[str]:
     """跑一次 seed, 然后从库里读出权限目录实际有哪些码。"""
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.storage import dbx
 
     admin_api._ensure_tables()
@@ -71,7 +71,7 @@ def test_seed_does_not_crash_when_a_code_is_missing() -> None:
     这条守的是 `if role_pid is None` 那道闸 —— 它曾经判错变量（`pid`）而**从不生效**。
     这里往常量里塞一个目录里绝不存在的码, 缺码路径必须被走到、不抛、且留下日志。
     """
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.rbac import _SYSTEM_ROLE_PERMS
 
     marker = "probe:definitely-not-in-catalog"

@@ -9,7 +9,7 @@
 
    · `rrf_fuse`           → `app/agent/kernel/knowledge.py::_rrf_fuse`（同一套语义）
    · `_build_context_text` → `app/knowledge/retrieval/context_index.py::numbered_entries`
-       （**编号规则**仍在活路径上：`app/api/chat.py::_build_sources_payload`
+       （**编号规则**仍在活路径上：`app/modules/chat/router.py::_build_sources_payload`
         用它给来源面板编号 ⇒ 编号规则仍只有一份）
    · `_normalize_query`   → 活路径**根本不改写 query** ⇒ 改由
        `tests/test_query_normalize_gating.py` 守（整条删除）

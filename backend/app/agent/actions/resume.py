@@ -215,7 +215,7 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
     # ⭐ 2026-12-08（切片 4 · 4-7）：这里原先是
     #   `TemporaryDirectory(..., ignore_cleanup_errors=True)` —— 因为当时
     #   **根因未定位**（临时库删不掉 ⇒ 自检在报结论之前就崩 ⇒ 死剧本）。
-    #   ⇒ 根因已定位并修掉（`app/api/conversation.py::_ConnMgr.ensure_db`
+    #   ⇒ 根因已定位并修掉（`app/modules/conversation/router.py::_ConnMgr.ensure_db`
     #   的**提前 return 路径不关连接** ⇒ 每次 `get_db()` 漏一个连接
     #   ⇒ 文件被锁）⇒ 这里恢复**真口径**：清理失败就该红，不该被吞掉。
     with tempfile.TemporaryDirectory(prefix="vrstaff_resume_") as tmp:

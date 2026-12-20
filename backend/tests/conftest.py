@@ -241,7 +241,7 @@ def _apply_isolation() -> None:
     _config.settings.UPLOAD_DIR = _ISOLATION["uploads"]
 
     try:
-        from app.api import conversation as _conv
+        from app.modules.conversation import router as _conv
     except Exception:
         return
     # PG 时代没有"库文件路径"要记 ⇒ 连接管理器只剩一个初始化标志要复位

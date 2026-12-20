@@ -1585,7 +1585,7 @@ def main() -> int:
             # 与降级方向类用例抓住; 但更本质的是下面这条 —— 把降级分支整个删掉,
             # 异常就会直接冒到 SSE 层, 表现为"对话接口 500"而不是
             # "权限层挂了、退化成只看公开文档"。
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             # 2026-12-05: 兜底实现收敛为 retrieval_filter.public_fallback_doc_ids
             #   (评审修复 P1), 锚点随之改到新的 return 行; 变异与判据不变。
             r"^(\s+)return await asyncio\.to_thread\(public_fallback_doc_ids, _list_docs\(\)\)$",
@@ -2203,7 +2203,7 @@ def main() -> int:
             "A-4 引用优先守卫（不再优先选被答案引用的条目）",
             # 后果: 答案引 [8] 而面板只给 [1]..[5] → 用户点不到依据,
             # 面板等于摆设 (这正是本缺陷的原始症状)。
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^(\s+)selected = sorted\(i for i in cited if i in by_index\)",
             r"\1selected = []  # 变异: 不再优先选被引用的条目",
             ["tests/test_sources_index_alignment_guard.py"],
@@ -2212,7 +2212,7 @@ def main() -> int:
             "A-4 截断守卫（不再下发未展示条数）",
             # 后果: 面板只显示 5 条却不说"还有 3 条" → 用户以为那就是全部证据,
             # 而"召回了 8 条只用了 5 条"本身是一个质量信号。
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^(\s+)\"hidden\": max\(0, total - len\(sources\)\),",
             "\\1\"hidden\": 0,  # 变异: 不再告知截断条数",
             ["tests/test_sources_index_alignment_guard.py"],
@@ -2279,9 +2279,9 @@ def main() -> int:
             # span, 前端却拿不到 id, 链路断在中间。
             # ⚠️ 用 12 空格缩进锚定**正常结束**那处(挂起轮那处是 24 空格),
             #   两处代码长得一样, 锚错就变异到另一个分支。
-            BACKEND_ROOT / "app" / "api" / "chat.py",
-            r"^ {12}\"run_id\": _run_id,$",
-            "            \"run_id\": \"\",  # 变异: done 不带 run_id",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
+            r'^ {16}"run_id": _run_id,$',
+            '                "run_id": "",  # 变异: done 不带 run_id',
             ["tests/test_sse_run_id_guard.py"],
         ),
         # ── 批次 7-C: 摄取状态诚实性 + 假 LLM 覆盖图谱抽取 ──────────────
@@ -2352,7 +2352,7 @@ def main() -> int:
             # 症状: 界面清空团队 → 提示"已更新" → 团队纹丝不动。
             #   根因: `if req.team_id is not None:` 里 Python 的 None 同时代表
             #   "没传"和"传了 null" → 清空操作被**静默吞掉**。
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             # 锚点唯一: 全文件只有这一处判"客户端发了这个字段"。
             r"^        if \"team_id\" in sent:$",
             '        if req.team_id is not None:  # 变异: 显式 null 不再清空团队',
@@ -4515,58 +4515,58 @@ def main() -> int:
         ),
         (
             "[w6] sources 载荷: 下发编号整体偏移 → 面板的 [n] 对不上答案",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r'^(\s+)"index": idx,\r?$',
             r'\1"index": idx - 1,  # 变异: 编号整体偏移',
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         (
             "[w6] sources 载荷: 回到数组下标编号 → 跳号场景下编号指错人",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^(\s+)entries = numbered_entries\(merged\)\r?$",
             r"\1entries = [(i + 1, r) for i, r in enumerate(merged)]  # 变异: 回到数组下标编号",
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         (
             "[w6] sources 载荷: 答案正文优先于 safety 侧车 → 引用优先级倒挂",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^(\s+)if not cited and answer:\r?$",
             r"\1if answer:  # 变异: 答案正文优先于侧车",
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         (
             "[w6] sources 载荷: 面板顺序倒序 → 无引用时不再是编号升序",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^(\s+)selected\.sort\(\)\r?$",
             r"\1selected.sort(reverse=True)  # 变异: 面板顺序倒序",
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         (
             "[w6] sources 载荷: 没有截断也报隐藏条数 → 用户以为还有没给的证据",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r'^(\s+)"hidden": max\(0, total - len\(sources\)\),\r?$',
             r'\1"hidden": max(1, total - len(sources)),  # 变异: 没截断也报隐藏条数',
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         (
             "[w6] sources 载荷: 空检索结果也报隐藏条数 → 空载荷形状被改",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r'^(\s+)return \{"sources": \[\], "total": 0, "displayed": 0, "hidden": 0\}\r?$',
             r'\1return {"sources": [], "total": 0, "displayed": 0, "hidden": 1}  # 变异: 空载荷也报隐藏条数',
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         (
             "[w6] SSE 引用溯源: 重新引入跨节点累加变量 sources_acc",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^(\s+)_last_retrieval: dict = \{\}\r?$",
             r"\1_last_retrieval: dict = {}; sources_acc: list = []  # 变异: 重新引入跨节点累加",
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         (
             "[w6] SSE 引用溯源: _stream_response 不再以 _build_sources_payload( 形态调用",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
-            r"^(\s+)_sources_payload = _build_sources_payload\(\r?$",
-            r"\1_sources_payload = _build_sources_payload (  # 变异: 调用形态改变",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
+            r"^(\s+)_sources_payload = _build_sources_payload\(_last_retrieval, _last_citations, final_answer\)$",
+            r"\1_sources_payload = _build_sources_payload_legacy(_last_retrieval, _last_citations, final_answer)  # 变异: 调用形态改变",
             ["tests/test_sources_index_alignment_guard.py"],
         ),
         # ── 批次 7-AI: 后端守卫「用例级覆盖」· 可观测(成本/引用/降级/span)(worker w7) ──────────────
@@ -4806,7 +4806,7 @@ def main() -> int:
             #   （2026-09-29 污染事故的根因）在 PG 时代被请回来。
             #   PG 时代的等价物是「连接串记忆」⇒ 只要连接管理器上出现
             #   钉死一个库的字段, 隔离就有被绕过的入口。
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^([ \t]+)def __init__\(self\):\r?\n([ \t]+)self\._initialized = False$",
             "\\1def __init__(self):  # 变异: 连接管理器又记下了「我连的是哪个库」\n"
             "\\1    self._initialized = False\n"
@@ -4821,7 +4821,7 @@ def main() -> int:
             # ⭐ 切片 5.5：PG 时代 schema 归 Alembic, 这个标志已退化成
             #   迁移期遗留的空操作 ⇒ 它不再代表"建过表", 但它仍是连接管理器
             #   "状态"的唯一记忆 ⇒ 重置不干净 = 状态残留。
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^([ \t]+)self\._initialized = False\r?$(?=\r?\n\r?\n\r?\n_conn_mgr = _ConnMgr\(\))",
             r"\1self._initialized = True  # 变异: 重置时把初始化标志设成 True(状态残留)",
             ["tests/test_isolation_guard.py"],
@@ -4833,7 +4833,7 @@ def main() -> int:
             #   一个字符串, 实际连接落到了别处。
             # ⚠️ 为什么直连的是**维护库**（postgres）而不是生产库:
             #   变异验证会**真的跑用例** ⇒ 直连生产库 = 往生产库写探针行。
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^        return dbx\.connect\(\)$",
             (
                 "        import psycopg  # 变异: 连接建到了与配置脱节的库上\n"
@@ -4852,7 +4852,7 @@ def main() -> int:
             #   ⇒ 该守卫会退化成"永远通过"的假绿(用例自己的第二句断言在防这件事)。
             # ⭐ 切片 5.5：PG 时代的等价形态是"忘了 commit ⇒ 数据不落库"
             #   （池的 autocommit=False ⇒ 不提交就没有可见的事务）。
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⚠️ 2026-10-31 批次 8-V: 前瞻跟着产品代码的形态走 ——
             #   8-V 在 ensure_conversation 与 save_message 之间插了两个函数
             #   (conversation_exists / persist_turn) ⇒ 原来那个前瞻
@@ -5396,21 +5396,21 @@ def main() -> int:
         ),
         (
             '[w10] chat.py：模块级必须有 import logging',
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             '^import logging\\r?\\n',
             '',
             ['tests/test_chat_stream_logging_guard.py'],
         ),
         (
             '[w10] chat.py：函数体内不得再写 import logging(UnboundLocalError 陷阱)',
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             '^([ \\t]+)if history is None:\\r?\\n[ \\t]+history = \\[\\]\\r?$',
             '\\1import logging\n    if history is None:\n        history = []',
             ['tests/test_chat_stream_logging_guard.py'],
         ),
         (
             '[w10] chat.py：_stream_response 必须存在(改名后哨兵不得空转)',
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             '^async def _stream_response\\(\\r?$',
             'async def _stream_response_v2(',
             ['tests/test_chat_stream_logging_guard.py'],
@@ -5494,7 +5494,7 @@ def main() -> int:
             #   PG 时代没有"内存库"这个形态 ⇒ 等价形态是"连到**不是测试库**的库"。
             # ⚠️ 为什么直连的是**维护库**（postgres）而不是生产库:
             #   变异验证会**真的跑用例** ⇒ 直连生产库 = 往生产库写探针行。
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^    return _conn_mgr\.connect\(\)$",
             (
                 "    import psycopg  # 变异: 对话层连接落到了与配置脱节的库上\n"
@@ -5574,7 +5574,7 @@ def main() -> int:
         ),
         (
             '[w10] SSE：_run_id 必须在使用之前初始化',
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             '^    _run_id = \\"\\"\\r?\\n',
             '',
             ['tests/test_sse_run_id_guard.py'],
@@ -5602,7 +5602,7 @@ def _now() -> datetime:
         ),
         (
             "[w11] DDL 单一真相源：admin.py 自建 user_roles 表（历史第三份副本）⇒ 共享入口形同虚设",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             r'^(\s+)_ensure_user_roles_table\(c\)\r?$',
             '\\1c.executescript("CREATE TABLE IF NOT EXISTS user_roles (user_id TEXT NOT NULL, role_id TEXT NOT NULL, PRIMARY KEY (user_id, role_id))")',
             ['tests/test_ddl_single_source_guard.py'],
@@ -6156,7 +6156,7 @@ def _now() -> datetime:
         ),
         (
             r"[7-AJ] 对话失败落账：终态写成 WAITING_APPROVAL",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r'^([ \t]+)to_status="FAILED",$',
             r'\1to_status="WAITING_APPROVAL",  # 变异: 落成错误终态',
             ["tests/test_chat_task_failure_guard.py"],
@@ -6180,21 +6180,21 @@ def _now() -> datetime:
         #   真的在守(而不是恒真)。
         (
             r"[8-E] D-8: 列表接口永远说「没挂起」(前端无从避开它)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r'^([ \t]+)"pending_interrupt": bool\(row\["pending_interrupt"\]\),\r?$',
             r'\1"pending_interrupt": False,  # 变异: 永远说"没挂起"',
             ["tests/test_conversation_pending_interrupt.py"],
         ),
         (
             r"[8-E] D-8: 挂起时不再标记(列表里永远没有挂起会话)",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^([ \t]+)await asyncio\.to_thread\(set_pending_interrupt, conversation_id, True\)\r?$",
             r"\1pass  # 变异: 挂起时不再标记",
             ["tests/test_conversation_pending_interrupt.py"],
         ),
         (
             r"[8-E] D-8: 这一轮跑完不再清零(答完了还挂着「等你补充」)",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             r"^([ \t]+)await asyncio\.to_thread\(set_pending_interrupt, conversation_id, False\)\r?$",
             r"\1pass  # 变异: 跑完不再清零",
             ["tests/test_conversation_pending_interrupt.py"],
@@ -6301,7 +6301,7 @@ def _now() -> datetime:
             # ⭐ 后端: 他人数必须是"总数 - 我的数", 不是"总数"。
             #   写成 total 的话, admin 会看到「其他用户 (71)」。
             r"[8-H] 后端的他人数直接用总数(不等于总数减掉我的)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^([ \t]+)others_count = total - mine_count\r?$",
             r"\1others_count = total  # 变异: 他人数直接用总数",
             ["tests/test_conversation_owner_counts.py"],
@@ -6314,7 +6314,7 @@ def _now() -> datetime:
             #   少一个会让 sqlite 报"bindings 数量不对" ⇒ 变异自身报错,
             #   守卫根本没跑(8-G 实测踩过这个坑)。
             r"[8-H] 后端不再「缺省即自己」(无归属的会话不算我的)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⚠️ 锚点随 8-I 更新过: 8-I 在同一文件里加了**同形**的归属条件
             #   (pending_where) ⇒ 裸锚点会命中 2 次 ⇒ 必须带**行尾**区分。
             #   ⭐ 这正是"锚点必须恰好命中 1 次"的含义: 命中 2 次时,
@@ -6415,7 +6415,7 @@ def _now() -> datetime:
             #   ⚠️ **占位符个数必须不变**(仍是 3 个 ?)—— 少一个会让 sqlite 报错,
             #   守卫根本没跑(8-G 实测踩过这个坑)。
             r"[8-I] 后端不再「缺省即自己」(无归属的挂起会话不算我的)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⚠️ 锚点**带行尾**(`) "`): 8-I 自己的 pending_where 与 8-H 的 mine_count
             #   是**同形**的归属条件 ⇒ 裸锚点会命中多处 ⇒ 变异会改错地方而守卫照样绿
             #   (静默失效) ⇒ 必须区分到行。
@@ -6429,7 +6429,7 @@ def _now() -> datetime:
             #   ⚠️ 切片 5.3: 该列在 PG 里是 **boolean** ⇒ 比较写 TRUE/FALSE
             #     (写 1 会被 PG 拒: operator does not exist: boolean = integer)。
             r"[8-I] 后端不再按挂起态过滤(挂起总数恒为 0)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r'"AND c\.pending_interrupt = TRUE"',
             r'"AND c.pending_interrupt = FALSE"',
             ["tests/test_conversation_pending_counts.py"],
@@ -6438,7 +6438,7 @@ def _now() -> datetime:
             # ⭐ 后端: 摘要列表必须按 updated_at DESC(与列表同序)——
             #   变成 ASC ⇒ 「去补充」跳到的是**最旧**那条 ⇒ 与旧行为不一致。
             r"[8-I] 挂起摘要列表的顺序反了(跳过去的是最旧那条)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r'"ORDER BY c\.updated_at DESC LIMIT \?"',
             r'"ORDER BY c.updated_at ASC LIMIT ?"',
             ["tests/test_conversation_pending_counts.py"],
@@ -6448,7 +6448,7 @@ def _now() -> datetime:
             #   守卫**写字面量 20**而不 import 产品常量(否则是"断言自己")。
             #   改成 5 ⇒ 挂起 25 条时摘要只剩 5 条 ⇒ 守卫必须红。
             r"[8-I] 挂起摘要列表的上限被改小(上限那条性质没人守了)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^PENDING_SUMMARY_LIMIT = 20\r?$",
             r"PENDING_SUMMARY_LIMIT = 5",
             ["tests/test_conversation_pending_counts.py"],
@@ -6539,7 +6539,7 @@ def _now() -> datetime:
             #   ⚠️ **占位符个数必须不变**(仍是 2 个 ?)—— 少一个会让 sqlite 报
             #   "bindings 数量不对" ⇒ 变异自身报错, 守卫根本没跑(8-G 实测踩过)。
             r"[8-K] 后端列表不再按 q 过滤(第一页之外的那条搜不到)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⚠️ 锚点**带行首缩进**(`^[ \t]+WHERE`): total/mine_count 两处的同款子句
             #   是**以引号开头**的 ⇒ 裸锚点会命中 3 次 ⇒ 变异改错地方而守卫照样绿
             #   (静默失效)。
@@ -6563,7 +6563,7 @@ def _now() -> datetime:
             #   ⚠️ 锚点**跨 6 行**: total 与 mine_count 的 LIKE 子句**逐字相同**
             #   ⇒ 单行锚点无法区分 ⇒ 必须把整块 WHERE 圈出来。
             r"[8-K] 后端 total 不再按 q 过滤(命中数说谎)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⭐⭐⭐ 切片 5.3: 列表/total/mine_count 三处的子句从 `LIKE` 换成了
             #   **`ILIKE`** (PG 的 LIKE 区分大小写) ⇒ 锚点跟着换形态。
             #   ⚠️ 锚点仍然**跨 6 行**: 三处子句**逐字相同** ⇒ 单行锚点无法区分
@@ -6590,7 +6590,7 @@ def _now() -> datetime:
             # ⭐⭐ 后端: mine_count 必须跟着过滤 ——
             #   它是侧栏「我的会话 (N)」括号里的那个 N ⇒ 说谎 = 显示与实际不符。
             r"[8-K] 后端 mine_count 不再按 q 过滤(分组括号里的数说谎)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⭐⭐ 切片 5.3: 同上 ⇒ `LIKE` → `ILIKE`; 锚点仍跨 6 行(与 total 那块
             #   **逐字相同**, 只靠末行区分)。
             r'mine_count = conn\.execute\(\n[ \t]+"SELECT COUNT\(\*\) FROM conversations c "\n'
@@ -6612,7 +6612,7 @@ def _now() -> datetime:
             #   ⇒ 搜出来的东西**与用户要的完全无关** —— 而界面**不会报错**。
             #   ⚠️ 一条变异同时打红 `%` 与 `_` 两条守卫(同一个模式构造器)。
             r"[8-K] 通配符不再转义(搜 100% 会命中 1000)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r'^([ \t]+)return f"%\{escaped\}%"\r?$',
             r'\1return f"%{raw}%"  # 变异: 通配符不转义',
             ["tests/test_conversation_search.py"],
@@ -6624,7 +6624,7 @@ def _now() -> datetime:
             #   ⚠️ 变异后 **占位符与参数同步加 2 个**(5 ? / 5 个参数) ⇒
             #   否则 sqlite 会报 bindings 数量不对 ⇒ 变异自身报错 = 假绿。
             r"[8-K] 挂起数跟着搜索口径走(横幅说的是全局信号)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r'pending_count = conn\.execute\(\n[ \t]+f"SELECT COUNT\(\*\) FROM conversations c \{pending_where\}",\n'
             r"[ \t]+\(admin_flag, user\.id, user\.id\),\n"
             r"[ \t]+\)\.fetchone\(\)\[0\]",
@@ -6639,7 +6639,7 @@ def _now() -> datetime:
             #   search_flag 恒为 1 ⇒ 空搜索时 like_pattern 是空串 ⇒ 命中 0 行
             #   ⇒ 首屏列表整个空了。
             r"[8-K] 空搜索也被过滤(空 q 必须完全不过滤)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^([ \t]+)search_flag = 1 if search_term else 0\r?$",
             r"\1search_flag = 1  # 变异: 空搜索也被过滤",
             ["tests/test_conversation_search.py"],
@@ -6648,7 +6648,7 @@ def _now() -> datetime:
             # ⭐⭐ 后端: 可见范围不能被搜索**放宽** ——
             #   普通用户搜别人的会话 ⇒ 不可见的东西不能算。
             r"[8-K] 可见范围被打破(普通用户能搜到别人的会话)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^([ \t]+)admin_flag = 1 if is_admin_view else 0\r?$",
             r"\1admin_flag = 1  # 变异: 所有角色都看得到全部",
             ["tests/test_conversation_search.py"],
@@ -6656,7 +6656,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: 搜索后仍按 updated_at DESC 排(与不搜索时同序)。
             r"[8-K] 列表顺序反了(搜索后不再按 updated_at DESC)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             r"^([ \t]+)ORDER BY c\.pinned DESC, c\.updated_at DESC\r?$",
             # ⚠️ 注释符用 sqlite 认的 `--`(不是 `#`) —— 同 B1: `#` 会把 SQL 弄坏。
             r"\1ORDER BY c.pinned DESC, c.updated_at ASC  -- 变异: 顺序反了",
@@ -6669,7 +6669,7 @@ def _now() -> datetime:
             #   ⚠️ 锚点用**8 空格缩进**区分 `_ConnMgr.connect`(8)与
             #   `init_db`(4) —— 同名语句在文件里有两处。
             r"[8-K] LIKE 变成大小写敏感(英文标题搜不到)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⭐⭐ 切片 5.3: **连接级的 PRAGMA 随 SQLite 一起退休**
             #   (PG 的外键永远生效, 不需要那个开关) ⇒ 原来那条「打开
             #   case_sensitive_like」的变异**没有落点了**。
@@ -6902,7 +6902,7 @@ def _now() -> datetime:
             #   界面只读是**前端**那一层; 后端这层一撤, "只靠前端藏按钮"的老毛病
             #   就回来了 (8-M 之前 action:approve 那条注释就是被这种做法坑过)。
             r"[8-M] 系统角色的矩阵不再拒改(前端只读, 后端却能改)",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             (
                 r'^([ \t]+)raise HTTPException\(\r?\n'
                 r'[ \t]+status_code=409,\r?\n'
@@ -6918,7 +6918,7 @@ def _now() -> datetime:
             #   8-M 之前 task:read / task:create / action:approve / action:execute
             #   这 4 个码就只存在于硬编码字典里, permissions 表里根本没有。
             r"[8-M] 权限目录少一个码(矩阵里根本勾不到)",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             r'^([ \t]+)\("perm_task_read", "task:read", "查看任务与审批", "task"\),$',
             # ⭐ 整行删掉 (替换成空串) ⇒ 该行变成空行, Python 语法仍合法
             "",
@@ -6928,7 +6928,7 @@ def _now() -> datetime:
             # ⭐ 后端: 系统角色列表不再返回**生效**的那份权限 ⇒
             #   界面上的"权限数"与用户真实能力对不上 (8-M 之前是 13 vs 17)。
             r"[8-M] 系统角色列表不返回生效权限(界面显示与真实能力对不上)",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             r"^([ \t]+)codes = sorted\(system_role_permissions\(r\[1\]\)\)$",
             r"\1codes = []  # 变异: 系统角色不显示生效权限",
             ["tests/test_role_permission_effectiveness.py"],
@@ -6936,7 +6936,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: 悬空 permission_id 不校验 ⇒ 界面显示"配了"、鉴权查不到那个码。
             r"[8-M] 悬空 permission_id 不校验(配了也不生效)",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             r'^([ \t]+)raise HTTPException\(status_code=400, detail=f"Unknown permission id: \{pid\}"\)$',
             r"\1pass  # 变异: 不校验 permission_id",
             ["tests/test_role_permission_effectiveness.py"],
@@ -6945,7 +6945,7 @@ def _now() -> datetime:
             # ⭐ 后端: 最后一个 admin 保护失效 ⇒ 能把唯一的 admin 降级 ⇒
             #   改完没人还有 role:manage ⇒ 永远改不回来 (永久锁死)。
             r"[8-M] 最后一个 admin 保护失效(降级后无人能改回来)",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             r"^([ \t]+)return int\(row\[0\]\) if row else 0$",
             r"\1return 1  # 变异: 总是以为还有别的 admin",
             ["tests/test_role_permission_effectiveness.py"],
@@ -6953,7 +6953,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: 悬空 role_id 不校验 ⇒ "配了角色"但那个角色解析不出权限。
             r"[8-M] 悬空 role_id 不校验(配了角色也没权限)",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             r'^([ \t]+)raise HTTPException\(status_code=400, detail=f"Unknown role id: \{rid\}"\)$',
             r"\1pass  # 变异: 不校验 role_id",
             ["tests/test_role_permission_effectiveness.py"],
@@ -6964,7 +6964,7 @@ def _now() -> datetime:
             #   ⚠️ 动的是 INSERT 那几行(不是 DELETE) ⇒ 不会撞 UNIQUE 约束,
             #   500; 结果是"矩阵变空" ⇒ 权限真的不变 ⇒ 红因指向的正是那条性质。
             r"[8-M] 矩阵改了但不落库(权限不更新)",
-            BACKEND_ROOT / "app" / "api" / "admin.py",
+            BACKEND_ROOT / "app" / "modules" / "admin" / "router.py",
             (
                 r"^([ \t]+)c\.execute\(\r?\n"
                 r'[ \t]+"INSERT INTO role_permissions \(role_id, permission_id\) VALUES \(\?, \?\)\",\r?\n'
@@ -7732,7 +7732,7 @@ def _now() -> datetime:
             #   ⇒ 用户的新问题被当成对旧追问的回复吞掉 (回答的是旧问题);
             #   且完整对话正文继续留在库里 (界面说"已删除", 正文还在)。
             r"[8-V] 删除会话不清 checkpoint(挂起态残留, 新问题被吞)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             "^(\\s+)await saver\\.adelete_thread\\(conversation_id\\)$",
             "\\1pass  # 变异: 不清 checkpoint",
             ["tests/test_conversation_delete_semantics.py"],
@@ -7741,7 +7741,7 @@ def _now() -> datetime:
             # ⭐⭐ 后端: 收尾落库改回**直接建行** ⇒ 复活路径回归。
             #   ⚠️ 这是"复活"的**另一条入口** —— 守卫必须能同时挡住两条。
             r"[8-V] 收尾落库改回直接建行(复活路径的另一条入口)",
-            BACKEND_ROOT / "app" / "api" / "chat.py",
+            BACKEND_ROOT / "app" / "modules" / "chat" / "router.py",
             # ⚠️ 锚点必须**覆盖整个三行块**并带**前瞻**:
             #   · chat.py 里有三处多行 `await asyncio.to_thread(`(1203 追问落库 /
             #     1309 正常收尾 / 1340 任务失败落账) ⇒ 裸锚点命中 3 次;
@@ -7749,7 +7749,7 @@ def _now() -> datetime:
             #     (实测: 'unexpected indent') ⇒ 那是一条**无效变异**。
             #   ⇒ 锚点锁死"下一行是 persist_turn(..., final_answer)"那个块
             #     (另一个 persist_turn 块的末参是 interrupt_question ⇒ 可区分)。
-            "^([ \\t]+)await asyncio\\.to_thread\\(\\r?\\n[ \\t]+persist_turn, conversation_id, msg_id, message, final_answer\\r?\\n[ \\t]+\\)$",
+            "^([ \\t]+)await asyncio\\.to_thread\\(persist_turn, conversation_id, msg_id, message, final_answer\\)$",
             "\\1await asyncio.to_thread(ensure_conversation, conversation_id)  # 变异: 收尾建行(复活)",
             ["tests/test_conversation_delete_semantics.py"],
         ),
@@ -7765,7 +7765,7 @@ def _now() -> datetime:
             #   ⇒ 真正能区分的是"判据用错了对象"这类**真会写错数据**的变异。
             #   (真正的复活路径由下一条"收尾落库改回直接建行"覆盖。)
             r"[8-V] 落库前的存在性判据查错了对象(正常会话也不再落库)",
-            BACKEND_ROOT / "app" / "api" / "conversation.py",
+            BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             "^([ \\t]+)if not conversation_exists\\(conversation_id\\):$",
             "\\1if not conversation_exists(msg_id):  # 变异: 判据查错了对象",
             ["tests/test_conversation_delete_semantics.py"],

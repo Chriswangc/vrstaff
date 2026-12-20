@@ -65,9 +65,9 @@ RETIRED_SYMBOLS = (
     ("app/packs/redaction.py", "redaction_errors"),
     ("app/agent/tasks/repo.py", "employee_active_count"),
     ("app/utils/llm.py", "metered_model"),
-    ("app/api/admin.py", "UserOut"),
-    ("app/api/admin.py", "RoleOut"),
-    ("app/api/admin.py", "TeamOut"),
+    ("app/modules/admin/router.py", "UserOut"),
+    ("app/modules/admin/router.py", "RoleOut"),
+    ("app/modules/admin/router.py", "TeamOut"),
 )
 
 
@@ -77,7 +77,7 @@ RETIRED_SYMBOLS = (
 
 
 def _module_name(path: Path) -> str:
-    """`backend/app/api/chat.py` ⇒ `app.api.chat`（`__init__` ⇒ 包名）。
+    """`backend/app/modules/chat/router.py` ⇒ `app.modules.chat.router`（`__init__` ⇒ 包名）。
 
     ⚠️ 不在 backend/ 下的文件（例如 `packs/` 里的包脚本）⇒ 返回空串
     （它们没有「模块名」这回事，只需要它们的 import 语句被看见）。

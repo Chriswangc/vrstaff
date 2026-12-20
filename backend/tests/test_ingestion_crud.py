@@ -28,7 +28,7 @@ def tmp_sqlite():
     ⚠️ fixture 名 `tmp_sqlite` 是**历史遗留**（既有测试按它取参数），
       语义已变成"我这次写的是哪个库"。
     """
-    from app.api import conversation as conv
+    from app.modules.conversation import router as conv
 
     conn = conv.get_db()
     try:

@@ -68,7 +68,7 @@ psycopg[binary,pool]>=3.3.10,<4
 langgraph-checkpoint-postgres>=3.2,<4
 # Alembic is the single source of truth for schema migrations - it
 # replaces the "CREATE TABLE IF NOT EXISTS + scattered ALTER TABLE"
-# pattern spread across app/tasks/repo.py, app/api/conversation.py, ...
+# pattern spread across app/tasks/repo.py, app/modules/conversation/router.py, ...
 alembic>=1.20,<2
 # Alembic's runtime depends on SQLAlchemy and the migration env.py
 # imports it DIRECTLY - so it must be declared here (not "works by luck").

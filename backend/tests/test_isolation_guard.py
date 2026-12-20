@@ -197,7 +197,7 @@ def test_connection_manager_has_no_database_memory():
     ⇒ PG 时代的对应物是"连接串" ⇒ 连接管理器上不许再出现
        "钉死一个库"的属性。
     """
-    from app.api import conversation as conv
+    from app.modules.conversation import router as conv
 
     for attr in ("_conn_path", "_db_path", "_sqlite_path"):
         assert not hasattr(conv._conn_mgr, attr), (
@@ -212,7 +212,7 @@ def test_connection_manager_delegates_to_the_storage_layer(monkeypatch):
     ⚠️ 为什么: 适配层是"占位符翻译 / 异常分类 / 池归还"的唯一收口点;
        绕开它 = 绕开池 = 泄漏连接 + SQL 方言分叉。
     """
-    from app.api import conversation as conv
+    from app.modules.conversation import router as conv
     from app.storage import dbx
 
     calls: list[str] = []
@@ -236,7 +236,7 @@ def test_connection_manager_reset_clears_the_flag():
     ⚠️ PG 时代 schema 归 Alembic, 这个标志已是迁移期遗留 ⇒ 但它仍是
        连接管理器"状态"的唯一记忆 ⇒ 重置不干净 = 状态残留。
     """
-    from app.api import conversation as conv
+    from app.modules.conversation import router as conv
 
     conv._conn_mgr._initialized = True
     conv._conn_mgr.reset_for_tests()
@@ -256,7 +256,7 @@ def test_writing_conversation_lands_in_the_test_database():
     ⚠️ "没写进生产库"不能靠"去查生产库"来证明 ⇒ 口径是:
        连接指向测试库 ⇒ 写进去的就是测试库的。
     """
-    from app.api.conversation import ensure_conversation
+    from app.modules.conversation.router import ensure_conversation
     from app.storage import dbx
 
     ensure_conversation("isolation_probe_conv", "隔离探针", user_id="probe_user")
@@ -280,7 +280,7 @@ def test_writing_message_lands_in_the_test_database():
 
     ⚠️ messages 有外键 → 先建会话; 并且要断言**两条**消息都在（提交了）。
     """
-    from app.api.conversation import ensure_conversation, save_message
+    from app.modules.conversation.router import ensure_conversation, save_message
     from app.storage import dbx
 
     ensure_conversation("isolation_probe_conv2", "隔离探针2", user_id="probe_user")
@@ -307,12 +307,12 @@ def test_users_table_write_lands_in_the_test_database():
 
     ⚠️ 2026-09-29 的事故就是 users 表被测试会话污染 ⇒ 这条不能少。
     """
-    from app.api import admin as admin_mod
+    from app.modules.admin import router as admin_mod
     from app.storage import dbx
 
     conn = admin_mod._conn()
     try:
-        _assert_test_database(conn, "app.api.admin._conn()")
+        _assert_test_database(conn, "app.modules.admin.router._conn()")
         conn.execute(
             "INSERT INTO users (id, username, password_hash, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?)",

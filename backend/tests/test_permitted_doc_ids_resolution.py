@@ -31,8 +31,8 @@
 import asyncio
 
 import pytest
-from app.api import chat as chat_mod
-from app.api.chat import _resolve_permitted_doc_ids
+from app.modules.chat import router as chat_mod
+from app.modules.chat.router import _resolve_permitted_doc_ids
 
 
 class _User:
@@ -103,7 +103,7 @@ class TestNeverReturnsNone:
 
         monkeypatch.setattr(ing, "list_documents", _boom)
 
-        with caplog.at_level(logging.ERROR, logger="app.api.chat"):
+        with caplog.at_level(logging.ERROR, logger="app.modules.chat.router"):
             got = await _resolve_permitted_doc_ids(_User())
 
         assert got == ["pub1"], f"降级必须只留公开文档, 实际 {got}"
@@ -203,7 +203,7 @@ class TestFailureIsObservable:
 
         monkeypatch.setattr(ing, "list_documents", _boom)
 
-        with caplog.at_level(logging.ERROR, logger="app.api.chat"):
+        with caplog.at_level(logging.ERROR, logger="app.modules.chat.router"):
             await _resolve_permitted_doc_ids(_User())
 
         assert any(

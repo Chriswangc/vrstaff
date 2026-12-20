@@ -259,7 +259,7 @@ class TestTransferPromise:
 
       ⭐ 口径的关键变化: 旧 profile 有 `sla_text`（响应时限），
         新包**没有**这个字段 —— 包没声明响应时限 ⇒ 后端**不下发** ⇒
-        界面拿不到就不显示那一句（`app/api/chat.py::_transfer_payload` 注释：
+        界面拿不到就不显示那一句（`app/modules/chat/router.py::_transfer_payload` 注释：
         「领域包没有声明响应时限 ⇒ 界面不许许诺包没承诺的东西」）。
         ⇒ 「不许许诺」的实现方式从"下发一份真话"变成"**不下发**"。
       旧 profile 的 `next_steps` 换成了包的 `handoff_text`（转人工时对外说的那段话）。
@@ -273,7 +273,7 @@ class TestTransferPromise:
 
     def test_t2_transfer_payload_carries_hotline_and_hours(self):
         """transfer 事件的负载必须带**包声明的**热线与工时。"""
-        from app.api.chat import _transfer_payload
+        from app.modules.chat.router import _transfer_payload
 
         transfer = self._transfer_spec()
         payload = _transfer_payload(reason="探针")
@@ -291,7 +291,7 @@ class TestTransferPromise:
         界面拿不到就不显示那一句 —— 这是"界面不许诺做不到的事"的
         **正向形态**：与其下发一个谁都没承诺过的数字，不如不下发。
         """
-        from app.api.chat import _transfer_payload
+        from app.modules.chat.router import _transfer_payload
 
         payload = _transfer_payload(reason="探针")
         assert "sla_text" not in payload, (

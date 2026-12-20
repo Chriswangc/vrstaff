@@ -97,7 +97,7 @@ def test_bm25_path_carries_doc_id():
 # ============================================================
 
 def test_resolve_doc_names_empty_input():
-    from app.api.chat import _resolve_doc_names
+    from app.modules.chat.router import _resolve_doc_names
     assert _resolve_doc_names([]) == {}
     assert _resolve_doc_names(["", ""]) == {}
 
@@ -109,7 +109,7 @@ def test_resolve_doc_names_unknown_id_returns_empty_dict(monkeypatch):
     永久退化成 "bm25" 而永远走不到 fallback。
     """
     import app.knowledge.ingestion.ingest as ingest_mod
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
 
     monkeypatch.setattr(
         ingest_mod, "list_documents",
@@ -124,7 +124,7 @@ def test_resolve_doc_names_unknown_id_returns_empty_dict(monkeypatch):
 
 def test_resolve_doc_names_finds_real_doc(monkeypatch):
     import app.knowledge.ingestion.ingest as ingest_mod
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
 
     monkeypatch.setattr(
         ingest_mod, "list_documents",
@@ -142,7 +142,7 @@ def test_resolve_doc_names_degrades_on_error(monkeypatch):
     (约定 #14: 文件名只是展示, 部分可用优于整体不可用)。
     """
     import app.knowledge.ingestion.ingest as ingest_mod
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
 
     def _boom():
         raise RuntimeError("db down")
@@ -156,7 +156,7 @@ def test_resolve_doc_names_degrades_on_error(monkeypatch):
 def test_resolve_doc_names_dedupes_queries(monkeypatch):
     """重复 id 只查一次 (来源面板 5 条常来自同一份文档)"""
     import app.knowledge.ingestion.ingest as ingest_mod
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
 
     calls = {"n": 0}
 
@@ -221,7 +221,7 @@ def test_sources_payload_includes_doc_id_key():
     """
     import inspect
 
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
 
     assert hasattr(chat_mod, "_build_sources_payload"), (
         "chat.py 找不到 _build_sources_payload —— sources 载荷的构建入口改名了?"

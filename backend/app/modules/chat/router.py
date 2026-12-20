@@ -26,21 +26,20 @@ import logging
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-
-from app.api.conversation import (
+from app.agent.kernel.state import create_kernel_state
+from app.api.deps import UserContext, get_current_user
+from app.knowledge.retrieval.context_index import numbered_entries
+from app.modules.conversation.router import (
     chat_conversation_allowed,
     conversation_owner,
     ensure_conversation,
     persist_turn,
     set_pending_interrupt,
 )
-from app.api.deps import UserContext, get_current_user
-from app.agent.kernel.state import create_kernel_state
-from app.knowledge.retrieval.context_index import numbered_entries
 from app.utils.security import mask_sensitive
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 # ⭐ 切片 4：迁移期结束 ⇒ **停用闸门机制彻底摘除**。
 #   切片 1 的「请求体身份闸门」（决策 71）曾把带 `employee_id`（切片 2 恢复）
@@ -53,6 +52,7 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 class ChatRequest(BaseModel):
     """对话请求"""
+
     message: str
     # 兼容前端传 null（新会话场景），为空时后端自动生成
     conversation_id: str | None = None
@@ -117,9 +117,15 @@ async def _stream_with_actions(
     #   多智能体委派事件同理走 orchestration.runtime 的公开 sink。
     with action_sink(queue.append), agent_event_sink(agent_queue.append):
         async for chunk in _stream_response(
-            message, conversation_id, history, user=user, task_id=task_id,
-            employee_id=employee_id, action_queue=queue,
-            agent_queue=agent_queue, task_status=task_status,
+            message,
+            conversation_id,
+            history,
+            user=user,
+            task_id=task_id,
+            employee_id=employee_id,
+            action_queue=queue,
+            agent_queue=agent_queue,
+            task_status=task_status,
         ):
             yield chunk
 
@@ -173,39 +179,45 @@ def _action_sse_events(ev: dict, conversation_id: str, task_id: str) -> list[dic
     base = {"task_id": task_id or None, "conversation_id": conversation_id}
 
     if risk in _RISK_SILENT:
-        out.append({
-            **base,
-            "type": "tool_call",
-            "tool_name": ev.get("tool_name", ""),
-            "server_id": ev.get("server_id", ""),
-        })
+        out.append(
+            {
+                **base,
+                "type": "tool_call",
+                "tool_name": ev.get("tool_name", ""),
+                "server_id": ev.get("server_id", ""),
+            }
+        )
     else:
-        out.append({
-            **base,
-            "type": "action",
-            "action_id": ev.get("action_id"),
-            "step_index": ev.get("step_index", 0),
-            "tool_name": ev.get("tool_name", ""),
-            "server_id": ev.get("server_id", ""),
-            "risk_level": risk,
-            "status": ev.get("status", ""),
-            "idempotency_key": ev.get("idempotency_key", ""),
-            "args_preview": _args_preview(ev.get("args")),
-        })
+        out.append(
+            {
+                **base,
+                "type": "action",
+                "action_id": ev.get("action_id"),
+                "step_index": ev.get("step_index", 0),
+                "tool_name": ev.get("tool_name", ""),
+                "server_id": ev.get("server_id", ""),
+                "risk_level": risk,
+                "status": ev.get("status", ""),
+                "idempotency_key": ev.get("idempotency_key", ""),
+                "args_preview": _args_preview(ev.get("args")),
+            }
+        )
 
     if ev.get("status") == "PENDING_APPROVAL":
-        out.append({
-            **base,
-            "type": "approval_required",
-            "action_id": ev.get("action_id"),
-            # ⭐ approval_id / expires_at 来自总线的建单返回值。没有它们,
-            #   前端既跳不到具体那张审批单, 也不知道"这道审批会过期"。
-            "approval_id": ev.get("approval_id"),
-            "expires_at": ev.get("approval_expires_at", ""),
-            "tool_name": ev.get("tool_name", ""),
-            "risk_level": risk,
-            "requested_by": ev.get("requested_by", ""),
-        })
+        out.append(
+            {
+                **base,
+                "type": "approval_required",
+                "action_id": ev.get("action_id"),
+                # ⭐ approval_id / expires_at 来自总线的建单返回值。没有它们,
+                #   前端既跳不到具体那张审批单, 也不知道"这道审批会过期"。
+                "approval_id": ev.get("approval_id"),
+                "expires_at": ev.get("approval_expires_at", ""),
+                "tool_name": ev.get("tool_name", ""),
+                "risk_level": risk,
+                "requested_by": ev.get("requested_by", ""),
+            }
+        )
     return out
 
 
@@ -219,7 +231,7 @@ def chunk_text(text: str, size: int = 12) -> list[str]:
     """
     if not text:
         return []
-    return [text[i:i + size] for i in range(0, len(text), size)]
+    return [text[i : i + size] for i in range(0, len(text), size)]
 
 
 # ============================================================
@@ -497,8 +509,7 @@ async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
             # 投影由 permissions.row_adapter 独占(ADR-0003): doc_status→status
             # 的重命名曾在 5 处逐字手写, 漏改任一处的后果是"草稿静默变可见"。
             docs_for_perm = [
-                to_checkable_doc(d, context="api/chat.py:permitted_doc_ids")
-                for d in all_docs
+                to_checkable_doc(d, context="api/chat.py:permitted_doc_ids") for d in all_docs
             ]
             user_dict = user_dict_for_permissions(user)
             return compute_permitted_doc_ids(docs_for_perm, user_dict)
@@ -512,7 +523,8 @@ async def _resolve_permitted_doc_ids(user: UserContext | None) -> list[str]:
         #   "检索好像变差了"而非"权限计算失败", 排障方向会被带偏。
         logging.getLogger(__name__).error(
             "[Chat] 计算 permitted_doc_ids 失败, 降级为仅公开文档: %s: %s",
-            type(e).__name__, e,
+            type(e).__name__,
+            e,
         )
 
         # ⭐ 兜底口径只有一份 (retrieval_filter.public_fallback_doc_ids): 站在权限最少的
@@ -556,9 +568,7 @@ def _authorize_task_chat(task_id: str, user: UserContext | None) -> str:
         raise HTTPException(status_code=404, detail="任务不存在")
     status = normalize_status(task.get("status"))
     if status is None:
-        raise HTTPException(
-            status_code=409, detail="任务状态无法识别, 暂不能以任务身份对话"
-        )
+        raise HTTPException(status_code=409, detail="任务状态无法识别, 暂不能以任务身份对话")
     return status.value
 
 
@@ -589,8 +599,7 @@ def _fail_task_record(task_id: str, err: str, actor: str) -> None:
             task_repo.set_result(task_id, {"error": err}, finished=True)
             _task_queue.release(task_id, outcome="crashed")
     except Exception:  # noqa: BLE001 - 落账失败不掩盖原始异常
-        logging.getLogger(__name__).warning(
-            "[chat] 任务 %s 失败落账异常", task_id, exc_info=True)
+        logging.getLogger(__name__).warning("[chat] 任务 %s 失败落账异常", task_id, exc_info=True)
 
 
 async def _stream_response(
@@ -653,6 +662,7 @@ async def _stream_response(
         # 必须先过 isinstance(CompiledStateGraph), 否则测试替身被误判为
         # 带 checkpoint 的生产图 (真实踩坑: HITL 分支吞掉了收尾事件)
         from langgraph.graph.state import CompiledStateGraph
+
         _is_real_graph = isinstance(graph, CompiledStateGraph)
 
         # 多轮对话记忆 (Phase 3 重构):
@@ -682,6 +692,7 @@ async def _stream_response(
         langgraph_config = None
         try:
             from app.observability.tracer import TraceCallbackHandler
+
             trace_handler = TraceCallbackHandler(
                 thread_id=_graph_thread_id,
                 span_meta={
@@ -732,8 +743,8 @@ async def _stream_response(
                 _prev_turn = 0
             pending_interrupt = None
             if getattr(snapshot, "next", None):  # 有未完成的节点 → 图挂起中
-                for task in (snapshot.tasks or []):
-                    for intr in (getattr(task, "interrupts", None) or []):
+                for task in snapshot.tasks or []:
+                    for intr in getattr(task, "interrupts", None) or []:
                         pending_interrupt = getattr(intr, "value", None)
                         break
                     if pending_interrupt:
@@ -745,6 +756,7 @@ async def _stream_response(
             from typing import Any
 
             from langgraph.types import Command
+
             # ⭐ 双型标注: 恢复路径发 Command, 常规路径发 state dict (8-AK)
             #   (mypy: 该函数体内两分支分别赋 Command / dict —— 联合标注消
             #   assignment 报警; Any 不导入也能过 mypy)
@@ -773,6 +785,7 @@ async def _stream_response(
             )
             if history and not _has_checkpointer:
                 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+
                 history_msgs: list[BaseMessage] = []
                 for h in history:
                     role = h.get("role", "user")
@@ -814,13 +827,15 @@ async def _stream_response(
         #   safety_checks ⇒ 同一轮此前会下发两次 transfer 事件。
         _transfer_emitted = False
         if task_id:
-            yield _sse({
-                "type": "task",
-                "task_id": task_id,
-                "title": "",
-                "status": "EXECUTING",
-                "conversation_id": conversation_id,
-            })
+            yield _sse(
+                {
+                    "type": "task",
+                    "task_id": task_id,
+                    "title": "",
+                    "status": "EXECUTING",
+                    "conversation_id": conversation_id,
+                }
+            )
 
         # 2. 逐节点流式推送 + 答案 token 实时推送
         #
@@ -846,53 +861,61 @@ async def _stream_response(
                     _agent_ev = agent_queue.pop(0)
                     # ⭐ `type` 写成字面量: SSE 契约守卫按 AST 扫 `"type": "<常量>"`
                     #   ⇒ 从 `_agent_ev` 透传会让 `agent` 事件从契约快照里消失。
-                    yield _sse({
-                        "type": "agent",
-                        **_agent_ev,
-                        "task_id": task_id or None,
-                        "conversation_id": conversation_id,
-                    })
+                    yield _sse(
+                        {
+                            "type": "agent",
+                            **_agent_ev,
+                            "task_id": task_id or None,
+                            "conversation_id": conversation_id,
+                        }
+                    )
 
             if kind == "token":
                 streamed_parts.append(payload)
-                yield _sse({
-                    "type": "token",
-                                        "task_id": task_id or None,
-"content": payload,
-                    "conversation_id": conversation_id,
-                })
+                yield _sse(
+                    {
+                        "type": "token",
+                        "task_id": task_id or None,
+                        "content": payload,
+                        "conversation_id": conversation_id,
+                    }
+                )
                 continue
 
             # ⭐ 动态单行"正在思考": 节点刚开始跑就推, 前端只保留最新一条
             if kind == "reasoning":
-                yield _sse({
-                    "type": "reasoning",
-                                        "task_id": task_id or None,
-"step": node_name,
-                    "label": payload.get("label", node_name),
-                    "desc": payload.get("desc", ""),
-                    "conversation_id": conversation_id,
-                })
+                yield _sse(
+                    {
+                        "type": "reasoning",
+                        "task_id": task_id or None,
+                        "step": node_name,
+                        "label": payload.get("label", node_name),
+                        "desc": payload.get("desc", ""),
+                        "conversation_id": conversation_id,
+                    }
+                )
                 continue
 
             # ---- 工具活动（规约决策 11 的 step 载荷）----
             if kind == "step":
-                yield _sse({
-                    "type": "step",
-                    # ⭐ 新载荷：{stage, name, detail, ms}（规约决策 11）
-                    "stage": payload.get("stage", "tool_call"),
-                    "name": payload.get("name", ""),
-                    "detail": payload.get("detail", ""),
-                    "ms": payload.get("ms", 0),
-                    # 兼容字段：前端思考面板仍在读 label/desc（1.8 前端迁移后再摘）
-                    "step": node_name,
-                    "label": payload.get("name", node_name),
-                    "desc": payload.get("detail", ""),
-                    "status": "done",
-                    "data": dict(payload),
-                    "task_id": task_id or None,
-                    "conversation_id": conversation_id,
-                })
+                yield _sse(
+                    {
+                        "type": "step",
+                        # ⭐ 新载荷：{stage, name, detail, ms}（规约决策 11）
+                        "stage": payload.get("stage", "tool_call"),
+                        "name": payload.get("name", ""),
+                        "detail": payload.get("detail", ""),
+                        "ms": payload.get("ms", 0),
+                        # 兼容字段：前端思考面板仍在读 label/desc（1.8 前端迁移后再摘）
+                        "step": node_name,
+                        "label": payload.get("name", node_name),
+                        "desc": payload.get("detail", ""),
+                        "status": "done",
+                        "data": dict(payload),
+                        "task_id": task_id or None,
+                        "conversation_id": conversation_id,
+                    }
+                )
                 continue
 
             # ---- 节点返回值（检索结果 / 合规结果 / 最终答案）----
@@ -925,13 +948,15 @@ async def _stream_response(
                     checks.get("transfer_requested") or checks.get("should_transfer")
                 ):
                     _transfer_emitted = True
-                    yield _sse({
-                        **_transfer_payload(
-                            reason=checks.get("transfer_reason", "") or "需要人工处理",
-                            group_id=checks.get("transfer_group") or "",
-                        ),
-                        "conversation_id": conversation_id,
-                    })
+                    yield _sse(
+                        {
+                            **_transfer_payload(
+                                reason=checks.get("transfer_reason", "") or "需要人工处理",
+                                group_id=checks.get("transfer_group") or "",
+                            ),
+                            "conversation_id": conversation_id,
+                        }
+                    )
                 continue
         # 2.5 Phase 3 HITL: 图挂起中 → 下发中断事件 (诊断追问)
         #     astream_events 在 interrupt() 处自然结束 (图暂停, 无 fusion 输出),
@@ -940,8 +965,8 @@ async def _stream_response(
             snapshot = await graph.aget_state(langgraph_config)
             if getattr(snapshot, "next", None):
                 interrupt_question = ""
-                for task in (snapshot.tasks or []):
-                    for intr in (getattr(task, "interrupts", None) or []):
+                for task in snapshot.tasks or []:
+                    for intr in getattr(task, "interrupts", None) or []:
                         v = getattr(intr, "value", None)
                         if isinstance(v, dict):
                             interrupt_question = v.get("question", "")
@@ -953,12 +978,14 @@ async def _stream_response(
 
                 yield _sse({"type": "thinking_end", "task_id": task_id or None})
                 if interrupt_question:
-                    yield _sse({
-                        "type": "interrupt",
-                                                "task_id": task_id or None,
-"question": interrupt_question,
-                        "conversation_id": conversation_id,
-                    })
+                    yield _sse(
+                        {
+                            "type": "interrupt",
+                            "task_id": task_id or None,
+                            "question": interrupt_question,
+                            "conversation_id": conversation_id,
+                        }
+                    )
                     # 追问持久化为 assistant 消息 (刷新后历史完整)
                     # ⭐ 同步 SQLite 写挪出事件循环 (不阻塞并发用户的流)
                     # ⚠️ 不传 title: 命名规则归前端 (见下方第 5 步的同款说明)
@@ -974,19 +1001,23 @@ async def _stream_response(
                     #   否则用户在别处(员工工作台/换个话题)问的任何问题,
                     #   都会被下一条消息的 Command(resume) 吞成旧追问的回复。
                     await asyncio.to_thread(set_pending_interrupt, conversation_id, True)
-                    yield _sse({
-                        "type": "done",
-                                                "task_id": task_id or None,
-"conversation_id": conversation_id,
-                        "message_id": msg_id,
-                        "role": KERNEL_ROLE_NAME,
-                        "interrupted": True,
-                        # ⭐ B-6: 挂起轮也带 run_id —— 中断的那一轮同样
-                        #   已经在库里落了 span, 用户在追问框里也想能看 trace。
-                        "run_id": _run_id,
-                    })
+                    yield _sse(
+                        {
+                            "type": "done",
+                            "task_id": task_id or None,
+                            "conversation_id": conversation_id,
+                            "message_id": msg_id,
+                            "role": KERNEL_ROLE_NAME,
+                            "interrupted": True,
+                            # ⭐ B-6: 挂起轮也带 run_id —— 中断的那一轮同样
+                            #   已经在库里落了 span, 用户在追问框里也想能看 trace。
+                            "run_id": _run_id,
+                        }
+                    )
                 else:
-                    yield _sse({"type": "error", "message": "生成回答失败", "task_id": task_id or None})
+                    yield _sse(
+                        {"type": "error", "message": "生成回答失败", "task_id": task_id or None}
+                    )
                 return
 
             # ⭐⭐ D-8: 图**跑完了**(没有挂起) ⇒ 清掉"等你补充"标记。
@@ -1011,16 +1042,16 @@ async def _stream_response(
         #   [n]), 前端照着渲染 —— 前端不再用数组下标自己编号。
         #   截断必须**显式下发条数** (hidden): 面板只显示 5 条却不说
         #   "还有 3 条", 用户会以为那就是全部证据。
-        _sources_payload = _build_sources_payload(
-            _last_retrieval, _last_citations, final_answer
-        )
+        _sources_payload = _build_sources_payload(_last_retrieval, _last_citations, final_answer)
         if _sources_payload["sources"]:
-            yield _sse({
-                "type": "sources",
-                "task_id": task_id or None,
-                "conversation_id": conversation_id,
-                **_sources_payload,
-            })
+            yield _sse(
+                {
+                    "type": "sources",
+                    "task_id": task_id or None,
+                    "conversation_id": conversation_id,
+                    **_sources_payload,
+                }
+            )
 
         # 4. 收尾: 补发未被实时流覆盖的内容
         #    实时 token 只覆盖 LLM 原始输出; safety 合规层会在其后追加
@@ -1033,25 +1064,29 @@ async def _stream_response(
 
         streamed_text = "".join(streamed_parts)
         if final_answer.startswith(streamed_text):
-            delta = final_answer[len(streamed_text):]
+            delta = final_answer[len(streamed_text) :]
             # ⭐ 12 字符分块而非逐字符 (chunk_text): 上百字符的免责声明/转交
             #   文案逐字符推 = 上百次事件循环往返; 分块后观感不变, 往返少一个量级
             for piece in chunk_text(delta, size=12):
-                yield _sse({
-                    "type": "token",
-                                        "task_id": task_id or None,
-"content": piece,
-                    "conversation_id": conversation_id,
-                })
+                yield _sse(
+                    {
+                        "type": "token",
+                        "task_id": task_id or None,
+                        "content": piece,
+                        "conversation_id": conversation_id,
+                    }
+                )
                 await asyncio.sleep(0.001)
         else:
             # 安全层改写了回答 (脱敏/转人工) — 前端整体替换
-            yield _sse({
-                "type": "replace",
-                                "task_id": task_id or None,
-"content": final_answer,
-                "conversation_id": conversation_id,
-            })
+            yield _sse(
+                {
+                    "type": "replace",
+                    "task_id": task_id or None,
+                    "content": final_answer,
+                    "conversation_id": conversation_id,
+                }
+            )
 
         # 5. 持久化 (⭐ 同步 SQLite 写挪出事件循环, 理由同上)
         # ⭐⭐ 这里**不传 title** (2026-10-29 浏览器级回归抓到的真实缺陷):
@@ -1073,23 +1108,23 @@ async def _stream_response(
         #     · ⭐ 原属主**再也删不掉它**(删除端点的归属判据不匹配 ⇒ 404)
         #   ⇒ 建行只保留在请求入口(带 user_id 的那一处), 收尾处只判存在性。
         msg_id = f"msg_{conversation_id}_{int(asyncio.get_event_loop().time() * 1000)}"
-        await asyncio.to_thread(
-            persist_turn, conversation_id, msg_id, message, final_answer
-        )
+        await asyncio.to_thread(persist_turn, conversation_id, msg_id, message, final_answer)
 
         # 6. 完成事件
-        yield _sse({
-            "type": "done",
-                        "task_id": task_id or None,
-"conversation_id": conversation_id,
-            "message_id": msg_id,
-            "role": KERNEL_ROLE_NAME,
-            # ⭐ 2026-10-22 (B-6): 本轮 run_id —— 前端据此提供
-            #   「查看本次 trace」入口 (/api/traces/{run_id})。
-            #   此前这条链路是**断的**: 库里明明按 run 存着 span,
-            #   但前端拿不到 run_id, 于是"点了也查不到"。
-            "run_id": _run_id,
-        })
+        yield _sse(
+            {
+                "type": "done",
+                "task_id": task_id or None,
+                "conversation_id": conversation_id,
+                "message_id": msg_id,
+                "role": KERNEL_ROLE_NAME,
+                # ⭐ 2026-10-22 (B-6): 本轮 run_id —— 前端据此提供
+                #   「查看本次 trace」入口 (/api/traces/{run_id})。
+                #   此前这条链路是**断的**: 库里明明按 run 存着 span,
+                #   但前端拿不到 run_id, 于是"点了也查不到"。
+                "run_id": _run_id,
+            }
+        )
 
     except Exception as e:
         # ⚠️ 不要把 str(e) 直接透给前端: 上游 LLM 的异常体里带 request_id、
@@ -1099,7 +1134,8 @@ async def _stream_response(
         #   全函数局部名, 前段权限降级分支引用即抛 UnboundLocalError
         #   (曾实踩, 有结构哨兵 tests/test_chat_stream_logging_guard.py)
         logging.getLogger(__name__).error(
-            "[chat] 会话流式失败: %s: %s", type(e).__name__, e, exc_info=True)
+            "[chat] 会话流式失败: %s: %s", type(e).__name__, e, exc_info=True
+        )
         # ⭐ 任务身份的对话失败必须与 runner 同款落账 (见 _fail_task_record):
         #   否则工具循环超限等图内异常只发 error SSE, 任务永远停在 EXECUTING。
         #   同步 SQLite 写挪出事件循环, 理由同上方持久化段。
@@ -1110,11 +1146,13 @@ async def _stream_response(
                 f"{type(e).__name__}: {e}",
                 (getattr(user, "id", "") or ""),
             )
-        yield _sse({
-            "type": "error",
-            "message": "服务暂时不可用，请稍后重试",
-            "task_id": task_id or None,
-        })
+        yield _sse(
+            {
+                "type": "error",
+                "message": "服务暂时不可用，请稍后重试",
+                "task_id": task_id or None,
+            }
+        )
 
     finally:
         # ⭐ 必须复位 trace 上下文: contextvar 泄漏到同进程的后续请求上,
@@ -1153,11 +1191,11 @@ async def chat(
     #   ⚠️ 普通对话（无身份）不受影响 ⇒ 鉴权照旧，不会把「登录过期」
     #     错报成「功能升级中」。
 
-# ⚠️ 切片 1：**E2E 检索证据态注入通道退役**。
-#   它依赖旧编排的 `app/agents/evidence_injection.py` 与旧图的
-#   `e2e_retrieval_evidence` state 键；内核 state 无此键 ⇒ 通道
-#   无法生效（保留一个读不到任何东西的旋钮 = 假旋钮）。
-#   决策 77 把它列为「待定」，此处定案：**随旧编排一起退役**。
+    # ⚠️ 切片 1：**E2E 检索证据态注入通道退役**。
+    #   它依赖旧编排的 `app/agents/evidence_injection.py` 与旧图的
+    #   `e2e_retrieval_evidence` state 键；内核 state 无此键 ⇒ 通道
+    #   无法生效（保留一个读不到任何东西的旋钮 = 假旋钮）。
+    #   决策 77 把它列为「待定」，此处定案：**随旧编排一起退役**。
     # ⭐ conversation_id 兜底生成 (2026-10-05 E2E 发现): ChatRequest 注释
     #    承诺"为空时后端自动生成", 实现却直接透传 None —— done 事件回显
     #    conversation_id=None, message_id 变成 "msg_None_...", 落库消息
@@ -1186,9 +1224,7 @@ async def chat(
 
     # 归属当前用户 (会话隔离, SPEC 1.6)
     # ⭐ 同步 SQLite 写挪出事件循环 (返回 StreamingResponse 前的最后一次阻塞点)
-    await asyncio.to_thread(
-        ensure_conversation, conversation_id, user_id=user.id if user else ""
-    )
+    await asyncio.to_thread(ensure_conversation, conversation_id, user_id=user.id if user else "")
 
     # ⭐⭐ 任务身份必须先过入口校验 (2026-12-05 评审修复): 任务要在、要是自己的
     #   (或有 action:execute), 进图的状态取**库里**的真实值 —— 不再由请求体断言。
@@ -1286,6 +1322,7 @@ def _resolve_doc_names(doc_ids: list[str]) -> dict[str, str]:
     if missing:
         try:
             from app.knowledge.ingestion.ingest import list_documents as _list_docs
+
             for doc in _list_docs():
                 did = doc.get("id")
                 if did:
@@ -1294,13 +1331,10 @@ def _resolve_doc_names(doc_ids: list[str]) -> dict[str, str]:
             # ⚠️ 静默降级: 文件名只是展示, 查不到不该影响回答/引用溯源
             #   整体 (约定 #14: 部分可用优于整体不可用)。
             logging.getLogger(__name__).debug(
-                "[chat] 回查文档名失败(降级为来源标签): %s", type(e).__name__)
+                "[chat] 回查文档名失败(降级为来源标签): %s", type(e).__name__
+            )
 
-    return {
-        d: _DOC_NAME_CACHE[d]
-        for d in wanted
-        if d in _DOC_NAME_CACHE and _DOC_NAME_CACHE[d]
-    }
+    return {d: _DOC_NAME_CACHE[d] for d in wanted if d in _DOC_NAME_CACHE and _DOC_NAME_CACHE[d]}
 
 
 # ============================================================
@@ -1318,6 +1352,7 @@ def _resolve_doc_names(doc_ids: list[str]) -> dict[str, str]:
 #   现在: 编号来自 numbered_entries(与写上下文同一份规则),
 #   面板只展示**最后一个检索节点**的证据 (= state 里 retrieval_results 的
 #   最后一个写入者 = safety 做引用校验时用的那份上下文), 三者从此对齐。
+
 
 def _build_sources_payload(
     retrieval: dict | None,
@@ -1382,11 +1417,7 @@ def _build_sources_payload(
         #   ⭐ 不能用 `extract_citations` —— 内核版返回的是**字典列表**
         #     （每条带 known/cited），不是编号整数；旧版返回整数列表，
         #     切片 1 换实现时这里没跟着改 ⇒ 调用会直接 TypeError。
-        cited = {
-            int(m)
-            for m in re.findall(r"\[(\d+)\]", answer or "")
-            if int(m) in by_index
-        }
+        cited = {int(m) for m in re.findall(r"\[(\d+)\]", answer or "") if int(m) in by_index}
 
     selected = sorted(i for i in cited if i in by_index)
     if len(selected) < limit:
@@ -1403,20 +1434,22 @@ def _build_sources_payload(
         item = by_index[idx]
         _doc_id = item.get("doc_id") or ""
         _doc_name = names.get(_doc_id) or (item.get("doc_name") or "").strip()
-        sources.append({
-            # ⭐ 后端编号 (= 答案里的 [n]): 前端直接渲染它
-            "index": idx,
-            # ⚠️ `(item.get(...) or ...)`: 键存在但值为 None 时 get 的默认值
-            #   不生效 (约定 #11.2), 下面 round(float(...)) 会直接抛。
-            #   title 回退顺序: 文档名(回查) > metadata 名 > 来源标签。
-            "title": (_doc_name or item.get("title") or item.get("source") or "知识片段")[:80],
-            "source": item.get("source") or "",
-            "score": round(float(item.get("score") or item.get("rerank_score") or 0), 4),
-            # 跳转所需: 归属文档 id (FAQ/图谱/外部源为空 → 前端不渲染链接)
-            "doc_id": _doc_id,
-            # 答案是否引用了这一条 (前端用来高亮)
-            "cited": idx in cited,
-        })
+        sources.append(
+            {
+                # ⭐ 后端编号 (= 答案里的 [n]): 前端直接渲染它
+                "index": idx,
+                # ⚠️ `(item.get(...) or ...)`: 键存在但值为 None 时 get 的默认值
+                #   不生效 (约定 #11.2), 下面 round(float(...)) 会直接抛。
+                #   title 回退顺序: 文档名(回查) > metadata 名 > 来源标签。
+                "title": (_doc_name or item.get("title") or item.get("source") or "知识片段")[:80],
+                "source": item.get("source") or "",
+                "score": round(float(item.get("score") or item.get("rerank_score") or 0), 4),
+                # 跳转所需: 归属文档 id (FAQ/图谱/外部源为空 → 前端不渲染链接)
+                "doc_id": _doc_id,
+                # 答案是否引用了这一条 (前端用来高亮)
+                "cited": idx in cited,
+            }
+        )
 
     total = len(entries)
     return {

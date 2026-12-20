@@ -54,7 +54,7 @@ def iso_db():
       ① 确保参考数据（团队 / 角色 / 权限码）已 seed（`_ensure_tables` 幂等）；
       ② 保证业务表已就位（schema 归 Alembic，测试库由 conftest 建好 + 迁移过）。
     """
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
 
     admin_api._ensure_tables()
 
@@ -64,7 +64,7 @@ def iso_db():
 def _seed_user(username: str, roles: list[str]) -> str:
     import uuid
 
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
 
     admin_api._ensure_tables()
     uid = f"user_{uuid.uuid4().hex[:12]}"

@@ -6,7 +6,7 @@ import uuid
 
 
 def test_team_and_role_writes_are_audited():
-    from app.api import admin
+    from app.modules.admin import router as admin
     from app.api.deps import UserContext
     from app.storage import dbx
 

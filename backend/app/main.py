@@ -530,7 +530,7 @@ async def lifespan(app: FastAPI):
 
     # ⭐ 启动时自动初始化角色/权限/管理员账号
     try:
-        from app.api.admin import seed_initial_admin
+        from app.modules.admin.router import seed_initial_admin
 
         initial_pwd = seed_initial_admin()
         if initial_pwd:
@@ -577,14 +577,14 @@ async def lifespan(app: FastAPI):
     # ⚠️ 只报警不自动删: 启动时删数据过于激进, 且可能误删"用户刚注销、
     #   用户行已删但会话该留"的合法场景。清理是显式动作(purge_orphan_conversations)。
     try:
-        from app.api.conversation import count_orphan_conversations
+        from app.modules.conversation.router import count_orphan_conversations
 
         orphans = count_orphan_conversations()
         if orphans:
             print(
                 f"[VRstaff] ⚠️ 发现 {orphans} 条孤儿会话 (user_id 不在 users 表)。"
                 " 这会让会话列表混入无归属记录。可执行 "
-                ' python -c "from app.api.conversation import purge_orphan_conversations as p; '
+                ' python -c "from app.modules.conversation.router import purge_orphan_conversations as p; '
                 'print(p(dry_run=True))" 先预览, 确认后再清理。'
             )
     except Exception as e:
@@ -913,15 +913,8 @@ async def health_live():
     return {"status": "alive"}
 
 
-# 对话 API（延迟导入，避免循环依赖）
-from app.api import admin as admin_api
-from app.api import chat, conversation
-
-app.include_router(chat.router)
-app.include_router(conversation.router)
 # ⚠️ `weknora` 路由已随切片 1.8-c 删除（规约切片 1 删除表：
 #    "WeKnora 与 API 扩展源、MCP 的检索源身份"）—— 留在这里会 import 失败。
-app.include_router(admin_api.router)
 # 数字员工任务域 (Slice 6): 任务 CRUD + 动作审计 + 审批中心
 # ⭐ L2 本体契约（运行时真相源）：读取 / 修订 / 对齐复核 / AO 离线初稿导入
 # ⭐ 运维工作台只读数据面：设备台账/详情 / 机理规则 / 审计账本与复核事件

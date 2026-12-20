@@ -42,9 +42,9 @@ def temp_db(tmp_db_path):
 @pytest.fixture
 def app_client(temp_db):
     """最小 FastAPI 子应用, 仅挂载 auth/admin/conversation."""
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.modules.auth import router as auth_api
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     # 重置 conversations._db_initialized, 强制 init_db 用新路径
     conversation_api._db_initialized = False
 
@@ -58,7 +58,7 @@ def app_client(temp_db):
 
 def _seed_admin_and_users(temp_db):
     """通过 admin API 创建 admin + 两个普通用户."""
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     # 触发 _ensure_tables 初始化 (幂等 seed)
     admin_api._ensure_tables()
 
@@ -70,7 +70,7 @@ def _login_as_admin(client: TestClient) -> str:
     首次调用 seed_initial_admin 返回初始密码 (admin + 12 位随机),
     后续调用需要从 DB 重读密码哈希来登录.
     """
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.auth.password import hash_password as _hp
     from app.auth.user_repo import get_user_by_username, update_password_hash
     admin_api._ensure_tables()

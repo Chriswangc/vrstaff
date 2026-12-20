@@ -53,7 +53,7 @@ def client(tmp_db_path):
 
 @pytest.fixture
 def admin_headers(client):
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
 
     pwd = admin_api.seed_initial_admin()
     assert pwd is not None

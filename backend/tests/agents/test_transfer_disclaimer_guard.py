@@ -24,7 +24,7 @@
   旧落点: `app/agents/fusion.py`（在**产出对外答案**的那一层补声明）
   新落点: 内核的 `safety` 节点是**唯一出口** ⇒ 转人工答案必然过合规层。
           合规声明由 `app/agent/kernel/safety.py::apply_compliance` 补；
-          转人工的**受理组/热线**由 `app/api/chat.py::_transfer_payload`
+          转人工的**受理组/热线**由 `app/modules/chat/router.py::_transfer_payload`
           从**领域包**下发（`pack.safety.transfer`）。
 
   ⭐ 因此本文件分成两段:
@@ -152,7 +152,7 @@ class TestTransferAnswerHasDisclaimer:
 class TestTransferPayload:
     def test_payload_has_group_and_hotline(self, monkeypatch):
         """⭐ 转人工载荷必须带**受理组**与**热线** —— 缺一个用户就不知道找谁。"""
-        from app.api.chat import _transfer_payload
+        from app.modules.chat.router import _transfer_payload
 
         _active_pack(monkeypatch)
         p = _transfer_payload(reason="系统无法直接解答该问题", group_id="helpdesk")
@@ -171,7 +171,7 @@ class TestTransferPayload:
 
         ⇒ 这里断言**不存在**，而不是"等于某个值"。
         """
-        from app.api.chat import _transfer_payload
+        from app.modules.chat.router import _transfer_payload
 
         _active_pack(monkeypatch)
         p = _transfer_payload(reason="系统无法直接解答该问题", group_id="helpdesk")
@@ -182,7 +182,7 @@ class TestTransferPayload:
 
     def test_group_id_resolves_to_the_pack_group_name(self, monkeypatch):
         """受理组名必须来自**包**（唯一真相源），不是按 intent 映射的写死表。"""
-        from app.api.chat import _transfer_payload
+        from app.modules.chat.router import _transfer_payload
 
         pack = _active_pack(monkeypatch)
         p = _transfer_payload(reason="", group_id="ops_support")
@@ -193,7 +193,7 @@ class TestTransferPayload:
 
     def test_unknown_group_falls_back_to_the_first_declared_group(self, monkeypatch):
         """未知 group_id ⇒ 落到包里声明的第一个组（不许空）。"""
-        from app.api.chat import _transfer_payload
+        from app.modules.chat.router import _transfer_payload
 
         pack = _active_pack(monkeypatch)
         p = _transfer_payload(reason="", group_id="不存在的组")
@@ -203,7 +203,7 @@ class TestTransferPayload:
 
     def test_explicit_target_wins(self, monkeypatch):
         """已解析出的受理组必须原样透传。"""
-        from app.api.chat import _transfer_payload
+        from app.modules.chat.router import _transfer_payload
 
         _active_pack(monkeypatch)
         p = _transfer_payload(reason="", target="自定义受理组", group_id="helpdesk")
@@ -211,7 +211,7 @@ class TestTransferPayload:
 
     def test_from_role_is_stable(self, monkeypatch):
         """发信人恒为内核身份（决策 10: 意图与角色不再是概念）。"""
-        from app.api.chat import KERNEL_ROLE_NAME, _transfer_payload
+        from app.modules.chat.router import KERNEL_ROLE_NAME, _transfer_payload
 
         _active_pack(monkeypatch)
         p = _transfer_payload(reason="", group_id="helpdesk")

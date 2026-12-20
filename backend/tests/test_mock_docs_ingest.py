@@ -148,7 +148,7 @@ class TestIngestPipelineWithRealBytes:
         conn.close()
 
         def _conn():
-            # ⚠️ row_factory 必须与真身一致(见 app/api/conversation.py):
+            # ⚠️ row_factory 必须与真身一致(见 app/modules/conversation/router.py):
             #   生产侧靠 sqlite3.Row 才能 dict(row); 替身用默认的 tuple 会在
             #   ingest 读行时炸 "tuple indices must be integers"。替身比生产
             #   残缺是这类测试最常见的假绿来源。

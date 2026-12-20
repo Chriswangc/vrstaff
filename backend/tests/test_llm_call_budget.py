@@ -233,7 +233,7 @@ def test_typical_qa_costs_exactly_two_llm_calls(monkeypatch, tmp_db_path):
     接缝 = **HTTP**（规约「LLM 调用预算」那条守卫的接缝）：
     走真实的 `/api/chat` 端点 ⇒ API 层若偷偷多调一次模型，这条会红。
     """
-    from app.api import chat as chat_api
+    from app.modules.chat import router as chat_api
     from app.api.deps import get_current_user
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

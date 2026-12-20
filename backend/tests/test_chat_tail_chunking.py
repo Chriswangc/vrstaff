@@ -22,31 +22,31 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 def test_chunk_text_basic():
-    from app.api.chat import chunk_text
+    from app.modules.chat.router import chunk_text
 
     assert chunk_text("abcdef", 4) == ["abcd", "ef"]
 
 
 def test_chunk_text_exact_multiple():
-    from app.api.chat import chunk_text
+    from app.modules.chat.router import chunk_text
 
     assert chunk_text("abcd", 2) == ["ab", "cd"]
 
 
 def test_chunk_text_empty():
-    from app.api.chat import chunk_text
+    from app.modules.chat.router import chunk_text
 
     assert chunk_text("", 12) == []
 
 
 def test_chunk_text_shorter_than_size():
-    from app.api.chat import chunk_text
+    from app.modules.chat.router import chunk_text
 
     assert chunk_text("ab", 12) == ["ab"]
 
 
 def test_chunk_text_lossless_roundtrip():
-    from app.api.chat import chunk_text
+    from app.modules.chat.router import chunk_text
 
     text = "已为您转接人工服务，请拨打热线 400-XXX-XXXX，工单将在 4 小时内响应。"
     chunks = chunk_text(text, 12)
@@ -55,7 +55,7 @@ def test_chunk_text_lossless_roundtrip():
 
 
 def test_chunk_text_default_size():
-    from app.api.chat import chunk_text
+    from app.modules.chat.router import chunk_text
 
     chunks = chunk_text("x" * 120)
     assert len(chunks) == 10, f"默认块大小应为 12 (120/12=10 块), 实际: {len(chunks)}"

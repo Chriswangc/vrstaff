@@ -137,7 +137,7 @@ MUTATIONS = [
     # ---------- ⑥ SSE 生产者（task 事件 / task_id 键必须还在） ----------
     (
         "task 事件不再发（前端把对话与任务台对不上线）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '        if task_id:\n'
             '            yield _sse({\n'
@@ -151,7 +151,7 @@ MUTATIONS = [
     ),
     (
         "事件丢 task_id 键（前端取到 undefined）",
-        "app/api/chat.py",
+        "app/modules/chat/router.py",
         [(
             '                "type": "task",\n'
             '                "task_id": task_id,\n',

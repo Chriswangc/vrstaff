@@ -34,7 +34,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from app.api import chat as chat_mod
+from app.modules.chat import router as chat_mod
 from app.knowledge.retrieval.context_index import numbered_entries
 
 

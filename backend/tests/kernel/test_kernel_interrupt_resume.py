@@ -156,7 +156,7 @@ async def test_chat_stream_emits_the_interrupt_question(monkeypatch):
     """⭐ 对话接口必须把那句追问作为 `interrupt` 事件下发。"""
     import json
 
-    from app.api import chat as chat_mod
+    from app.modules.chat import router as chat_mod
 
     fake = _FakeLLM([_ask_user_response("是哪个系统在报错？")])
     _patch_llm(monkeypatch, fake)

@@ -130,7 +130,7 @@ class TestApprovalRoundTrip:
         断在这里的症状很隐蔽: 动作确实停了、审批单也确实建了, 但前端
         永远等不到"需要你批"的提示, 用户以为系统卡住了。
         """
-        from app.api.chat import _action_sse_events
+        from app.modules.chat.router import _action_sse_events
 
         with seam.action_sink(seam.events.append):
             _pay(seam)
@@ -297,7 +297,7 @@ class TestRiskTierRouting:
 
     def test_read_tier_becomes_tool_call_only(self, seam):
         from app.agent.actions.bus import ActionRequest
-        from app.api.chat import _action_sse_events
+        from app.modules.chat.router import _action_sse_events
 
         with seam.action_sink(seam.events.append):
             with seam.action_scope(seam.ctx):
@@ -319,7 +319,7 @@ class TestRiskTierRouting:
 
     def test_write_tier_becomes_action_without_approval(self, seam):
         from app.agent.actions.bus import ActionRequest
-        from app.api.chat import _action_sse_events
+        from app.modules.chat.router import _action_sse_events
 
         with seam.action_sink(seam.events.append):
             with seam.action_scope(seam.ctx):
@@ -341,7 +341,7 @@ class TestRiskTierRouting:
     def test_args_preview_is_truncated_and_masked(self, seam):
         """⭐ args 会被脱敏: SSE 是推给浏览器的, 未经脱敏等于把 PII 写进前端日志。"""
         from app.agent.actions.bus import ActionRequest
-        from app.api.chat import _action_sse_events
+        from app.modules.chat.router import _action_sse_events
 
         secret = "13800138000"
         with seam.action_sink(seam.events.append):

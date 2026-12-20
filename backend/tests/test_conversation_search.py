@@ -39,7 +39,7 @@ from tests._conv_pg import seed_user as _seed_user
 @pytest.fixture
 def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
 
     conversation_api._db_initialized = False
     conversation_api._conn_mgr.reset_for_tests()

@@ -160,6 +160,7 @@ def _iso(value: Any) -> Any:
 # 请求/响应模型
 # ============================================================
 
+
 class CreateConversationRequest(BaseModel):
     title: str = "新对话"
     # ⭐⭐ 允许客户端指定会话 id (2026-10-29 浏览器级回归抓到的真实缺陷)。
@@ -194,6 +195,7 @@ class PinConversationRequest(BaseModel):
 # ============================================================
 # 持久化辅助函数（供 chat.py 调用）
 # ============================================================
+
 
 def ensure_conversation(conversation_id: str, title: str = "新对话", user_id: str | None = None):
     """
@@ -427,6 +429,7 @@ def load_messages(conversation_id: str, limit: int = 50) -> list[dict]:
 # API 端点（def 而非 async def：让 FastAPI 在线程池中执行同步 DB 操作）
 # ============================================================
 
+
 @router.get("")
 def list_conversations(
     limit: int = 50,
@@ -482,7 +485,8 @@ def list_conversations(
         #   不再用 f-string 拼 WHERE 片段 (拼接 SQL 形状过不了安全门禁)。
         admin_flag = 1 if is_admin_view else 0
 
-        rows = conn.execute("""
+        rows = conn.execute(
+            """
             SELECT c.id, c.title, c.created_at, c.updated_at,
                    c.user_id,
                    c.pending_interrupt,
@@ -502,9 +506,9 @@ def list_conversations(
             -- ⭐ 2026-12-15: 置顶优先; 同档内仍按 updated_at DESC (最近更新在前)
             ORDER BY c.pinned DESC, c.updated_at DESC
             LIMIT ? OFFSET ?
-        """, (search_flag, like_pattern, admin_flag, user.id, limit, offset)).fetchall()
-
-
+        """,
+            (search_flag, like_pattern, admin_flag, user.id, limit, offset),
+        ).fetchall()
 
         # ⚠️ total 必须走**同一过滤条件**, 且**不带 JOIN** ——
         #   JOIN messages 后一个会话会展开成多行, COUNT(*) 会重复计数。
@@ -640,6 +644,7 @@ def list_conversations(
 # 孤儿会话清理 (2026-09-29 污染事故的补救)
 # ============================================================
 
+
 def count_orphan_conversations() -> int:
     """统计孤儿会话数 (user_id 为空, 或在 users 表中不存在)。
 
@@ -670,7 +675,8 @@ def purge_orphan_conversations(dry_run: bool = False) -> dict:
     conn = get_db()
     try:
         orphan_ids = [
-            r[0] for r in conn.execute("""
+            r[0]
+            for r in conn.execute("""
                 SELECT c.id FROM conversations c
                 LEFT JOIN users u ON c.user_id = u.id
                 WHERE u.id IS NULL OR c.user_id IS NULL

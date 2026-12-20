@@ -27,9 +27,9 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
 
-from app.api.conversation import get_db
 from app.api.deps import UserContext, get_current_user
 from app.config import settings
+from app.modules.conversation.router import get_db
 from app.utils.security import mask_sensitive
 from app.utils.watchdog import call_with_budget
 

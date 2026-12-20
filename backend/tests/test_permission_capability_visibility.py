@@ -64,7 +64,7 @@ def app_client(tmp_db_path):
     ⚠️ 必须挂 tasks router: "权限有没有生效"只能在**受保护的端点**上看 ——
       只测 rbac 函数的返回值 = 测机制, 效果层坏了照样绿。
     """
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.modules.auth import router as auth_api
     from app.modules.tasks import router as tasks_api
 
@@ -122,7 +122,7 @@ def _backend_permission_codes() -> set[str]:
     ⚠️ 切片 5.3: 存储底座是 PostgreSQL ⇒ 这里走 dbx 适配层,
        不再直连 sqlite 文件（user_repo 里已没有 sqlite3 了）。
     """
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.storage import dbx
 
     admin_api._ensure_tables()

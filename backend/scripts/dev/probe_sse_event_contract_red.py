@@ -78,7 +78,7 @@ MUTATIONS: list[tuple] = [
     ),
     (
         "⭐ 后端不再下发 agent 事件（前端还在处理 ⇒ 死分支那条必须红）",
-        "backend/app/api/chat.py",
+        "backend/app/modules/chat/router.py",
         [(
             '"type": "agent",',
             '"type": "agent_v2",',
@@ -87,7 +87,7 @@ MUTATIONS: list[tuple] = [
     ),
     (
         "后端悄悄换掉一种事件类型（⇒ 契约快照那条必须红）",
-        "backend/app/api/chat.py",
+        "backend/app/modules/chat/router.py",
         [(
             '"type": "reasoning"',
             '"type": "reasoning_v2"',

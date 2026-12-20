@@ -204,7 +204,7 @@ def seed_conv(
 
     ⚠️ pending_interrupt 与 pinned 在 PG 里都是 **boolean** ⇒ 写侧必须写 True/False。
     """
-    from app.api.conversation import ensure_conversation, get_db
+    from app.modules.conversation.router import ensure_conversation, get_db
 
     ensure_conversation(cid, title, user_id=user_id)
     conn = get_db()

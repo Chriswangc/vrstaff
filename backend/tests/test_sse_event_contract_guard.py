@@ -14,7 +14,7 @@
 
 **实测证据**（不是推断）：
 
-1. 后端 SSE 事件类型全集 = `app/api/chat.py` 里 `_sse({... "type": X ...})` 的
+1. 后端 SSE 事件类型全集 = `app/modules/chat/router.py` 里 `_sse({... "type": X ...})` 的
    AST 扫描结果 ⇒ `role` / `safety` **不在**其中；
 2. `git log --all -S'"type": "role"'` **全历史零命中** ⇒ 不是"现在没接上"，
    是**从来没有**（切片 1 换掉旧编排时一并退役）；

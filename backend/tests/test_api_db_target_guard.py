@@ -116,12 +116,12 @@ def test_conversation_api_connects_to_the_test_database():
     ⚠️ 走的是**连接管理器** (_conn_mgr) —— 它自己持有连接池，
     与 settings 上的字段是两回事, 所以这里直接问连接。
     """
-    from app.api import conversation as conv_api
+    from app.modules.conversation import router as conv_api
 
     conv_api.ensure_db()
     conn = conv_api.get_db()
     try:
-        _assert_points_away_from_production(conn, "app.api.conversation.get_db()")
+        _assert_points_away_from_production(conn, "app.modules.conversation.router.get_db()")
     finally:
         conn.close()
 

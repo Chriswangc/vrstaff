@@ -49,8 +49,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 @pytest.fixture
 def auth_client(tmp_path):
     """一个**管理员**客户端（登录拿到 token）。"""
-    from app.api import admin as admin_api
-    from app.api import conversation
+    from app.modules.admin import router as admin_api
+    from app.modules.conversation import router as conversation
     from app.auth.password import hash_password
     from app.auth.user_repo import get_user_by_username, update_password_hash
     from app.main import app

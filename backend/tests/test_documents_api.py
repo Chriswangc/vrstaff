@@ -22,7 +22,7 @@ def temp_db(tmp_path):
     统一负责, 这里不再自己改任何配置字段 —— 原写法在 conftest 删 sys.modules
     后 patch 会落在旧实例上, 等于没隔离。
     """
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
     conversation._conn_mgr._initialized = False
     yield str(tmp_path / "test.db")
     conversation._conn_mgr._initialized = False
@@ -30,7 +30,7 @@ def temp_db(tmp_path):
 
 @pytest.fixture
 def auth_client(temp_db):
-    from app.api import admin as admin_api
+    from app.modules.admin import router as admin_api
     from app.auth.password import hash_password
     from app.auth.user_repo import get_user_by_username, update_password_hash
     from app.main import app

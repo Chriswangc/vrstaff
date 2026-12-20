@@ -58,7 +58,7 @@ from tests._conv_pg import _isolate_conv_pg, conv_pg_dsn  # noqa: F401
 @pytest.fixture
 def conv_client():
     """最小 FastAPI 子应用, 仅挂 conversation 路由."""
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
 
     conversation_api._db_initialized = False
     conversation_api._conn_mgr.reset_for_tests()
@@ -90,7 +90,7 @@ def _login(client: TestClient, username: str, password: str = "x") -> str:
 
 def _conv_row(cid: str):
     """读会话行 (不存在返回 None)."""
-    from app.api.conversation import get_db
+    from app.modules.conversation.router import get_db
 
     conn = get_db()
     try:
@@ -100,7 +100,7 @@ def _conv_row(cid: str):
 
 
 def _message_count(cid: str) -> int:
-    from app.api.conversation import get_db
+    from app.modules.conversation.router import get_db
 
     conn = get_db()
     try:
@@ -118,7 +118,7 @@ def _message_count(cid: str) -> int:
 
 def test_persist_turn_skips_deleted_conversation():
     """⭐⭐⭐ 核心: 会话被删后, 那一轮的落库必须**跳过**, 不许把行建回来."""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c_deleted", title="将被删除", user_id="u1")
@@ -147,7 +147,7 @@ def test_persist_turn_does_not_resurrect_with_null_user():
     ⇒ 这里直接断言: 走完"删 → 落库"之后, 库里**根本没有这一行**
     (而不是"有一行但 user_id 是 NULL") —— 后者仍然是复活。
     """
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c_null", title="x", user_id="owner_u")
@@ -174,7 +174,7 @@ def test_persist_turn_writes_when_conversation_exists():
 
     persist_turn 必须在会话还在时**照常**落库 (否则这条守卫守的是个空壳)。
     """
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c_alive", title="正常会话", user_id="u1")
@@ -189,7 +189,7 @@ def test_persist_turn_writes_when_conversation_exists():
 
 def test_conversation_exists_reflects_reality():
     """conversation_exists 是"该不该落库"的唯一判据 ⇒ 它必须说真话."""
-    from app.api import conversation
+    from app.modules.conversation import router as conversation
 
     conversation.ensure_db()
     conversation.ensure_conversation("c_x", title="x", user_id="u1")
@@ -223,7 +223,7 @@ def test_delete_conversation_clears_checkpoint(monkeypatch):
     """
     import asyncio
 
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     from app.agent.kernel import router as kernel_router
     from app.agent.kernel.checkpointer import get_pg_checkpointer, scope_thread_id
 
@@ -281,7 +281,7 @@ def test_delete_conversation_still_404s_for_non_owner(monkeypatch):
     """⭐ 删除改成 async 之后, 隔离不许被放松 (非 owner ⇒ 404)."""
     import asyncio
 
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     from app.agent.kernel import router as kernel_router
     from fastapi import HTTPException
 
@@ -305,7 +305,7 @@ def test_delete_conversation_404_for_missing(monkeypatch):
     """⭐ 删不存在的会话 ⇒ 404 (不是静默成功)."""
     import asyncio
 
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     from app.agent.kernel import router as kernel_router
     from fastapi import HTTPException
 
@@ -344,7 +344,7 @@ def test_read_any_permission_cannot_delete_or_rename_a_foreign_conversation(monk
     """只有 user:read:any ⇒ 删除 / 改名别人的会话都是 404, 会话原封不动."""
     import asyncio
 
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     from app.agent.kernel import router as kernel_router
     from fastapi import HTTPException
 
@@ -374,7 +374,7 @@ def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(mon
     """正向对照: user:manage 照常可以 (管理员的日常操作不受这次修复影响)."""
     import asyncio
 
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     from app.agent.kernel import router as kernel_router
 
     class _Saver:
@@ -408,7 +408,7 @@ def test_owner_needs_no_permission_to_delete_their_own_conversation(monkeypatch)
     """属主本人不需要任何权限 (与修复前一致)."""
     import asyncio
 
-    from app.api import conversation as conversation_api
+    from app.modules.conversation import router as conversation_api
     from app.agent.kernel import router as kernel_router
 
     class _Saver:

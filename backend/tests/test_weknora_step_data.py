@@ -45,7 +45,7 @@ def _run_sse_events(messages_iter):
 
 def _kernel_shaped_events():
     """用**内核形状**的假图驱动整条流，返回解出来的事件字典。"""
-    from app.api import chat
+    from app.modules.chat import router as chat
     from langchain_core.messages import AIMessage
 
     async def fake_astream(*args, **kwargs):

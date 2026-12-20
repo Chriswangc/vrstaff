@@ -47,7 +47,7 @@ def _task_row(task_id: str) -> dict:
 
 class TestChatTaskFailureRecorded:
     def test_executing_task_becomes_failed_with_result(self, tmp_db_path):
-        from app.api.chat import _fail_task_record
+        from app.modules.chat.router import _fail_task_record
         from app.agent.tasks import queue as task_queue
         from app.agent.tasks.state_machine import TaskStatus
 
@@ -71,14 +71,14 @@ class TestChatTaskFailureRecorded:
 
     def test_non_executing_task_is_untouched(self, tmp_db_path):
         """对着排队中的任务闲聊失败 → CAS no-op, 任务状态不被误伤。"""
-        from app.api.chat import _fail_task_record
+        from app.modules.chat.router import _fail_task_record
 
         task_id = _make_task("PENDING")
         _fail_task_record(task_id, "RuntimeError: 随便一个异常", actor="user-1")
         assert _task_row(task_id)["status"] == "PENDING"
 
     def test_done_task_is_untouched(self, tmp_db_path):
-        from app.api.chat import _fail_task_record
+        from app.modules.chat.router import _fail_task_record
 
         task_id = _make_task("DONE")
         _fail_task_record(task_id, "RuntimeError: 随便一个异常", actor="user-1")
@@ -117,7 +117,7 @@ class TestTaskChatAuthorization:
 
     def test_phantom_task_is_rejected(self, tmp_db_path):
         """任务不存在 ⇒ 404 —— 有 action:execute 也不能拿幻影任务进图。"""
-        from app.api.chat import _authorize_task_chat
+        from app.modules.chat.router import _authorize_task_chat
         from fastapi import HTTPException
 
         with pytest.raises(HTTPException) as exc:
@@ -128,7 +128,7 @@ class TestTaskChatAuthorization:
 
     def test_viewer_cannot_drive_someone_elses_task(self, tmp_db_path):
         """没有 action:execute、也不是创建者 ⇒ 404 —— 哪怕任务真实存在且正在执行。"""
-        from app.api.chat import _authorize_task_chat
+        from app.modules.chat.router import _authorize_task_chat
         from fastapi import HTTPException
 
         task_id = self._task("EXECUTING", created_by="owner-1")
@@ -138,14 +138,14 @@ class TestTaskChatAuthorization:
 
     def test_creator_without_execute_permission_may_chat_with_own_task(self, tmp_db_path):
         """创建者即便没有 action:execute 也能对着**自己的**任务说话 (他发起的)。"""
-        from app.api.chat import _authorize_task_chat
+        from app.modules.chat.router import _authorize_task_chat
 
         task_id = self._task("PENDING", created_by="owner-1")
         assert _authorize_task_chat(task_id, self._user("owner-1")) == "PENDING"
 
     def test_action_execute_permission_may_drive_foreign_task(self, tmp_db_path):
         """action:execute = 驱动任务的权限 (与 POST /tasks/{id}/run 同一口径)。"""
-        from app.api.chat import _authorize_task_chat
+        from app.modules.chat.router import _authorize_task_chat
 
         task_id = self._task("EXECUTING", created_by="owner-1")
         user = self._user("op-1", "action:execute")
@@ -153,7 +153,7 @@ class TestTaskChatAuthorization:
 
     def test_real_status_is_returned_not_asserted_executing(self, tmp_db_path):
         """返回的是任务**在库里**的状态: 终态就是终态, 不被洗成 EXECUTING。"""
-        from app.api.chat import _authorize_task_chat
+        from app.modules.chat.router import _authorize_task_chat
 
         user = self._user("op-1", "action:execute")
         done = self._task("DONE", created_by="owner-1")
@@ -163,7 +163,7 @@ class TestTaskChatAuthorization:
 
     def test_unrecognised_status_is_rejected_not_guessed(self, tmp_db_path):
         """脏状态 (旧库残留 / 人工改库) ⇒ 409 —— 认不出就拒绝, 绝不猜成执行中。"""
-        from app.api.chat import _authorize_task_chat
+        from app.modules.chat.router import _authorize_task_chat
         from fastapi import HTTPException
 
         task_id = self._task("EXECUTING", created_by="owner-1")
@@ -185,7 +185,7 @@ class TestTaskChatAuthorization:
 
     def _client(self, monkeypatch, user, stream_calls: list):
         """最小应用: 只挂 chat 路由, 固定当前用户, 把流换成记录参数的替身。"""
-        from app.api import chat as chat_api
+        from app.modules.chat import router as chat_api
         from app.api.deps import get_current_user
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -260,7 +260,7 @@ class TestTaskChatAuthorization:
         """
         import inspect
 
-        from app.api import chat as chat_api
+        from app.modules.chat import router as chat_api
 
         src = inspect.getsource(chat_api._stream_response)
         # 只看代码行: 注释里为了讲清「以前错在哪」会原样引用旧写法

@@ -8,9 +8,9 @@
 ================================================================
 切片 1 的落点迁移(2026-12-06)
 ================================================================
-  旧落点: `app/api/chat.py::_AGENT_LABELS` + `_build_step_payload`
+  旧落点: `app/modules/chat/router.py::_AGENT_LABELS` + `_build_step_payload`
           （一张**四表派生**的步骤文案表：意图 / 节点 / 角色 / 判定详情）
-  新落点: `app/api/chat.py::KERNEL_NODE_INFO`（内核三个节点的展示文案）
+  新落点: `app/modules/chat/router.py::KERNEL_NODE_INFO`（内核三个节点的展示文案）
           + `_iter_graph_events`（事件流）
 
   ⭐ 规约决策 10：**意图与角色不再是概念** ⇒
@@ -42,7 +42,7 @@ class TestKernelNodeInfo:
 
         ⚠️ 缺 label ⇒ 界面上出现一个空白条目（用户看到一个没名字的步骤）。
         """
-        from app.api.chat import KERNEL_NODE_INFO
+        from app.modules.chat.router import KERNEL_NODE_INFO
 
         assert KERNEL_NODE_INFO, "内核节点展示信息是空的"
         for node, info in KERNEL_NODE_INFO.items():
@@ -55,7 +55,7 @@ class TestKernelNodeInfo:
         ⚠️ 少一个 ⇒ 该节点的步骤在界面上没有名字；
            多一个 ⇒ 界面上出现一个根本不存在的步骤。
         """
-        from app.api.chat import KERNEL_NODE_INFO
+        from app.modules.chat.router import KERNEL_NODE_INFO
         from app.agent.kernel.graph import kernel_node_names
 
         graph_nodes = {
@@ -68,7 +68,7 @@ class TestKernelNodeInfo:
 
     def test_node_info_is_domain_neutral(self):
         """⭐ 展示文案**不许**含领域/角色名（换垂类不该改产品代码）。"""
-        from app.api.chat import KERNEL_NODE_INFO
+        from app.modules.chat.router import KERNEL_NODE_INFO
 
         forbidden = ("知识管家", "业务专家", "IT 工程师", "主管", "意图", "实体", "派单")
         for node, info in KERNEL_NODE_INFO.items():
@@ -93,7 +93,7 @@ class TestReasoningDoesNotSwallowStep:
 
     @pytest.mark.asyncio
     async def test_compiled_graph_emits_both(self):
-        from app.api import chat as chat_mod
+        from app.modules.chat import router as chat_mod
         from langgraph.graph.state import CompiledStateGraph
 
         class _FakeCompiled(CompiledStateGraph):
@@ -128,7 +128,7 @@ class TestReasoningDoesNotSwallowStep:
 
     @pytest.mark.asyncio
     async def test_fallback_path_emits_both(self):
-        from app.api import chat as chat_mod
+        from app.modules.chat import router as chat_mod
 
         class _FakeGraph:
             async def astream(self, state, stream_mode=None, **kw):
@@ -144,7 +144,7 @@ class TestReasoningDoesNotSwallowStep:
     @pytest.mark.asyncio
     async def test_unknown_node_no_reasoning(self):
         """不在 KERNEL_NODE_INFO 里的节点不发 reasoning (避免噪音)"""
-        from app.api import chat as chat_mod
+        from app.modules.chat import router as chat_mod
 
         class _FakeGraph:
             async def astream(self, state, stream_mode=None, **kw):
@@ -166,7 +166,7 @@ class TestStepPayloadShape:
 
         ⚠️ 载荷形状是**前端契约** —— 改字段名就是改前端接口。
         """
-        from app.api import chat as chat_mod
+        from app.modules.chat import router as chat_mod
 
         class _FakeGraph:
             async def astream(self, state, stream_mode=None, **kw):
@@ -190,7 +190,7 @@ class TestStepPayloadShape:
     @pytest.mark.asyncio
     async def test_steps_are_incremental_not_repeated(self):
         """⭐ step 事件按**增量**发（不重发）—— 重发会让面板上出现重复条目。"""
-        from app.api import chat as chat_mod
+        from app.modules.chat import router as chat_mod
 
         class _FakeGraph:
             async def astream(self, state, stream_mode=None, **kw):

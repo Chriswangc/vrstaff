@@ -51,7 +51,7 @@ L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.kno
 - **设备状态**：`app/data/state.py`（`ops.device_state`，`updated_at` 兼作乐观并发版本）。
 - **安全联锁**：`app/data/control.py`（刹车不在 agent 手里）—— 联锁**独立于契约与审批**，
   独立读取随包 `data/interlocks.yaml`；即使审批通过、即使契约被误改，联锁仍会拦。
-- **对外只读接口**：`app/api/operations.py`（`GET /api/devices`、`/api/devices/{asset_no}`、
+- **对外只读接口**：`app/modules/ops/legacy_router.py`（`GET /api/devices`、`/api/devices/{asset_no}`、
   `/api/mechanism`、`/api/audit/actions`、`/api/audit/verifications`）。
 
 ## 三、L2 · 工业本体（`backend/app/ontology/`）
@@ -70,7 +70,7 @@ L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.kno
   （低置信度映射不得画等号）；自动候选置信度打八折（0.92 × 0.8 = **0.736**）；`warning_text` 是警示文案唯一出处。
 - `service.py`：契约读侧服务 + **修订管线**（校验 → 快照 → 原子写 → 刷新缓存）；
   写接口 `PUT /api/ontology/contract`、对齐复核 `POST /api/ontology/contract/alignments/{id}/review`
-  （`app/api/ontology_contract.py`；错误码 422/409/503/502 各有映射）。
+  （`app/modules/ontology_contract/router.py`；错误码 422/409/503/502 各有映射）。
 - `snapshots.py`：修订前快照落数据根 `$VRSTAFF_DATA_DIR/ontology/snapshots`（**不落库**）。
 - `draft_import.py`：**AO 离线初稿导入** —— 把 AO 的术语/规则 draft 转成契约草案 + diff
   （`POST /api/ontology/draft-import`）；`client.py` 是访问 AO 的唯一 HTTP 传输层（离线可选）。
@@ -106,7 +106,7 @@ L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.kno
 - `checkpointer.py`：`AsyncPostgresSaver` + **包前缀**（thread_id = `{pack_id}:{conversation_id}`）。
 - `prompt.py` / `history.py` / `state.py` / `knowledge.py`（检索 + `[n]` 引用校验）/
   `importer.py`（包文档指纹幂等导入）/ `router.py`（checkpointer 单例）。
-- 真流式：`api/chat.py::_iter_graph_events` 监听 `on_chat_model_stream`；SSE 新增 `agent` 事件
+- 真流式：`app/modules/chat/router.py::_iter_graph_events` 监听 `on_chat_model_stream`；SSE 新增 `agent` 事件
   （专家轨迹 start/end，含 `parent_agent`）。
 
 ### 5.2 多智能体：中心型编排（`orchestration/`）
@@ -247,5 +247,5 @@ v1 多节点编排（`app/graph/` 20 节点 supervisor、`app/agents/`、`app/do
 | L4 | `backend/app/agent/validation/action_gate.py` | 第一处：动作前领域闸 |
 | L4 | `backend/app/agent/validation/output_check.py` | 第二处：答案出口确定性校验 |
 | L4 | `backend/app/agent/validation/post_check.py` | 第三处：执行后复核 |
-| L4 | `backend/app/api/operations.py` | 设备/机理/审计只读接口 |
-| L4 | `backend/app/api/ontology_contract.py` | 契约读写/对齐复核/初稿导入 |
+| L4 | `backend/app/modules/ops/legacy_router.py` | 设备/机理/审计只读接口 |
+| L4 | `backend/app/modules/ontology_contract/router.py` | 契约读写/对齐复核/初稿导入 |

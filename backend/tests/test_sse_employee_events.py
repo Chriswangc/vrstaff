@@ -25,7 +25,7 @@
   (`TestEmployeeStepPayload` / `TestEmployeeDispatchHandoffPayload`, 共 10 条)
   整条删除(R1) —— 它们守的是**员工 step 载荷**与**派单/转交节点**,
   而派单 / 转交 / 意图与角色节点已随旧编排整体删除, 生产路径上
-  `app/api/chat.py` 已无 `_build_step_payload` / `STEP_INFO` ⇒
+  `app/modules/chat/router.py` 已无 `_build_step_payload` / `STEP_INFO` ⇒
   「步事件带员工身份」「派单载荷带 kind」这两条不变量随功能同生共死。
   界面上取而代之的是**工具时间线**(step 事件带决策 11 的四个字段),
   它由下面的 `test_employee_event_is_no_longer_emitted` 继续守着。
@@ -68,7 +68,7 @@ def _run_stream(monkeypatch, tmp_db_path, *, task_id, graph_updates=(), yield_to
     ⚠️ 图来自函数内 import 的 kernel_router.get_kernel_graph_async, 所以要打在
        **源模块**上; 打 chat 模块上的同名属性会 AttributeError。
     """
-    from app.api import chat
+    from app.modules.chat import router as chat
     from app.agent.kernel import router as kernel_router
 
     async def _fake_iter(graph, state, config=None):
@@ -209,7 +209,7 @@ class TestApprovalRequiredPayload:
         #   ⇒ 打桩点搬到 `app.agent.tools.toolbinding.server_binding`。
         import app.agent.tools.toolbinding as binding_mod
         from app.agent.actions.bus import ActionBus, ActionContext, ActionRequest, action_scope
-        from app.api.chat import _action_sse_events
+        from app.modules.chat.router import _action_sse_events
         from app.agent.tasks import repo
 
         repo.ensure_schema()

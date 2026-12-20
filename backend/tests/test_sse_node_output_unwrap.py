@@ -21,9 +21,9 @@
 ================================================================
 切片 1 的落点迁移(2026-12-06)
 ================================================================
-  旧落点: `app/api/chat.py::_build_step_payload`（一张**四表派生**的
+  旧落点: `app/modules/chat/router.py::_build_step_payload`（一张**四表派生**的
           步骤文案表：意图/节点/角色/判定详情）
-  新落点: `app/api/chat.py::_node_output`（**仍然存在**）+ `KERNEL_NODE_INFO`
+  新落点: `app/modules/chat/router.py::_node_output`（**仍然存在**）+ `KERNEL_NODE_INFO`
 
   ⭐ 不变量原样保留:
     "从 on_chain_end 里取**节点自身的返回值**" 这件事仍然必须做对 ——
@@ -37,7 +37,7 @@
     ⑤ 键存在但值为 None 时不能崩
 """
 
-from app.api.chat import _node_output
+from app.modules.chat.router import _node_output
 
 
 def _ev(data_output):
@@ -140,7 +140,7 @@ class TestKernelReadsAnswerFromMessages:
         """⭐ 内核路径**不读** `agent_outputs`（那是旧编排的取值路径）。"""
         import inspect
 
-        from app.api import chat
+        from app.modules.chat import router as chat
 
         src = inspect.getsource(chat)
         assert 'node_output.get("agent_outputs") or {}' not in src, (
@@ -151,7 +151,7 @@ class TestKernelReadsAnswerFromMessages:
         """⭐ 内核的答案必须从 messages 读（messages[-1] 是最终答案）。"""
         import inspect
 
-        from app.api import chat
+        from app.modules.chat import router as chat
 
         src = inspect.getsource(chat)
         assert 'node_output.get("messages") or []' in src, (
@@ -222,7 +222,7 @@ class TestErrorDoesNotLeakUpstreamDetail:
         import inspect
         import re
 
-        from app.api import chat
+        from app.modules.chat import router as chat
 
         src = inspect.getsource(chat)
         assert not re.search(
@@ -233,7 +233,7 @@ class TestErrorDoesNotLeakUpstreamDetail:
     def test_exception_detail_goes_to_log(self):
         import inspect
 
-        from app.api import chat
+        from app.modules.chat import router as chat
 
         src = inspect.getsource(chat)
         assert "exc_info=True" in src, "完整异常必须进日志而非只丢给前端"

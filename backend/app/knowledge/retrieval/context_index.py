@@ -8,7 +8,7 @@
 ⭐ 为什么要有这个模块（2026-10-22，缺陷 A-4）:
    编号规则此前**只存在于** app/knowledge/retrieval/graph_rag.py::_build_context_text
    的一个 for 循环里，而"把编号展示给用户"的那段代码
-   (app/api/chat.py 的 sources 事件) **另写了一套** —— 两套编号规则各算各的:
+   (app/modules/chat/router.py 的 sources 事件) **另写了一套** —— 两套编号规则各算各的:
 
      · 写侧: 按 merged 全表序号 i+1 编号, **空 content 占号但不渲染**(跳号)
      · 读侧: 先 [:5] 再滤空 content, 然后拿**数组下标**当编号
