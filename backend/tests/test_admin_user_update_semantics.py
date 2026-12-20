@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 def app_with_admin(tmp_db_path):
     """挂载 admin + auth router 的子应用."""
     from app.api import admin as admin_api
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
 
     app = FastAPI()
     app.include_router(auth_api.router)

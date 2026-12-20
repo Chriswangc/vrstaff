@@ -27,7 +27,7 @@ def temp_db(tmp_db_path):
 def app_with_admin(temp_db):
     """挂载 admin + auth router 的子应用."""
     from app.api import admin as admin_api
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
     app = FastAPI()
     app.include_router(auth_api.router)
     app.include_router(admin_api.router)

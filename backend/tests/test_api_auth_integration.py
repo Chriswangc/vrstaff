@@ -43,7 +43,7 @@ def temp_db(tmp_db_path):
 def app_client(temp_db):
     """最小 FastAPI 子应用, 仅挂载 auth/admin/conversation."""
     from app.api import admin as admin_api
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
     from app.api import conversation as conversation_api
     # 重置 conversations._db_initialized, 强制 init_db 用新路径
     conversation_api._db_initialized = False

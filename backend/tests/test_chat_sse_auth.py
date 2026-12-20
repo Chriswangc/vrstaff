@@ -59,7 +59,7 @@ def app_client(temp_db):
     _sys.modules["app.utils.security"] = fake_security
 
     from app.api import admin as admin_api
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
     from app.api import chat as chat_api
     from app.api import conversation as conversation_api
 

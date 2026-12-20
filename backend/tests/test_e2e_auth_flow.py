@@ -42,7 +42,7 @@ def temp_db(tmp_db_path):
 def app_client(temp_db):
     """最小 FastAPI: auth/admin/conversation/documents."""
     from app.api import admin as admin_api
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
     from app.api import conversation as conversation_api
     from app.api import documents as documents_api
     conversation_api._db_initialized = False

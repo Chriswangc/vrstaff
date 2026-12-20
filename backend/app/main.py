@@ -915,7 +915,6 @@ async def health_live():
 
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import admin as admin_api
-from app.api import auth as auth_api
 from app.api import chat, conversation, documents, graph
 from app.api import dashboard as dashboard_api
 from app.api import extensions as extensions_api
@@ -928,7 +927,6 @@ app.include_router(documents.router)
 app.include_router(graph.router)
 # ⚠️ `weknora` 路由已随切片 1.8-c 删除（规约切片 1 删除表：
 #    "WeKnora 与 API 扩展源、MCP 的检索源身份"）—— 留在这里会 import 失败。
-app.include_router(auth_api.router)
 app.include_router(admin_api.router)
 app.include_router(extensions_api.router)
 app.include_router(dashboard_api.router)

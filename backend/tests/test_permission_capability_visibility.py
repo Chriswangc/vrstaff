@@ -65,7 +65,7 @@ def app_client(tmp_db_path):
       只测 rbac 函数的返回值 = 测机制, 效果层坏了照样绿。
     """
     from app.api import admin as admin_api
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
     from app.api import tasks as tasks_api
 
     app = FastAPI()

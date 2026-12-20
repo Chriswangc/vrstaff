@@ -7120,7 +7120,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: /me 不下发权限码 ⇒ 刷新页面也拿不到最新权限。
             r"[8-O] /me 不下发权限码(刷新页面拿不到最新权限)",
-            BACKEND_ROOT / "app" / "api" / "auth.py",
+            BACKEND_ROOT / "app" / "modules" / "auth" / "router.py",
             r"^([ \t]+)permissions=sorted\(user\.permissions\),$",
             r"\1permissions=[],  # 变异: /me 不下发权限码",
             ["tests/test_permission_capability_visibility.py"],

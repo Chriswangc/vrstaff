@@ -54,7 +54,7 @@ def app_client(tmp_db_path):
       当探针用只会得到"停用"而不是"放行/拒绝"。
     """
     from app.api import admin as admin_api
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
 
     app = FastAPI()
     app.include_router(auth_api.router)

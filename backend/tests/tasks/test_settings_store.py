@@ -41,7 +41,7 @@ def _clean_switches(tmp_db_path):
 
 @pytest.fixture
 def client(tmp_db_path):
-    from app.api import auth as auth_api
+    from app.modules.auth import router as auth_api
     from app.modules.settings import router as settings_api
 
     app = FastAPI()
