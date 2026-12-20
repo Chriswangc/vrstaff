@@ -26,7 +26,7 @@
 - ⛔ **未验证的**（**skip ≠ 通过**）：
   - 对照实验**真模型档**未跑（本机 `LLM_API_KEY` 为空；`--mode real` 缺 key 拒绝运行、不写假数）；
   - 向量检索路在本机降级（`.run/vrstaff-data/models` 为空 + `VRSTAFF_DISABLE_MODEL_WARMUP=1`）⇒ 评测数字是词法路口径；
-  - design-taste `gate.mjs` 终态 `GATE: OPEN 3`（3 条 open FAIL 已入 `.taste-skill/waivers.json` 共 5 条 + 检查器未覆盖的工作台内页）；
+  - design-taste `gate.mjs` 终态 `GATE: OPEN 3`（3 条 open FAIL 已入 `frontend/.taste-skill/waivers.json` 共 5 条 + 检查器未覆盖的工作台内页）；
   - 浏览器级 e2e 未覆盖：权限门 / 窄屏 / 文档与图谱抽屉 / admin / extensions / 登录页；
   - 墙矩阵变异（`ci_budget_measurements.json`）仍为旧基线，仅 `ci_timeout_budget.py check` 绿。
 - ⚠️ **测试数字是生成产物**：`docs/test-counts.json` + `docs/baseline/slice4-final-baseline.{md,json}`
@@ -43,6 +43,9 @@
 | 沉淀的判据与工艺 | `docs/lessons/`（`engineering-discipline.md` / `guard-and-mutation-craft.md`） |
 | 已删除的历史架构 | `docs/archive/` |
 | E2E 测试口径 | `docs/e2e-testing.md` |
+| 架构决策记录（单 agent 内核 / 领域包契约 / 检索范围必须显式 …） | `docs/adr/` |
+| 领域词汇（术语表 + 已删除的旧词，别再用） | `CONTEXT.md` |
+| 代码风格 / Commit 规范 / 测试档位怎么选 | `CONTRIBUTING.md` |
 
 ## 项目概述
 
@@ -108,12 +111,17 @@ VRstaff/
 │   │            #   ⭐ 视图注册表 src/views.ts 唯一真相源；components/pages/*（8 个页面）
 │   ├── e2e/     # ⭐ 浏览器级回归（Playwright: 真实浏览器 + 隔离后端 + 假 LLM）
 │   └── tests/   # vitest 单测 + 守卫
-├── docker/           # docker-compose.yml
+├── vendor/           # ⭐ vendor/auto-ontology/ = NVIDIA AO 源码快照（旁路部署用；vendored 代码，VRstaff 逻辑别写在这）
+├── docker/           # docker-compose.yml（服务只有 neo4j / postgres / backend / frontend；凭据读 docker/.env）+ ontology/
 ├── start.sh          # 一键启动脚本（真实逻辑在此，需 Git Bash）
 ├── start.bat         # Windows 入口（包装 start.sh；必须保持纯 ASCII，守卫 test_script_encoding_guard.py）
 ├── Makefile          # 常用命令封装（make help 查看全部）
 └── pyproject.toml    # ruff（line-length 100, py311）+ pytest 共享配置
 ```
+
+⚠️ **已退役的遗留物，别照着它们改**：切片 5 起 Milvus / SQLite 已退役（业务库 + 向量 + checkpointer 全在 PostgreSQL 17 + pgvector），
+Infinity 也不在 compose 里 ⇒ `docker/milvus/`、`ops/milvus_*`、`data/conversations.db` 只是残留；
+Makefile `start` / `docker-up` / `test-e2e-full` 的 help 文案仍写 Infinity / Milvus —— 依赖定义以 `docker/docker-compose.yml` 为准。
 
 ## 常用命令
 
@@ -123,13 +131,18 @@ VRstaff/
 ./start.sh ontology           # AO（Auto Ontology）旁路部署 —— 不在默认启动里，运行时只读契约不连 AO
 
 make test                     # 全部测试（pytest tests/ 全量 = L0 + L1-L5）
-make lint / make format       # ruff 检查 / 自动格式化
-make audit-docs               # 审计 L1-L5 模块注释规范
+make test-l0                  # 只跑 L0 回归（排除 learn_l1–l5）；make test-learn = 只跑 L1-L5 学习测试
+make test-safe                # 全量拆 4 个进程顺序跑（内存吃紧时用）
+make lint / make format       # ruff 检查 / 自动格式化（⚠️ make lint 只扫 app/ tests/，CI 还扫 scripts/）
+make mypy                     # 后端类型检查（files=app/，排除 app/learn/；CI 多带 --no-warn-unused-ignores）
+make audit-docs               # 审计 L1-L5 模块注释规范（CI 硬门禁）
 
 cd backend && python -m app.main            # 手动后端（端口 18000）
 cd frontend && npm run dev                  # 手动前端
 cd frontend && npm test                     # vitest 全量
 cd frontend && npm run build                # tsc + vite build（含 gen:tokens）
+cd frontend && npm run typecheck            # 两套 tsconfig：src + e2e/tests（make lint-frontend 只查 src）
+                                            # ⚠️ 项目未配 eslint，别改回 npm run lint
 
 # L1 种子（幂等；开发库灌 12 设备 / 24 测点 / 读数 / 报警 / 工单 / 巡检）
 cd backend && python scripts/seed_equipment_ops.py
@@ -161,10 +174,21 @@ LLM_BASE_URL=http://127.0.0.1:9 LLM_MAX_RETRIES=0 LLM_TIMEOUT=10 pytest tests/
 make test-e2e-offline          # 全量 e2e，llm 用例走假 LLM（CI 同款）
 make test-e2e                  # 全量 e2e，走真实 LLM（需 key）
 make test-browser-e2e          # 浏览器级回归（Playwright；本机建议分片跑，每片换端口）
+make test-browser-e2e-safe     # 同上，分 3 片、每片换独立前后端端口
+make test-e2e-fast             # e2e 里跳过依赖真实 LLM 的用例
 cd frontend && E2E_BACKEND_PORT=19005 E2E_FRONTEND_PORT=13205 npx playwright test e2e/approvals.spec.ts --reporter=list
 
 # 手动下载模型（bge-m3 + bge-reranker-v2-m3，约 4.5GB，ModelScope）
 cd backend && python scripts/download_models.py
+
+# ⭐ CI 同款自检（.github/workflows/ci.yml；push / PR → master、dev 触发）—— 提交前按改动面挑着跑
+cd backend && ruff check app/ tests/ scripts/ && python -m mypy --no-warn-unused-ignores
+cd frontend && npx tsc --noEmit && npx tsc -p tsconfig.tests.json --noEmit && npx vitest run && npm run build
+python backend/scripts/dev/scan_secrets.py     # 硬编码密钥扫描（扫的是 git 跟踪文件集合，含 deliverables/）
+cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_demos.py --check
+# CI 其余 job 跑的都是上面的命令：L0 与 learn 分开跑、golden --dry-run、包黄金集离线档、--suite task、e2e --offline-llm、playwright
+# ⚠️ 只在「PR → master/dev」或手动触发才跑的 job：test-e2e-fullstack（Docker 起 PG+Neo4j）、test-guard-effectiveness（变异矩阵 3 片）
+#    ⇒ 直接 push 到 master 会绕过这两道门禁。
 ```
 
 ## 架构边界
@@ -191,7 +215,8 @@ cd backend && python scripts/download_models.py
   - 4 个随包 MCP server（`packs/equipment_ops/tools/`）：`equipment_server`（READ，7 工具）、
     `ontology_server`（READ，5 工具）、`mechanism_server`（READ，3 工具）、
     `work_order_ops_server`（写工具 8 个，逐个声明 `permission: equipment:operate` + `action: <action_id>`）。
-  - 包文档启动期导入：`app/main.py::_import_pack_documents`（`VRSTAFF_PACK_IMPORT_STAGES` = `bm25`/`vectors`/`graph`，pytest 默认全关）。
+  - 包文档启动期导入：`app/main.py::_import_pack_documents`（`VRSTAFF_PACK_IMPORT_STAGES` = `bm25`/`vectors`/`graph`/`tools`；
+    生产默认四个全跑、pytest 进程默认全关、env 显式给了就以 env 为准 —— E2E 就是靠显式只要 `"bm25"`）。
   - 拓展页**只读 + 包驱动**：只有 `GET /api/extensions`、`GET /api/extensions/status`、`POST /api/extensions/{id}/test`。
 - ⚠️ **四个「唯一出口」不许混淆**：**答案**只从 `safety` 出；**副作用**只从 ActionBus 出；
   **任务状态**只从纯函数状态机出；**安全联锁**只从 `app/data/control.py` 出（独立于契约与审批）。
@@ -226,7 +251,8 @@ cd backend && python scripts/download_models.py
     主色青绿 `#0D7480`（design-taste：`cool-white-slate` + Instrument Sans/DM Mono）；
     语义色（风险四级 / agent 紫）不动。⚠️ 断点只允许 `1200 / 768 / 480`；间距字面量只落刻度或 `EXCEPTIONS`；
     类名必须有规则且必须被用上（`breakpoints` / `uxv6SpacingGuard` / `orphanClassGuard` / `deadCssClassGuard`）。
-  - design-taste 记录在 `.taste-skill/`（`build.json` / `history.json` / `layout-history.json` / `waivers.json` 5 条上限）。
+  - design-taste 记录在 `frontend/.taste-skill/`（`build.done.json` / `history.json` / `layout-history.json` / `gate.json` /
+    `waivers.json` 5 条上限）。
 
 ## 存储层与运行时数据根（短版）
 
@@ -242,6 +268,10 @@ cd backend && python scripts/download_models.py
 - ⚠️ `dbx.IntegrityError` / `dbx.DBError` / `dbx.OperationalError` 必须在门面上真的存在（`except` 懒求值）。
 - ⚠️ 模型只加载一次（启动期预热）；`VRSTAFF_DISABLE_MODEL_WARMUP=1` 关预热 ⇒ 向量路降级（**只降级不报错**）；
   降级必须看得见（重排降级日志「重排服务不可用, 保持 RRF 顺序」）；连接池必须跨 `app.*` 模块重置存活。
+  - ⚠️ **预热必须在包文档导入之前启动**（`main.py::lifespan` 里的顺序）：嵌入接口在 `not_started` 态会被闸门拒绝、
+    请求路径不许自己加载模型 ⇒ 向量导入线程先 `embedding_client.wait_for_preload()`（有界等一个加载预算）再导入。
+    抢跑 = 向量导入**恒失败**、检索静默退化成只剩 BM25（`tests/test_model_warmup.py` 守着）。
+  - pytest 进程内（`PYTEST_CURRENT_TEST`）预热、存量实体来源回填、包导入**都跳过** —— 否则每个 TestClient 都加载 ~4GB 模型 / 写脏生产数据根。
 - ⚠️ 数据根 `VRSTAFF_DATA_DIR` 显式设置时是整棵派生路径的权威（`MODELS_DIR` / `BM25_INDEX_PATH` / `UPLOAD_DIR` /
   `WORKSPACE_DIR` 重算）。
 
@@ -249,7 +279,8 @@ cd backend && python scripts/download_models.py
 
 - `backend/.env`（从 `.env.example` 复制）：LLM provider 无关（`LLM_PROVIDERS`），默认 **MiniMax-M3**
   （OpenAI 兼容端点，key 走 `LLM_API_KEY`）；本机当前 `LLM_API_KEY` 为空 ⇒ 真模型档一律标注**未验证**。
-- Neo4j: Docker 容器 `vrstaff-neo4j`，bolt://localhost:27687（HTTP 27474），neo4j/password。
+- Neo4j: Docker 容器 `vrstaff-neo4j`，bolt://localhost:27687（HTTP 27474）；后端默认 `neo4j/password`，
+  compose 的凭据读 `docker/.env` 的 `NEO4J_PASSWORD`（从 `docker/.env.example` 复制，不入 git）。
 - PostgreSQL 17 + pgvector：容器 `vrstaff-postgres`，宿主端口 **15432**；迁移 `cd backend && python -m alembic upgrade head`。
 - Embedding/Rerank：进程内本地推理（bge-m3 / bge-reranker-v2-m3，`settings.MODELS_DIR`）。
 - ⭐ **后端端口是 18000，不是 8000**（`tests/test_backend_port_alignment.py` 守着；改 vite 代理要同步守卫）：
@@ -260,13 +291,16 @@ cd backend && python scripts/download_models.py
 
 ## 排查线索（本机实测踩过的坑）
 
-- 检索恒空 ⇒ 先查语料有没有进索引（`VRSTAFF_PACK_IMPORT_STAGES`），再查 BM25 索引路径是否写 A 读 B。
+- 检索恒空 ⇒ 先查语料有没有进索引（`VRSTAFF_PACK_IMPORT_STAGES`），再查 BM25 索引路径是否写 A 读 B；
+  **只有 BM25 命中、向量恒空** ⇒ 查启动期预热结论（`embedding_client.preload_state()`：`failed` / `skipped` / 模型目录为空）
+  以及包文档向量导入有没有在预热结论前抢跑。
 - 答案少条款 ⇒ 查包的 `safety.notices`；动作没落库 ⇒ 被会话作用域风险闸（`agent/actions/conversation.py`）或
   领域闸/联锁拦下（查 `task_actions.error` / 审计接口 `/api/audit/actions`）。
 - ⚠️ PG 布尔列不收 1/0；`substr(timestamptz, …)` 在 PG 不存在（用 `created_at::date` / `to_char`）；
   `PoolClosed: pool is already closed` ⇒ 关池前先 `close_checkpointer()`，换事件循环必须重建池。
 - ⚠️ **后端全量测试可能挂在单测上**：`tests/actions/test_shell_server.py` 会真向 LLM 供应商发请求
   ⇒ 跑 `pytest tests/` 时用 anti-block 环境（`LLM_BASE_URL=http://127.0.0.1:9 LLM_MAX_RETRIES=0 LLM_TIMEOUT=10`）。
+- ⚠️ 同一台机器**别并发跑两个 pytest**：争抢 PG / Neo4j / stdio MCP 子进程与 CPU，症状是「CPU 几乎不动但任务不结束」（像卡死）。
 - ⚠️ `tests/conftest.py` 的 `_reset_app_modules` 每用例前后清空 `sys.modules` 的 `app.*`
   ⇒ monkeypatch 模块级常量必须在测试体内从同一模块导入。
 - ⚠️ 浏览器级「单会话整跑」在本机不可复现（Vite 中途静默消失 ⇒ 后续全红在 ECONNREFUSED）⇒ 分片跑，每片换隔离端口。
