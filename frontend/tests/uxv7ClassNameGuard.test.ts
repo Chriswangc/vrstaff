@@ -45,14 +45,10 @@ const APPLIED_BATCHES = [1, 2, 3, 4, 5, 6, 7]
  * ⭐ 任何**新增**的 `--` 类名 (尤其是 codemod 风格名) 都会撞这张表 ⇒ 红。
  */
 const ALLOWED_DASH: Record<string, string> = {
-  'content--composer':
-    'shell.css · 消息坞底部的 CSS 变量挂点 (--msgdock-bottom), 名字说的是"哪个部件"',
   'page-empty--page':
     'tokens.css · 空态的两种尺寸档 (page/panel), 是词不是缩写',
   'page-empty--panel':
     'tokens.css · 同上',
-  'side-panel--embedded':
-    'chat.css · 侧栏面板的两种形态 (嵌入/独立), 是词不是缩写',
   'side-panel--standalone':
     'chat.css · 同上',
 }

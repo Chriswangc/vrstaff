@@ -14,6 +14,7 @@
  */
 
 import { createRoot } from 'react-dom/client'
+import { BrowserRouter } from 'react-router-dom'
 import { ConfigProvider, App as AntApp } from 'antd'
 import { XProvider } from '@ant-design/x'
 import zhCN from 'antd/locale/zh_CN'
@@ -28,8 +29,8 @@ import '@fontsource-variable/jetbrains-mono'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/tokens.css'
-// 全局外壳样式层 (见 styles/shell.css 头部注释)
-import './styles/shell.css'
+// 全局外壳样式层 (顶栏 / 侧栏 / 铃铛 / 用户菜单)
+import './styles/app-shell.css'
 // 视图样式层 (styles/views/*.css): 从内联样式迁移而来, 每个视图一层。
 // ⚠️ 必须排在 shell.css / office.css **之后** —— 修饰符规则靠"后导入"赢得同特异性。
 import './styles/views/chat.css'
@@ -54,7 +55,9 @@ function Root() {
       <XProvider theme={themeConfig}>
         <AntApp>
           <ErrorBoundary>
-            <App />
+            <BrowserRouter>
+              <App />
+            </BrowserRouter>
           </ErrorBoundary>
         </AntApp>
       </XProvider>

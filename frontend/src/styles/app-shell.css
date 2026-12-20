@@ -1,0 +1,308 @@
+/* ============================================================
+   app-shell.css — DocCRM 对齐后的应用外壳
+   ============================================================
+   顶栏 64px；桌面侧栏 232 / 64px（宽度由 views.ts 传给 Sider）；窄屏导航走 Drawer。
+   ============================================================ */
+
+.app-shell-header {
+  width: 100%;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 100%;
+  padding: 0 var(--space-5);
+  background: var(--vibrancy-raised);
+  box-shadow: inset 0 1px 0 var(--vibrancy-hairline);
+  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+}
+
+.app-header-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--vibrancy-ease),
+              color var(--motion-fast) var(--vibrancy-ease);
+}
+
+.app-header-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.app-header-toggle:active {
+  transition-duration: var(--motion-instant);
+}
+
+.app-header-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.app-header-separator {
+  width: 1px;
+  height: 24px;
+  background: var(--border-default);
+}
+
+.app-notification-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--vibrancy-ease),
+              color var(--motion-fast) var(--vibrancy-ease);
+}
+
+.app-notification-bell:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.app-notification-streaming {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+.app-sidebar {
+  background: var(--bg-canvas);
+  border-right: 1px solid var(--border-default);
+}
+
+.app-sidebar .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-sidebar-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-3) var(--space-2);
+}
+
+.app-sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.app-sidebar-group-title {
+  margin: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: var(--leading-body);
+  letter-spacing: 0.02em;
+}
+
+.app-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--vibrancy-ease),
+              color var(--motion-fast) var(--vibrancy-ease);
+}
+
+.app-sidebar-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.app-sidebar-item-active {
+  background: var(--brand-light);
+  color: var(--brand-text);
+  font-weight: 500;
+}
+
+.app-sidebar-item-active:hover {
+  background: var(--brand-light);
+  color: var(--brand-text);
+}
+
+.app-sidebar-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  font-size: var(--text-md);
+}
+
+.app-sidebar-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-sidebar.ant-layout-sider-collapsed .app-sidebar-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.app-sidebar-mobile .ant-drawer-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.app-sidebar-mobile .ant-drawer-mask {
+  background: var(--bg-overlay);
+}
+
+.app-sidebar-mobile .app-sidebar-nav {
+  min-height: 100%;
+}
+
+.app-route-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+/* 登录页与品牌图形共用 */
+.brand-mark-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--brand-soft);
+}
+
+/* 通知抽屉 */
+.notification-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-base) var(--vibrancy-ease);
+}
+
+.notification-item:hover {
+  background: var(--bg-hover);
+}
+
+.notification-item-static {
+  cursor: default;
+}
+
+.notification-item-title {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.notification-item-desc {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.notification-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--brand);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.notification-detail-key {
+  display: inline-block;
+  min-width: 56px;
+  color: var(--text-tertiary);
+}
+
+@media (max-width: 768px) {
+  .app-header {
+    gap: var(--space-2);
+    padding: 0 var(--space-3);
+  }
+
+  .app-header-separator {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-header {
+    padding: 0 var(--space-2);
+  }
+}

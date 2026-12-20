@@ -374,11 +374,6 @@
   font-size: var(--text-xs);
 }
 
-.anticon.fe-icon-md
-{
-  font-size: var(--text-md);
-}
-
 .fe-overflow
 {
   overflow: var(--fe-overflow);
@@ -518,12 +513,6 @@
 .ant-form.fe-form-gap-sm
 {
   margin-top: 12px;
-}
-
-.ant-empty.fe-empty-rail
-{
-  margin: 12px 0;
-  color: var(--text-tertiary);
 }
 
 /* 通用按钮 (对话页的复制 / 赞 / 踩 / trace 入口)。

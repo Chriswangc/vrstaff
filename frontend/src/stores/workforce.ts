@@ -61,21 +61,18 @@ export const TERMINAL_STATUSES: TaskStatus[] = ['DONE', 'FAILED', 'CANCELLED']
  *   放进 state 会在每次 set 时触发订阅者更新, 而它对外没有意义。
  *
  * ⭐ 为什么需要它:
- *   名册有多个挂载点会在同一帧调 loadRoster (ModuleRail / EmployeesRoster /
- *   ChiefHome / EmployeeWorkspace / WorkforceView), 它们的守卫都是
- *   `employees.length === 0` —— 取到之前所有守卫同时为真 ⇒ 首屏并发打出
- *   N 个一模一样的 GET /api/employees。实测首屏 2 次、相隔 3ms。
+ *   多个挂载点可能在同一帧调 loadRoster，取到之前它们的空数据守卫同时为真
+ *   ⇒ 首屏并发打出 N 个一模一样的 GET /api/employees。
  *   ⇒ 同一时刻只允许一次名册请求在飞。
  *
- * ⚠️ 只合并**并发**, 不合并顺序请求: ModuleRail 的 30s 轮询是为了**刷新**
- *   状态灯, 必须真的再发一次。
+ * ⚠️ 只合并**并发**, 不合并顺序请求: 后续刷新必须真的再发一次。
  */
 let rosterInFlight: Promise<void> | null = null
 /**
  * ⭐⭐ 审批待办的**在飞请求**去重 (2026-10-30 批次 8-P)。
  *
  * 背景: 「待我审批」这份数据有**两个**并发调用点 ——
- *   MessageDock.toggle() (点通知 FAB 时) 与 NotificationDrawer 挂载时,
+ *   NotificationBell 挂载/点击时与 NotificationDrawer 挂载时,
  *   两者在**同一帧**里各调一次 loadApprovals()
  *   ⇒ 实测开一次通知抽屉打**两次** GET /api/approvals。
  *   ⇒ 名册早就踩过同一个坑(五个挂载点并发打名册端点), 修法是
@@ -496,10 +493,8 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
 
   loadRoster: async () => {
     // ⭐⭐ 并发去重 (2026-10-29 浏览器级回归实测):
-    //   名册有**五个**挂载点会在同一帧里调 loadRoster:
-    //   ModuleRail(左栏, 全局常驻) / EmployeesRoster(员工名册画布) /
-    //   ChiefHome(主管首页) / EmployeeWorkspace(工作台) / WorkforceView(任务台)。
-    //   它们的守卫都是 `employees.length === 0` —— 而"取到之前"这个窗口里
+    //   多个挂载点可能在同一帧里调 loadRoster；它们的守卫都是
+    //   `employees.length === 0` —— 而"取到之前"这个窗口里
     //   **所有**守卫同时为真 ⇒ 首屏并发打出 N 个**一模一样的** GET /api/employees。
     //   实测 (Playwright 真浏览器): 首屏 2 次, 相隔 3ms。
     //
@@ -508,8 +503,7 @@ export const useWorkforceStore = create<WorkforceState>((set, get) => ({
     //   是**这个 store 的**不变量 ⇒ 锁放在 store 里, 只有一处。
     //
     //   ⭐ 为什么是"在飞请求去重"而不是"已加载就跳过":
-    //   ModuleRail 每 30s 轮询一次, 目的是**刷新**状态(谁在忙)。
-    //   "有数据就不请求"会让状态永远停在首屏那一帧 ⇒ 那是错的。
+    //   后续刷新要求真的重发；"有数据就不请求"会让状态永远停在首屏那一帧。
     //   所以只合并**并发**请求, 顺序请求照发。
     if (rosterInFlight) return rosterInFlight
     set({ loadingRoster: true, rosterError: null })

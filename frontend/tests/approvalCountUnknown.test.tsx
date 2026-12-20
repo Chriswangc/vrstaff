@@ -62,7 +62,7 @@ vi.mock('../src/api/tasks', () => mockApi)
 // ⭐ 重组件的 import 写在**文件顶层** ⇒ 成本记在 collect 阶段,
 //   而不是记进某条用例的 testTimeout (8-W 实测: 重 import 写在用例体内
 //   ⇒ 那 4 秒算进用例预算 ⇒ 全量并行下它就是最先超时的那一条)。
-import MessageDock from '../src/components/MessageDock'
+import NotificationBell from '../src/components/layout/NotificationBell'
 import NotificationDrawer from '../src/components/NotificationDrawer'
 import WorkforceView from '../src/components/WorkforceView'
 import { useWorkforceStore, pendingApprovalCount } from '../src/stores/workforce'
@@ -171,11 +171,11 @@ describe('「取不到」在界面上必须看得见 (8-AA)', () => {
 
     render(
       <AntApp>
-        <MessageDock />
+        <NotificationBell />
       </AntApp>,
     )
 
-    const fab = screen.getByTestId('message-dock-fab')
+    const fab = screen.getByTestId('notification-bell')
     // ⭐⭐ 关键格: 角标位置必须**有东西** —— 徽标空着 = 与「真的是 0」不可区分
     await waitFor(() =>
       expect(
@@ -197,11 +197,11 @@ describe('「取不到」在界面上必须看得见 (8-AA)', () => {
 
     render(
       <AntApp>
-        <MessageDock />
+        <NotificationBell />
       </AntApp>,
     )
 
-    const fab = screen.getByTestId('message-dock-fab')
+    const fab = screen.getByTestId('notification-bell')
     await waitFor(() => expect(useWorkforceStore.getState().approvalsScope).not.toBeNull())
     // ⭐ 真的是 0 ⇒ 徽标不显示数字(antd 规则), 但**绝不许**显示问号
     expect(badgeText(fab)).toBe('')
@@ -255,11 +255,11 @@ describe('「取不到」在界面上必须看得见 (8-AA)', () => {
 
     render(
       <AntApp>
-        <MessageDock />
+        <NotificationBell />
       </AntApp>,
     )
 
-    const fab = screen.getByTestId('message-dock-fab')
+    const fab = screen.getByTestId('notification-bell')
     // ⭐ 「没试过」无话可说 ⇒ 不挂问号 (否则首屏永远挂着一个问号 ⇒ 噪音)
     expect(
       screen.queryByTestId('unknown-count-badge'),

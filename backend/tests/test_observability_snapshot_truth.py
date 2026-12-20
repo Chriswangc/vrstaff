@@ -214,7 +214,7 @@ def test_t8_reverse_rotten_guard_desc_is_caught():
     """
     broken = _replace_once(
         _page_src(),
-        "点击 FAB → 打开通知抽屉 (kind=notification)",
+        "点击铃铛打开通知抽屉，不改变页面 URL",
         "右下角浮动消息面板存在性",
     )
     claims = _claims(broken)

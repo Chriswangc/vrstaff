@@ -21,12 +21,33 @@
  *   4. AntD 配置只有 defaultAlgorithm, 主色来自 token 表 (单一真相源)。
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import { theme as antdTheme } from 'antd'
-import TopNav from '../src/components/TopNav'
+vi.mock('../src/components/layout/NotificationBell', () => ({ default: () => null }))
+import AppHeader from '../src/components/layout/AppHeader'
 import { buildThemeConfig } from '../src/theme/antdTheme'
 import { tokens } from '../src/theme/tokens.gen'
+import { useAuthStore } from '../src/stores/auth'
+
+function renderHeader() {
+  return render(
+    <AppHeader
+      title="AI 工作台"
+      collapsed={false}
+      narrow={false}
+      mobileOpen={false}
+      onToggleSidebar={() => {}}
+    />,
+  )
+}
+
+beforeEach(() => {
+  useAuthStore.setState({
+    user: { id: 'u1', username: 'tester', roles: ['admin'] },
+    mustChangePassword: false,
+  })
+})
 
 describe('⭐ 单主题: 不存在主题切换', () => {
   afterEach(() => {
@@ -34,21 +55,22 @@ describe('⭐ 单主题: 不存在主题切换', () => {
   })
 
   it('⭐ 顶栏**不再有**主题切换钮 —— 单主题 (SPEC §4.2)', () => {
-    render(<TopNav />)
+    renderHeader()
     expect(screen.queryByTestId('theme-toggle')).toBeNull()
   })
 
   it('⭐ 顶栏**不再有**六大页面一级导航 —— 导航面只剩左栏一条', () => {
-    render(<TopNav />)
+    renderHeader()
     for (const v of ['employees', 'chat', 'orchestration', 'docs', 'observability', 'approvals']) {
       expect(screen.queryByTestId(`topnav-${v}`), `${v} 不该再有顶栏入口`).toBeNull()
     }
   })
 
-  it('品牌位与用户菜单仍在 (顶栏瘦身为品牌条, 不是清空)', () => {
-    render(<TopNav />)
-    expect(screen.getByTestId('topnav')).toBeTruthy()
-    expect(screen.getByText('VRstaff')).toBeTruthy()
+  it('顶栏保留折叠钮、页面标题与用户菜单', () => {
+    renderHeader()
+    expect(screen.getByTestId('app-header')).toBeTruthy()
+    expect(screen.getByTestId('app-header-title').textContent).toBe('AI 工作台')
+    expect(screen.getByRole('button', { name: '账号：tester' })).toBeTruthy()
   })
 })
 

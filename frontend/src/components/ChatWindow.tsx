@@ -16,6 +16,7 @@
  */
 
 import { useRef, useEffect, useMemo, useState, memo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Welcome,
   Sender,
@@ -47,8 +48,9 @@ import {
 import { useConversationStore, type Message } from '../stores/conversation'
 import { useChatStore, type ThinkingStep, type SourceItem } from '../stores/chat'
 import TraceRunDrawer from './TraceRunDrawer'
-import { useNavigationStore } from '../stores/navigation'
+import { useDrawerStore } from '../stores/drawer'
 import { useProfileStore } from '../stores/profile'
+import { documentTarget } from '../router/guards'
 import SemanticTag from './SemanticTag'
 import { WelcomeGlyph } from './BrandMark'
 import CodeBlock from './CodeBlock'
@@ -206,7 +208,7 @@ function MessageActions({
   }
 
   // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-a): 这条按钮样式搬进样式层
-  //   (.fe-btn-ghost, 见 styles/shell.css) ⇒ 声明只有一个出处,
+  //   (.fe-btn-ghost, 见 styles/views/app.css) ⇒ 声明只有一个出处,
   //   而"赞/踩"两态的颜色仍由运行时值送进来 (--fe-color)。
 
   return (
@@ -304,7 +306,13 @@ function MessageActions({
 //   避免"点了没反应"的假链接。
 // ============================================================
 function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: number }) {
-  const jumpToDocument = useNavigationStore((s) => s.jumpToDocument)
+  const navigate = useNavigate()
+  const openDrawer = useDrawerStore((s) => s.open)
+  const openDocument = (docId: string) => {
+    const target = documentTarget(docId)
+    navigate(target.path)
+    openDrawer(target.drawer, target.payload)
+  }
   if (!sources.length) return null
   return (
     <div className="sources-panel">
@@ -322,7 +330,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
             role={clickable ? 'button' : undefined}
             tabIndex={clickable ? 0 : undefined}
             title={clickable ? `查看文档：${s.title}` : undefined}
-            onClick={clickable ? () => jumpToDocument(s.docId!, 'docs') : undefined}
+            onClick={clickable ? () => openDocument(s.docId!) : undefined}
             onKeyDown={
               clickable
                 ? (e) => {
@@ -330,11 +338,7 @@ function SourcesPanel({ sources, hidden }: { sources: SourceItem[]; hidden?: num
                     //   Tab 能选中但 Enter 没反应。
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
-                      // ⭐ 8-W: 第三个参数 (openPreview) 已删 ——
-                      //   那是一条**只写不读**的通道 (没人读它 ⇒ 永久停在 true)。
-                      //   "点引用来源 = 立刻看内容" 现在由**唯一**这条路径兑现:
-                      //   App 取走 docId → 抽屉直接开那一份文档 (内联预览)。
-                      jumpToDocument(s.docId!, 'docs')
+                      openDocument(s.docId!)
                     }
                   }
                 : undefined
@@ -407,16 +411,7 @@ const MemoMarkdown = memo(function MemoMarkdown({ content }: { content: string }
 // ============================================================
 // 主组件 — Bubble.List 外壳 + 自建滚动/钉底/缓冲 (D4 边界)
 // ============================================================
-export default function ChatWindow({
-  autoSendPending = false,
-}: {
-  /**
-   * ⭐ 消费导航 store 里的 pendingQuestion:
-   *   挂载时若有一次"带问题跳转"的余留, 直接发送 ——
-   *   点击推荐问题 = 切到本视图 + 自动问出去, 用户不需要再按一次发送。
-   */
-  autoSendPending?: boolean
-}) {
+export default function ChatWindow() {
   const scrollRef = useRef<HTMLDivElement>(null)
   // ⭐ 2026-12-15: 内容列 ref —— 供 ResizeObserver 观测非 token 的高度变化
   //   (见下方钉底 effect 的注释)。
@@ -531,16 +526,6 @@ export default function ChatWindow({
     }
     await useChatStore.getState().sendMessage(value.trim())
   }
-
-  // ⭐ 主管首页的"带问题跳转"落地 (2026-10-26): 挂载时取走 pendingQuestion
-  //   并发送。取走即清空(consumeQuestion 的纪律) ⇒ 重挂载不会重发;
-  //   仅 autoSendPending(主管 chat 视图)生效, 员工工作台复用不受影响。
-  useEffect(() => {
-    if (!autoSendPending) return
-    const q = useNavigationStore.getState().consumeQuestion()
-    if (q) void handleSend(q)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时消费一次
-  }, [])
 
   // 重新生成 (Phase 5 截断式): 删除"目标用户消息及其后"的全部本地消息,
   // 再重发该用户消息 — 修复旧实现"追加式重发"重复污染上下文的缺陷

@@ -109,7 +109,7 @@ VRstaff/
 │   └── tests_e2e/     # E2E 真实进程测试（独立 uvicorn 子进程 + 真实 HTTP）
 ├── frontend/
 │   ├── src/     # React 18 + Ant Design 5 + @ant-design/x + Zustand + TS + Vite
-│   │            #   ⭐ 视图注册表 src/views.ts 唯一真相源；components/pages/*（8 个页面）
+│   │            #   ⭐ 页面登记 src/views.ts + 菜单 config/navigation.ts + router/routes.tsx；layouts/AppLayout.tsx
 │   ├── e2e/     # ⭐ 浏览器级回归（Playwright: 真实浏览器 + 隔离后端 + 假 LLM）
 │   └── tests/   # vitest 单测 + 守卫
 ├── vendor/           # ⭐ vendor/auto-ontology/ = NVIDIA AO 源码快照（旁路部署用；vendored 代码，VRstaff 逻辑别写在这）
@@ -241,11 +241,12 @@ cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_de
 - ⚠️ **领域字面量守卫零容忍**（`tests/test_domain_literal_scan.py`，只扫 `backend/app` AST）：
   包术语（设备/报警码/机理 id/约束 id）不得写进产品代码。
 - **可观测/溯源**：`observability/tracer.py` + `api/traces.py`（节点/LLM/工具 span 入 PG）；SSE `sources`。
-- **前端**（无路由、单模块 IA、`frontend/src/views.ts` 是唯一真相源）：
-  - 运行 `chat`（主管+专家轨迹）/ `tasks`（任务台）/ `approvals`（审批中心）；资产 `devices`（详情抽屉）/
-    `docs`（抽屉）/ `graph`（抽屉）；语义 `ontology` / `alignments` / `mechanism` / `draft-import`；
-    系统 `observability` / `settings`（内嵌 `extensions` / `admin`）。
-  - ⭐ 导航规则全局单主 `shell/navigation.ts::resolveNavigation()`；抽屉外壳 `AppDrawer.tsx`（非模态）；
+- **前端**（DocCRM 对齐进行中；S1 外壳已接 URL 路由，`frontend/src/views.ts` 是页面路径与权限登记表）：
+  - 分组与顺序住 `config/navigation.ts`；`router/routes.tsx` 懒加载页面、`PermissionRoute` 无权限回落地页；
+    `layouts/AppLayout.tsx` 组合顶栏、232/64px 侧栏、内容与全局抽屉；窄屏侧栏走 Drawer，选页自动收起。
+  - 当前落地页 `/ai`（S2 工作台交付后改 `/workspace`）；14 个存量页面各有 URL，`docs` / `graph` 已上页面，
+    `AppDrawer` 保留设备详情、通知、检索配置与引用文档非模态抽屉；通知铃铛接现有待审批数据。
+  - 旧 `ModuleRail` / `TopNav` / `MessageDock` / `shell.css` / pending-view 导航 store 已删除；
     演示数据 `DemoBadge` 角标（守卫 `demoBadgeGuard`）。
   - ⭐ **单主题 + token 管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` →
     `theme/antdTheme.ts`；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）。

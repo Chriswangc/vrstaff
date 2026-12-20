@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { App as AntApp } from 'antd'
+import { MemoryRouter } from 'react-router-dom'
 import DraftImportPage from '../src/components/pages/DraftImportPage'
 import { ContractApiError } from '../src/api/ontologyContract'
 import { useAuthStore } from '../src/stores/auth'
@@ -30,9 +31,11 @@ vi.mock('../src/api/ontologyContract', async (orig) => {
 
 function renderPage() {
   return render(
-    <AntApp>
-      <DraftImportPage />
-    </AntApp>,
+    <MemoryRouter>
+      <AntApp>
+        <DraftImportPage />
+      </AntApp>
+    </MemoryRouter>,
   )
 }
 

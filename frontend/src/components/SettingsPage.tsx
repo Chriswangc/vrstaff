@@ -19,7 +19,6 @@
 
 import { useState } from 'react'
 import { DownOutlined, RightOutlined, ToolOutlined } from '@ant-design/icons'
-import DocumentRailGroup from '../shell/DocumentRailGroup'
 import { useAuthStore } from '../stores/auth'
 import { useDrawerStore } from '../stores/drawer'
 import {
@@ -50,7 +49,7 @@ export default function SettingsPage({ onNavigate }: Props) {
         <header className="settings-page-head">
           <h2 className="settings-page-title">{viewTitle('settings')}</h2>
           <p className="settings-page-subtitle">
-            系统与检索等设置入口都在这里，按分组折叠展开。会话（对话管理）在左侧栏「会话」分组，设备与知识资产在左栏「资产」分组。
+            系统与检索等设置入口都在这里，按分组折叠展开。其他页面请从左侧主导航直达。
           </p>
         </header>
 
@@ -58,8 +57,7 @@ export default function SettingsPage({ onNavigate }: Props) {
           const open = !collapsedGroups[group.id]
           const visibleViews = (group.views ?? []).filter((v) => canSee(v, user?.permissions))
           const drawers = group.drawers ?? []
-          const hasEntries =
-            !!group.list || visibleViews.length > 0 || drawers.length > 0
+          const hasEntries = visibleViews.length > 0 || drawers.length > 0
 
           return (
             <section
@@ -82,12 +80,6 @@ export default function SettingsPage({ onNavigate }: Props) {
 
               {open && hasEntries && (
                 <div className="settings-group-body" id={`settings-group-body-${group.id}`}>
-                  {group.list === 'documents' && (
-                    <div className="settings-embed">
-                      <DocumentRailGroup collapsed={false} />
-                    </div>
-                  )}
-
                   {(visibleViews.length > 0 || drawers.length > 0) && (
                     <div className="settings-group-list">
                       {visibleViews.map((v) => {

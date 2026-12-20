@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button, Segmented, Table, Tooltip } from 'antd'
 import { ReloadOutlined, AuditOutlined } from '@ant-design/icons'
 import WorkforceView from '../WorkforceView'
@@ -28,7 +29,7 @@ import { RISK_LABELS, ACTION_LABELS, STATUS_LABELS, TERMINAL_STATUSES, useWorkfo
 // ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
 import { fetchPhase } from '../fetchState'
 import FetchNotice from '../FetchNotice'
-import { useNavigationStore } from '../../stores/navigation'
+import { viewPath } from '../../views'
 import type { TaskActionItem, TaskEventItem, TaskStatus } from '../../api/tasks'
 
 /**
@@ -107,7 +108,7 @@ function ActionBusAuditPanel() {
   const selectedActions = useWorkforceStore((s) => s.selectedActions)
   const selectedEvents = useWorkforceStore((s) => s.selectedEvents)
   const selectTask = useWorkforceStore((s) => s.selectTask)
-  const jumpToView = useNavigationStore((s) => s.jumpToView)
+  const navigate = useNavigate()
 
   useEffect(() => {
     void loadTasks()
@@ -226,7 +227,7 @@ function ActionBusAuditPanel() {
       width: 110,
       render: (_: unknown, row: TaskActionItem) =>
         row.status === 'PENDING_APPROVAL' ? (
-          <Button size="small" icon={<AuditOutlined />} onClick={() => jumpToView('approvals')} data-testid={`audit-approve-${row.id}`}>
+          <Button size="small" icon={<AuditOutlined />} onClick={() => navigate(viewPath('approvals'))} data-testid={`audit-approve-${row.id}`}>
             去审批
           </Button>
         ) : null,

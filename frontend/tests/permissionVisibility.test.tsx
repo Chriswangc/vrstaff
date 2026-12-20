@@ -59,7 +59,7 @@ vi.mock('../src/api/tasks', () => mockApi)
 
 import WorkforceView from '../src/components/WorkforceView'
 import NotificationDrawer from '../src/components/NotificationDrawer'
-import UserMenu from '../src/components/UserMenu'
+import UserMenu from '../src/components/layout/UserMenu'
 import { canSee } from '../src/views'
 import { ApiError } from '../src/api/client'
 import { useAuthStore, roleLabel, type UserInfo } from '../src/stores/auth'

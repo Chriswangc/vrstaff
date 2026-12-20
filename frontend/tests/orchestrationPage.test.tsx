@@ -12,6 +12,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import OrchestrationPage from '../src/components/pages/OrchestrationPage'
 import { useWorkforceStore } from '../src/stores/workforce'
 
@@ -55,7 +56,7 @@ afterEach(() => {
 
 describe('OrchestrationPage · 单模块运维工作台', () => {
   it('initialTab="tasks" → 任务台页签 + 状态机说明 (工作流页签已退役)', () => {
-    render(<OrchestrationPage initialTab="tasks" />)
+    render(<MemoryRouter><OrchestrationPage initialTab="tasks" /></MemoryRouter>)
     expect(screen.getByTestId('workforce-view-stub')).toBeTruthy()
     expect(screen.getByTestId('orch-description').textContent).toContain('态状态机')
     expect(screen.queryByText('工作流')).toBeNull()
@@ -63,7 +64,7 @@ describe('OrchestrationPage · 单模块运维工作台', () => {
 
   it('切到 ActionBus 审计流水 → 任务为空时明说「还没有任务」(不是沉默)', async () => {
     tasksApi.listTasks.mockResolvedValue({ tasks: [], total: 0, active_total: 0 })
-    render(<OrchestrationPage initialTab="tasks" />)
+    render(<MemoryRouter><OrchestrationPage initialTab="tasks" /></MemoryRouter>)
     fireEvent.click(screen.getByText('ActionBus 审计流水'))
     await waitFor(() => {
       expect(screen.getByTestId('orch-description').textContent).toContain('所有副作用的唯一收口点')
@@ -75,7 +76,7 @@ describe('OrchestrationPage · 单模块运维工作台', () => {
 
   it('审计流水任务列表取不到 → FetchNotice(error)', async () => {
     tasksApi.listTasks.mockRejectedValue(new Error('任务列表不可达'))
-    render(<OrchestrationPage initialTab="audit" />)
+    render(<MemoryRouter><OrchestrationPage initialTab="audit" /></MemoryRouter>)
     await waitFor(() => {
       expect(screen.getByTestId('fetch-notice').getAttribute('data-phase')).toBe('error')
     })

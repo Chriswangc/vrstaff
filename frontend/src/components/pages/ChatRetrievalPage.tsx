@@ -14,12 +14,16 @@
  */
 
 import ChatWindow from '../ChatWindow'
+import ConversationListPanel from '../ConversationListPanel'
 
 export default function ChatRetrievalPage() {
   return (
     <div className="chat-retrieval-page">
+      <aside className="chat-retrieval-conversations">
+        <ConversationListPanel />
+      </aside>
       <div className="chat-retrieval-chat-body">
-        <ChatWindow autoSendPending />
+        <ChatWindow />
       </div>
     </div>
   )

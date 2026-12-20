@@ -1479,6 +1479,35 @@ def main() -> int:
     # ── 有效的变异: 破坏产品行为, 期望守卫变红 ──────────────────
     #: (名称, 产品文件, 正则, 替换, 期望变红的用例)
     BEHAVIOR_MUTATIONS = [
+        # ── M05 app-shell: URL 路由 / 权限菜单 / 窄屏导航 ──────────────
+        (
+            r"[M05] 菜单不再按权限过滤(无权限入口重新出现)",
+            BACKEND_ROOT.parent / "frontend" / "src" / "config" / "navigation.ts",
+            r"^(\s+)\.filter\(\(view\) => canSee\(view, permissions\)\)$",
+            r"\1.filter(() => true)  // 变异: 菜单不再按权限过滤",
+            ["tests/navigationConfig.test.ts"],
+        ),
+        (
+            r"[M05] 页面权限守卫失效(无权限仍渲染受保护内容)",
+            BACKEND_ROOT.parent / "frontend" / "src" / "router" / "PermissionRoute.tsx",
+            r"^  if \(!canSee\(view, permissions\)\) return <Navigate to=\{landingPath\(\)\} replace />$",
+            r"  if (false) return <Navigate to={landingPath()} replace />  // 变异: 权限守卫失效",
+            ["tests/routerGuards.test.tsx"],
+        ),
+        (
+            r"[M05] 窄屏选页后不收起导航抽屉",
+            BACKEND_ROOT.parent / "frontend" / "src" / "layouts" / "AppLayout.tsx",
+            r"^(    closeDrawer\(\)\n)    setMobileOpen\(false\)$",
+            r"\1    void 0  // 变异: 选页后不收起导航抽屉",
+            ["tests/appShell.test.tsx"],
+        ),
+        (
+            r"[M05] 管理页子路径不再归入 admin(刷新后标题与高亮丢失)",
+            BACKEND_ROOT.parent / "frontend" / "src" / "views.ts",
+            r"^(  if \(/\^\\/admin\\/\(users\|teams\|roles\).*) return 'admin'$",
+            r"\1 return null  // 变异: 管理页子路径不再归入 admin",
+            ["tests/viewsRegistry.test.ts"],
+        ),
         (
             "端口对齐守卫（改掉 vite 默认端口）",
             # ⚠️ vite.config.ts 在 **frontend/** 下, 不是 backend/ 下 ——
@@ -6829,10 +6858,10 @@ def _now() -> datetime:
             #   兜底挪进了 JSX 的 `count={badgeCount ?? 0}`。
             #   ⇒ 性质不变, 写法又变 ⇒ 锚点必须再跟一次。
             r"[8-L] 右下角待审批角标改回数已加载行",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "MessageDock.tsx",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "layout" / "NotificationBell.tsx",
             r"^([ \t]+)const badgeCount = useWorkforceStore\(pendingApprovalCount\)\r?$",
             r"\1const badgeCount = useWorkforceStore((s) => s.approvals.length as number | undefined)  // 变异: 角标退回已加载行数",
-            ["tests/messageDock.test.tsx"],
+            ["tests/notificationBell.test.tsx"],
         ),
         (
             # ⭐ 前端: 计数徽标的溢出阈值改回 99 ⇒
@@ -7144,7 +7173,7 @@ def _now() -> datetime:
         (
             # ⭐ 前端: 角色徽标不查显示名 ⇒ 界面上摆裸 role_<hex12>。
             r"[8-O] 角色徽标不查显示名(界面摆裸 role id)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "UserMenu.tsx",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "layout" / "UserMenu.tsx",
             r"^([ \t]+)\{roleLabel\(user, r\)\}$",
             r"\1{r}  // 变异: 角色徽标不查显示名",
             ["tests/permissionVisibility.test.tsx"],
@@ -7465,7 +7494,7 @@ def _now() -> datetime:
             #   ⚠️ 替换串里**不许**有捕获组 (探针必须是结果的连续子串)。
             r"[8-S] 守卫报表转述一个已经腐化的性质(它说的不是那个守卫现在守的东西)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ObservabilityPage.tsx",
-            r"点击 FAB → 打开通知抽屉 \(kind=notification\)",
+            r"点击铃铛打开通知抽屉，不改变页面 URL",
             "右下角浮动消息面板存在性",
             ["tests/test_observability_snapshot_truth.py"],
         ),
@@ -7661,7 +7690,7 @@ def _now() -> datetime:
             #   症状: 切到 B 后 B 界面显示"正在生成" (isStreaming 是全局的) ⇒ 说谎;
             #   且 A 的回答继续增长, 用户看到的是"我没点停止它怎么还在写"。
             r"[8-V] 切会话不中止流(新会话显示正在生成, 界面说谎)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "shell" / "ConversationRailGroup.tsx",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ConversationListPanel.tsx",
             "^(\\s+)useChatStore\\.getState\\(\\)\\.abortOnSwitch\\(\\)(?=\\r?\\n\\s+convActions\\.setActive\\(id\\)$)",
             "\\1// 变异: 切会话不中止流",
             ["tests/conversationLifecycle.test.ts"],
@@ -7763,10 +7792,10 @@ def _now() -> datetime:
             #   ⇒ 改到 `shell/navigation.ts` 的载荷计算上 ——
             #     那里才是"抽屉开哪一份"的**唯一**决定点, 守卫真的依赖它。
             r"[8-W] 引用来源不带文档 id(抽屉开错文档)",
-            BACKEND_ROOT.parent / "frontend" / "src" / "shell" / "navigation.ts",
-            "^([ \\t]+)drawerPayload: view === 'docs' && pendingDocId \\? \\{ docId: pendingDocId \\} : \\{\\},\\r?$",
-            "\\1drawerPayload: {},  // 变异: 不带文档 id",
-            ["tests/moduleDeepLink.test.ts"],
+            BACKEND_ROOT.parent / "frontend" / "src" / "router" / "guards.ts",
+            r"^([ \t]+)return \{ path: viewPath\('docs'\), drawer: 'document' as const, payload: \{ docId \} \}\r?$",
+            "\\1return { path: viewPath('docs'), drawer: 'document' as const, payload: {} }  // 变异: 不带文档 id",
+            ["tests/routerGuards.test.tsx"],
         ),
         (
             # ⭐⭐⭐ 前端: 引用来源跳转**不带文档 id** ⇒ 抽屉不知道开哪一份。
@@ -7776,8 +7805,8 @@ def _now() -> datetime:
             #   ⚠️ 锚点只取 onClick 那处(键盘那处逐字相同) ⇒ 必须唯一。
             r"[8-W] 引用来源跳转不带文档 id(点了引用不知道开哪一份)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "ChatWindow.tsx",
-            "onClick=\\{clickable \\? \\(\\) => jumpToDocument\\(s\\.docId!, 'docs'\\) : undefined\\}",
-            "onClick={clickable ? () => jumpToDocument(undefined, 'docs') : undefined}",
+            "onClick=\\{clickable \\? \\(\\) => openDocument\\(s\\.docId!\\) : undefined\\}",
+            "onClick={clickable ? () => openDocument('') : undefined}",
             ["tests/test_entry_outcome_guard.py"],
         ),
         (
@@ -8291,26 +8320,26 @@ def _now() -> datetime:
             # ⭐⭐ 通知 FAB 在「取不到」时**不显示问号徽标** ⇒ 徽标空着
             #   = 与「真的是 0」完全一样 ⇒ 用户读成"没有待批" ⇒ 审批被静默跳过。
             r"[8-AA] 通知 FAB 取不到时不显示问号徽标",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "MessageDock.tsx",
-            r"^([ \t]+)\{approvalsUnavailable \? \(\r?$",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "layout" / "NotificationBell.tsx",
+            r"^([ \t]+)\{unavailable \? \(\r?$",
             r"\1{false ? (  // 变异: 取不到时不显示问号徽标",
             ["tests/approvalCountUnknown.test.tsx"],
         ),
         (
             # ⭐⭐ 把「真的是 0」也显示成问号 ⇒ 「正常」被误读成「不知道」。
             r"[8-AA] 通知 FAB 把真的是 0 也显示成问号",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "MessageDock.tsx",
-            r"^([ \t]+)\{approvalsUnavailable \? \(\r?$",
-            r"\1{(approvalsUnavailable || badgeCount === 0) ? (  // 变异: 真的是 0 也显示问号",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "layout" / "NotificationBell.tsx",
+            r"^([ \t]+)\{unavailable \? \(\r?$",
+            r"\1{(unavailable || badgeCount === 0) ? (  // 变异: 真的是 0 也显示问号",
             ["tests/approvalCountUnknown.test.tsx"],
         ),
         (
             # ⭐⭐ 「没取过」也显示问号 ⇒ 首屏永远挂着一个问号 ⇒ 噪音,
             #   而且用户无从下手(根本没试过 ⇒ 无话可说)。
             r"[8-AA] 通知 FAB 把没取过也显示成问号",
-            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "MessageDock.tsx",
-            r"^([ \t]+)\{approvalsUnavailable \? \(\r?$",
-            r"\1{(approvalsUnavailable || badgeCount === null) ? (  // 变异: 没取过也显示问号",
+            BACKEND_ROOT.parent / "frontend" / "src" / "components" / "layout" / "NotificationBell.tsx",
+            r"^([ \t]+)\{unavailable \? \(\r?$",
+            r"\1{(unavailable || badgeCount === null) ? (  // 变异: 没取过也显示问号",
             ["tests/approvalCountUnknown.test.tsx"],
         ),
         (

@@ -96,15 +96,6 @@
   padding: 0 0 var(--space-5);
 }
 
-.settings-embed
-{
-  padding: var(--space-4);
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xs);
-}
-
 .settings-group-list
 {
   display: flex;

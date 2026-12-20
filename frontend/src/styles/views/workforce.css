@@ -773,3 +773,11 @@
   justify-content: center;
   height: 100%;
 }
+/* ActionBus 审计 · 高风险行动画 (EXTERNAL / DESTRUCTIVE) */
+.audit-row-highrisk > td {
+  background: color-mix(in srgb, var(--risk-review) 7%, transparent) !important;
+}
+
+.audit-row-highrisk > td:first-child {
+  box-shadow: inset 3px 0 0 var(--risk-review);
+}

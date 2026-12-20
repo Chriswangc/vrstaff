@@ -44,7 +44,7 @@ export async function loginAs(page: Page, username: string, password: string): P
   try {
     // ⭐ 2026-10-29 双模块 IA: 首屏是**知识库对话**(默认模块), 名册在另一个模块的
     //   画布上 ⇒ 这里守"应用外壳挂上了"(登录成功), 不再守"名册卡片出现了"。
-    await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('app-sidebar')).toBeVisible({ timeout: 30_000 })
   } catch (e) {
     // ⚠️ 报错要带**页面上真正看到的东西**: 只说"元素没出现"的话,
     //   排查方向会跑偏到"应用没挂上", 而真实原因可能是"还在登录页"。

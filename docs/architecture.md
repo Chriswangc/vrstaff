@@ -182,17 +182,20 @@ packs/equipment_ops/
 - **测试库**：`vrstaff_test`（`tests/_pg_isolation.py` 派生 + 自动建库/迁移）⇒ 测试不写脏生产库。
 - **端口**：后端 **18000**（不是 8000）；前端 `localhost:3100` 经 vite 代理 `/api/*`。
 
-## 八、前端：工业运维工作台（单模块 IA）
+## 八、前端：URL 路由与 DocCRM 对齐外壳（M05）
 
-- `frontend/src/views.ts` 是**唯一导航真相源**（`View` 集合 / 分组 / 抽屉型视图 / `SIDER_WIDTH`）：
-  - 运行：对话 `chat`（主管 + 专家轨迹）/ 任务台 `tasks` / 审批中心 `approvals`
-  - 资产：设备台账 `devices`（详情走抽屉）/ 文档 `docs`（抽屉）/ 知识图谱 `graph`（抽屉）
-  - 语义：本体契约 `ontology` / 对齐复核 `alignments` / 机理规则 `mechanism` / AO 初稿导入 `draft-import`
-  - 系统：审计与观测 `observability` / 设置 `settings`（内嵌拓展 `extensions` 与管理 `admin`）
+- `frontend/src/views.ts` 登记 14 个页面的路径、标题与权限码；`config/navigation.ts` 只声明菜单分组与顺序，
+  路径和权限码从登记表读取；`router/routes.tsx` 按页面懒加载并逐路由检查权限。
+- `main.tsx` 挂 `BrowserRouter`；`App.tsx` 负责登录回跳，`layouts/AppLayout.tsx` 组合 64px 顶栏、
+  232 / 64px 侧栏、内容区与 `AppDrawer`。窄屏（≤768px）侧栏改 Drawer，选页后自动收起。
+- S1 落地页 `/ai`（S2 改 `/workspace`）。存量页面：`chat`、`docs`、`devices`、`graph`、`ontology`、
+  `alignments`、`mechanism`、`draft-import`、`approvals`、`tasks`、`observability`、`settings`、
+  `extensions`、`admin`；会话列表已回到 AI 页面内部。
 - **单主题 + token 管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` →
   `theme/antdTheme.ts`；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）。
   主色品牌蓝 `#1769E0`（DocCRM 对齐：淡蓝白纸面 + Noto Sans SC；语义色 = TDesign 默认调色板，agent 紫与检索青是自有强调色）。
-- 抽屉外壳 `AppDrawer.tsx`（非模态）；演示数据 `DemoBadge` 角标（守卫 `demoBadgeGuard`）；
+- 全局详情 `AppDrawer.tsx` 保持非模态；顶栏「通知铃铛 + 用户菜单」取代旧 `MessageDock` 与品牌条；
+  演示数据 `DemoBadge` 角标（守卫 `demoBadgeGuard`）；
   登录页 `LoginPage.tsx`（左对齐卡片、可见 `<label>`、单焦点环）。
 - 前端全量重构后旧的虚拟办公室 / 双模块切换 / 自定义工作流 / 员工工作台组件已删除（`docs/archive/`）。
 

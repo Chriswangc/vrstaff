@@ -13,16 +13,18 @@
  *   两个 kind；新增 device (设备台账详情：拓扑/测点时序/状态/关联工单/告警)。
  */
 
-import { Drawer } from 'antd'
+import { lazy, Suspense } from 'react'
+import { Drawer, Spin } from 'antd'
 import { useDrawerStore, DRAWER_WIDTHS } from '../stores/drawer'
 import { DRAWER_LABELS } from '../views'
 import DocumentDetailPanel from './DocumentDetailPanel'
-import DocumentManager from './DocumentManager'
 import GraphDrawer from './GraphDrawer'
 import RetrievalConfigDrawer from './RetrievalConfigDrawer'
 import NotificationDrawer from './NotificationDrawer'
 import DeviceDetailBody from './DeviceDetailBody'
 import { useDrawerEscape } from '../hooks/useDrawerEscape'
+
+const DocumentManager = lazy(() => import('./DocumentManager'))
 
 /**
  * 抽屉标题 —— 按种类给一句"这是什么的详情"。
@@ -60,7 +62,15 @@ export default function AppDrawer() {
             <DocumentDetailPanel docId={payload.docId} />
           ) : (
             /* 总表档: 上传 + 全量表格 + 权限/删除动作 (表格组件自带) */
-            <DocumentManager />
+            <Suspense
+              fallback={
+                <div className="app-route-loading">
+                  <Spin />
+                </div>
+              }
+            >
+              <DocumentManager />
+            </Suspense>
           ))}
 
         {kind === 'graph' && <GraphDrawer />}

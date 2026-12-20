@@ -33,7 +33,7 @@ const STYLES = join(__dirname, '..', 'src', 'styles')
 const VIEWS = join(STYLES, 'views')
 
 const VIEW_FILES = readdirSync(VIEWS).filter((f) => f.endsWith('.css'))
-const SHELL = join(STYLES, 'shell.css')
+const SHELL = join(STYLES, 'app-shell.css')
 
 function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -75,7 +75,7 @@ describe('⭐⭐ CSS 文件与页面语义对齐 (PRD F-13-d)', () => {
     expect([...new Set(classesInRuleHeads(sample))].sort()).toEqual(['a-b', 'c-d', 'e-f'])
   })
 
-  it('⭐⭐ `.brand-*` 只在 shell.css (品牌位是外壳的东西)', () => {
+  it('⭐⭐ `.brand-*` 只在 app-shell.css (品牌位是外壳的东西)', () => {
     const inViews: string[] = []
     for (const [file, set] of perFile) {
       for (const c of set) if (c.startsWith('brand-')) inViews.push(`${file}: .${c}`)
@@ -86,7 +86,7 @@ describe('⭐⭐ CSS 文件与页面语义对齐 (PRD F-13-d)', () => {
     ).toEqual([])
     expect(
       [...shellClasses].some((c) => c.startsWith('brand-')),
-      'shell.css 里一条 .brand-* 都没有 —— 品牌位样式去哪了?',
+      'app-shell.css 里一条 .brand-* 都没有 —— 品牌位样式去哪了?',
     ).toBe(true)
   })
 

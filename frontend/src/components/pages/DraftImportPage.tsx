@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { App as AntApp, Button, Table } from 'antd'
 import { ImportOutlined } from '@ant-design/icons'
 import {
@@ -28,7 +29,7 @@ import CodePane from '../CodePane'
 import PageEmpty from '../PageEmpty'
 import SemanticTag from '../SemanticTag'
 import { useAuthStore } from '../../stores/auth'
-import { useNavigationStore } from '../../stores/navigation'
+import { viewPath } from '../../views'
 
 const CHANGE_TONE: Record<string, string> = {
   added: 'var(--success)',
@@ -61,7 +62,7 @@ function errText(e: unknown): string {
 export default function DraftImportPage() {
   const { message } = AntApp.useApp()
   const canManage = useAuthStore((s) => !!s.user?.permissions?.includes('ontology:manage'))
-  const jumpToView = useNavigationStore((s) => s.jumpToView)
+  const navigate = useNavigate()
   const [baseVersion, setBaseVersion] = useState<string | null>(null)
   const [result, setResult] = useState<DraftImportResult | null>(null)
   const [busy, setBusy] = useState(false)
@@ -174,7 +175,7 @@ export default function DraftImportPage() {
               <div className="contract-actions">
                 <Button
                   size="small"
-                  onClick={() => jumpToView('ontology')}
+                  onClick={() => navigate(viewPath('ontology'))}
                   data-testid="draft-open-contract"
                 >
                   去本体契约页修订

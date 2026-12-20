@@ -7,7 +7,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
 [![Backend Tests](https://img.shields.io/badge/backend-3828%20passed-success)](./backend/tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend-899%20passed-success)](./frontend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-867%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
@@ -30,7 +30,7 @@ VRstaff 是一个面向**工业设备运维与故障处置**的智能体系统�
 
 - **单一声明式领域包**：`packs/equipment_ops/`（`pack.yaml` + `ontology.yaml` + `mechanism.yaml` + `data/catalog.yaml` + `knowledge/` + `eval/` + `tools/`）。换垂类只改包，零产品代码改动（领域字面量守卫零容忍）。
 - **四层之间依赖方向单向向下**（L4 → L3 → L2 → L1），由 `tests/test_layer_dependency_guard.py` 守着。
-- **`backend` 后端**测试共 后端 3828 条（L0 工业基线 3609 + L1~L5 教学 219），**前端**测试 前端 899 条（数字由 `scripts/dev/readme_test_counts.py` 生成，不手写）。
+- **`backend` 后端**测试共 后端 3828 条（L0 工业基线 3609 + L1~L5 教学 219），**前端**测试 前端 867 条（数字由 `scripts/dev/readme_test_counts.py` 生成，不手写）。
 
 ### 核心能力
 
@@ -148,7 +148,7 @@ cd backend && python -m alembic upgrade head  # 迁移（schema 唯一真相源�
 - **圆角三档** `5px / 5px / 9px / 16px`（标签 5 / 控件 9 / 卡片·弹窗 16）；页面留白 `24px 28px`
 - **字号阶梯** `12px / 14px / 16px / 24px / 28px`（KPI 数字 `--text-stat` 是 28px 的角色别名）；行高 1.5（正文）/ 1.3（标题）；动效刻度 `150ms / 200ms / 250ms`
 - **语义色 = TDesign 默认调色板**：图形档 `#2BA471` / `#E37318` / `#D54941`，文字档（`--success` / `--warning` / `--danger`）`#006C45` / `#954500` / `#AD352F`；Agent 紫 `#635B99` / 辅助青 `#379392` 是 VRstaff 自有强调色
-- **工作台单模块 IA**：`src/views.ts` 唯一导航真相源（运行：对话/任务台/审批中心；资产：设备台账/文档/图谱；语义：本体契约/对齐复核/机理规则/AO 初稿导入；系统：审计与观测/设置）；抽屉外壳 `AppDrawer.tsx`（非模态）；演示数据 `DemoBadge` 角标
+- **URL 路由工作台**：`src/views.ts` 登记页面与权限，`config/navigation.ts` 声明菜单分组，`router/routes.tsx` 懒加载并守卫路由；`AppLayout` 提供 64px 顶栏与 232/64px 侧栏（窄屏 Drawer），顶栏含通知铃铛与用户菜单；`AppDrawer.tsx` 保留非模态详情；演示数据 `DemoBadge` 角标
 - **断点只允许 1350 / 900 / 768 / 480**；间距字面量只落刻度（4 / 8 / 12 / 16 / 20 / 24 / 28 / 36 / 40 / 48 / 60 / 64）或登记例外；类名必须有规则且被用上（`breakpoints` / `uxv6SpacingGuard` / `orphanClassGuard` / `deadCssClassGuard` 守卫）
 
 ### 项目结构
@@ -175,7 +175,10 @@ VRstaff/
 │   └── tests_e2e/                 # 真实进程 E2E
 ├── frontend/
 │   ├── src/                       # React 18 + Ant Design 5 + Zustand + TS + Vite
-│   │   ├── views.ts               # ⭐ 视图注册表（唯一导航真相源）
+│   │   ├── views.ts               # ⭐ 页面路径 / 标题 / 权限登记表
+│   │   ├── config/navigation.ts   # 菜单分组与顺序
+│   │   ├── router/                # 路由绑定 / 权限守卫 / 回跳规则
+│   │   ├── layouts/AppLayout.tsx  # 顶栏 + 侧栏 + 内容 + 全局抽屉
 │   │   ├── components/pages/      # 8 个工作台页面
 │   │   └── styles/tokens.css      # ⭐ 设计系统（唯一真相源）
 │   ├── e2e/                       # ⭐ 浏览器级回归（Playwright + 隔离后端 + 假 LLM）

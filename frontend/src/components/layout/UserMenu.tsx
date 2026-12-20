@@ -8,8 +8,7 @@
  *   分区里的任何一类对象 —— 挂在底部只是"没地方放"。操作系统级惯例
  *   (GitHub / Linear / Vercel)都是身份在右上角: 与视图操作按钮同属
  *   "会话层", 和内容导航分离。
- *   ⚠️ 2026-10-29 双模块 IA 重塑: 顶栏已瘦身为**品牌条** (只有品牌位 + 用户菜单),
- *     所以它现在挂在 TopNav 的右上角 —— 位置语义没变, 只是宿主组件换了。
+ *   ⚠️ 2026-12-21 DocCRM 对齐: 宿主是 AppHeader，与通知铃铛一起位于顶栏右侧。
  *
  * 触发器用 <button> 而不是 <Space>: AntD Dropdown 的 trigger 需要一个
  * 可聚焦元素, button 自带键盘可达(Enter/Space 展开), Space 做不到。
@@ -17,7 +16,7 @@
 
 import { Avatar, Dropdown, Tag } from 'antd'
 import { LogoutOutlined } from '@ant-design/icons'
-import { useAuthStore, roleLabel } from '../stores/auth'
+import { useAuthStore, roleLabel } from '../../stores/auth'
 
 /** 展示用缩写: 拉丁名取前两位大写, 中文名取首字 */
 function initialsOf(username: string): string {

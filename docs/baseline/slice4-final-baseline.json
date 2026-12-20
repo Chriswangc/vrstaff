@@ -9,7 +9,7 @@
     "cases": 3828,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
     "files": 359,
-    "lines": 87368
+    "lines": 87356
   },
   "domain_literals": {
     "details": [],
@@ -22,12 +22,12 @@
   },
   "frontend_e2e": {
     "files": 15,
-    "lines": 2830
+    "lines": 2743
   },
   "frontend_unit": {
-    "files": 105,
-    "lines": 18744,
-    "static_cases": 899
+    "files": 104,
+    "lines": 18325,
+    "static_cases": 867
   },
   "judgment_layer": {
     "product_lines": 0,
@@ -38,7 +38,7 @@
     "edges": 5
   },
   "mutation_matrix": {
-    "total": 734,
+    "total": 738,
     "wall": 72
   },
   "state_keys": 25

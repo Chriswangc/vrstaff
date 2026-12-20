@@ -220,7 +220,6 @@ describe('Sidebar · 置顶在界面上生效', () => {
         onRename={vi.fn()}
         onPin={vi.fn()}
         onCreate={vi.fn()}
-        embedded
       />,
     )
     const items = Array.from(container.querySelectorAll('.ant-conversations-item'))
@@ -249,7 +248,6 @@ describe('Sidebar · 置顶在界面上生效', () => {
         onRename={vi.fn()}
         onPin={onPin}
         onCreate={vi.fn()}
-        embedded
       />,
     )
     const trigger = container.querySelector('.ant-conversations-menu-icon')
@@ -272,7 +270,6 @@ describe('Sidebar · 置顶在界面上生效', () => {
         onRename={vi.fn()}
         onPin={onPin}
         onCreate={vi.fn()}
-        embedded
       />,
     )
     const trigger = container.querySelector('.ant-conversations-menu-icon')
@@ -300,7 +297,6 @@ describe('Sidebar · 置顶在界面上生效', () => {
         onRename={vi.fn()}
         onPin={onPin}
         onCreate={vi.fn()}
-        embedded
       />,
     )
     const trigger = container.querySelector('.ant-conversations-menu-icon')

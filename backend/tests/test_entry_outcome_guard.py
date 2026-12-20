@@ -277,41 +277,32 @@ def store_filter_problems(src: str) -> list[str]:
 
 
 def chatwindow_jump_problems(src: str) -> list[str]:
-    """引用来源跳转: 必须带上**是哪一份文档**, 且不许再带第三个"预览参数"。
+    """引用来源跳转: 每个调用点都必须把来源的文档 id 传给 openDocument。
 
-    ⭐⭐ 8-W 改写了这条判据 (原因写在下面, 别照旧版理解它):
-      旧版要求"第三个参数必须是 true" —— 那是 `openPreviewAfterJump` 通道。
-      实测(8-W): App 的 navigate() 会**先**把 pendingDocId 取走 ⇒
-      DocumentManager 挂载时 pendingDocId 已是 null ⇒ 那条通道**只写不读**
-      (没人读它 ⇒ 永久停在 true) ⇒ 8-W 把它整条删掉了。
-      ⇒ 现在"点引用来源 = 立刻看到那一份文档"由**唯一**这条路径兑现:
-        pendingDocId → App → drawerPayload.docId → DocumentDetailPanel(内联预览)。
-      ⇒ 所以判据改成两件事:
-        ① 每个调用点都必须带**文档 id** (少了它就不知道开哪一份);
-        ② **不许**再有第三个预览参数 (那是一条只进不出的死通道)。
+    M05 用 URL 路由取代了 pendingView / pendingDocId。点击来源后，openDocument
+    先导航到文档资料库，再把 docId 交给全局抽屉；因此参数不许丢，也不许复活旧的
+    “第三个预览参数”通道。
     """
     problems: list[str] = []
     code = _strip_line_comments(_strip_comments(src))
-    calls = [m.start() for m in re.finditer(r"jumpToDocument\(", code)]
+    calls = [m.start() for m in re.finditer(r"openDocument\(", code)]
     if not calls:
-        problems.append("找不到 jumpToDocument 调用点 ⇒ 锚点漂移")
+        problems.append("找不到 openDocument 调用点 ⇒ 锚点漂移")
         return problems
     for pos in calls:
         args = _call_args(code, code.index("(", pos))
-        if len(args) < 2:
+        if not args:
             problems.append(
-                f"jumpToDocument({', '.join(args)}) 没带文档 id ⇒ 点引用不知道该开哪一份文档"
+                "openDocument() 没带文档 id ⇒ 点引用不知道该开哪一份文档"
             )
         elif "docId" not in args[0]:
-            # ⭐⭐ 8-W: 光看**参数个数**不够 —— 把 docId 换成 undefined,
-            #   个数照样是 2 ⇒ 判据会失明 ⇒ 必须看**第一个参数是不是文档 id**。
             problems.append(
-                f"jumpToDocument({', '.join(args)}) 的第一个参数不是文档 id ⇒ 点引用不知道该开哪一份文档"
+                f"openDocument({', '.join(args)}) 的第一个参数不是文档 id ⇒ 点引用不知道该开哪一份文档"
             )
-        elif len(args) >= 3:
+        elif len(args) >= 2:
             problems.append(
-                f"jumpToDocument({', '.join(args)}) 又带上了第三个预览参数 ⇒ "
-                "那是一条**只写不读**的死通道(永久停在 true), 8-W 已删, 不许复活"
+                f"openDocument({', '.join(args)}) 又带上了额外参数 ⇒ "
+                "旧的预览通道只写不读, 8-W 已删, 不许复活"
             )
     return problems
 
@@ -451,7 +442,7 @@ def test_detects_unfiltered_reload():
 def test_detects_jump_without_doc_id():
     """跳转不带文档 id ⇒ 必须报出来 (8-W: 判据从"第三个预览参数"改成"文档 id")。"""
     src = _read(CHAT_WINDOW)
-    broken = src.replace("jumpToDocument(s.docId!, 'docs')", "jumpToDocument('docs')")
+    broken = src.replace("openDocument(s.docId!)", "openDocument('')")
     assert broken != src, "变异没生效"
     problems = chatwindow_jump_problems(broken)
     assert problems, "跳转不带文档 id 却没报出来"
@@ -462,8 +453,8 @@ def test_detects_resurrected_dead_preview_channel():
     """死通道(openPreviewAfterJump)复活 ⇒ 必须报出来 (8-W)。"""
     src = _read(CHAT_WINDOW)
     broken = src.replace(
-        "jumpToDocument(s.docId!, 'docs')",
-        "jumpToDocument(s.docId!, 'docs', true)",
+        "openDocument(s.docId!)",
+        "openDocument(s.docId!, true)",
         1,
     )
     assert broken != src, "变异没生效"

@@ -11,7 +11,7 @@
  *   AntD 的 `<Sider width={...}>` 是 **props**, 读不到 CSS var
  *   (views.ts 顶部的注释已写明这条: 侧栏宽度是"两处真相")。
  *   纯 CSS 只能改**形态**, 改不了"这一版要不要占常驻宽度" ⇒
- *   断点必须在 JS 里判, CSS 只负责把 `.module-rail-overlay` 摆成 fixed。
+ *   断点必须在 JS 里判: 窄屏由 AppSidebar 改渲染 Drawer, 桌面端仍是 Sider。
  *
  * ⭐ 为什么不用 `matchMedia`:
  *   ① 单测环境 (tests/setup.ts) 把 `matchMedia` 打桩成"永不匹配" ——

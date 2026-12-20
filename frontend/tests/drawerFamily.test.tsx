@@ -137,6 +137,13 @@ function scanDrawerShells(): Shell[] {
 
 const SHELLS = scanDrawerShells()
 
+/**
+ * 窄屏主导航也是 Drawer，但它是模态导航面板：遮罩可点关闭、选页自动收起。
+ * 内容详情抽屉的非模态契约仍逐一检查其余外壳；导航 Drawer 的行为由 appShell.test 守护。
+ */
+const NAVIGATION_SHELL = 'components/layout/AppSidebar.tsx'
+const DETAIL_SHELLS = SHELLS.filter((shell) => shell.file !== NAVIGATION_SHELL)
+
 /** 响应式宽度: min(x, 100vw)。 */
 const RESPONSIVE_WIDTH = /min\(\s*\d+(?:px|vw|%)\s*,\s*100vw\s*\)/
 
@@ -182,14 +189,14 @@ describe('抽屉家族 · 统一契约 (8-W)', () => {
   it('⭐⭐⭐ 外壳数量不得少于 4 (防"整段删掉"骗过扫描)', () => {
     // ⭐ 只守否定式("每个外壳都有 mask={false}")的话, 把抽屉全删了也能全绿。
     expect(
-      SHELLS.length,
-      `只扫到 ${SHELLS.length} 个抽屉外壳 (${SHELLS.map((s) => s.file).join(', ')}) `
+      DETAIL_SHELLS.length,
+      `只扫到 ${DETAIL_SHELLS.length} 个详情抽屉外壳 (${DETAIL_SHELLS.map((s) => s.file).join(', ')}) `
         + `⇒ 要么是有人删了外壳, 要么是扫描器失明了。`,
     ).toBeGreaterThanOrEqual(4)
   })
 
   it('⭐⭐⭐ 每一个抽屉外壳都**非模态** (mask={false})', () => {
-    const bad = SHELLS.filter((s) => !/mask\s*=\s*\{\s*false\s*\}/.test(s.attrs)).map((s) => s.file)
+    const bad = DETAIL_SHELLS.filter((s) => !/mask\s*=\s*\{\s*false\s*\}/.test(s.attrs)).map((s) => s.file)
     expect(
       bad,
       `这些抽屉外壳带着全屏遮罩 ⇒ 开着抽屉左栏点不动, "切模块变便宜"被堵死:\n  ${bad.join('\n  ')}`,
@@ -197,7 +204,7 @@ describe('抽屉家族 · 统一契约 (8-W)', () => {
   })
 
   it('⭐⭐ 每一个抽屉外壳都**不抢焦点** (autoFocus={false})', () => {
-    const bad = SHELLS.filter((s) => !/autoFocus\s*=\s*\{\s*false\s*\}/.test(s.attrs)).map((s) => s.file)
+    const bad = DETAIL_SHELLS.filter((s) => !/autoFocus\s*=\s*\{\s*false\s*\}/.test(s.attrs)).map((s) => s.file)
     expect(
       bad,
       `这些抽屉外壳开着就把焦点拽走 ⇒ 用户的位置被偷走(Tab 还会在抽屉里打转):\n  ${bad.join('\n  ')}`,
@@ -206,7 +213,7 @@ describe('抽屉家族 · 统一契约 (8-W)', () => {
 
   it('⭐⭐ 每一个抽屉外壳的宽度都不出屏 (min(x, 100vw) 或指向 DRAWER_WIDTHS)', () => {
     const problems: string[] = []
-    for (const shell of SHELLS) {
+    for (const shell of DETAIL_SHELLS) {
       const literal = shell.attrs.match(/width\s*=\s*"([^"]*)"/)
       const ident = shell.attrs.match(/width\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*\}/)
       if (literal) {
@@ -262,7 +269,7 @@ describe('抽屉家族 · 统一契约 (8-W)', () => {
     //   onKeyDown 上 ⇒ 焦点不在面板里就收不到 ESC ⇒ **ESC 关不掉抽屉**。
     //   ⇒ 修法 = 焦点在抽屉外时由 `useDrawerEscape` 在 document 上兜。
     //   ⇒ 这条判据让"新加的外壳也必须接兜底" —— 否则又是一个只活在注释里的规则。
-    const bad = SHELLS.filter((s) => !/useDrawerEscape\s*\(/.test(s.src)).map((s) => s.file)
+    const bad = DETAIL_SHELLS.filter((s) => !/useDrawerEscape\s*\(/.test(s.src)).map((s) => s.file)
     expect(
       bad,
       `这些抽屉外壳没接 useDrawerEscape ⇒ 因为它们 autoFocus={false}, `

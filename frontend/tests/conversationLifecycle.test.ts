@@ -101,7 +101,7 @@ const mockedFetchStream = fetchStream as unknown as ReturnType<typeof vi.fn>
 const mockedGetConversations = getConversations as unknown as ReturnType<typeof vi.fn>
 const mockedGetConversation = getConversation as unknown as ReturnType<typeof vi.fn>
 
-const railSrc = readFileSync(resolve(__dirname, '../src/shell/ConversationRailGroup.tsx'), 'utf-8')
+const railSrc = readFileSync(resolve(__dirname, '../src/components/ConversationListPanel.tsx'), 'utf-8')
 
 const T = '2026-01-01T00:00:00'
 

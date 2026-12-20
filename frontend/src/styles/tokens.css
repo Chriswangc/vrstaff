@@ -828,12 +828,10 @@ body .ant-input:-webkit-autofill:focus {
   /* ⭐ 2026-12-12: Vibrancy 材质与外壳的**过渡**也一起静止。
      只关 animation 不够 —— 左栏展开/折叠、材质面板的 hover 仍会滑动。
      静态终态由各规则本身给出 (展开态仍是 translateX(0)), 不会留第一帧。 */
-  .topnav,
-  .module-rail,
-  .module-rail.module-rail-overlay,
-  .module-rail.module-rail-overlay-open,
-  .msgdock-fab,
-  .rail-item,
+  .app-header,
+  .app-sidebar,
+  .app-sidebar-item,
+  .app-notification-bell,
   .ant-btn,
   .ant-card{
     transition: none !important;

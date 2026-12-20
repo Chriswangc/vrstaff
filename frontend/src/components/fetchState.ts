@@ -176,7 +176,6 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
   { file: 'components/WorkforceView.tsx', label: '任务台 · 任务表', kind: 'error' },
   { file: 'components/ExtensionManager.tsx', label: '设置区 · 扩展源列表', kind: 'error' },
   { file: 'components/DocumentManager.tsx', label: '文档抽屉 · 文档总表', kind: 'error' },
-  { file: 'shell/DocumentRailGroup.tsx', label: '左栏 · 文档分组列表', kind: 'error' },
   { file: 'components/RoleManager.tsx', label: '管理台 · 角色表', kind: 'error' },
   { file: 'components/UserManager.tsx', label: '管理台 · 用户表', kind: 'error' },
   { file: 'components/TeamManager.tsx', label: '管理台 · 团队表', kind: 'error' },
@@ -202,7 +201,6 @@ export const FETCH_STATE_CONSUMERS: FetchStateConsumer[] = [
   // ⭐ 2026-12-21 页面模板 (DocCRM 对齐): 数据表自己判相 —— 取不到就整表换成错误态
   { file: 'components/ui/DataTable.tsx', label: '页面模板 · 数据表', kind: 'error' },
 
-  { file: 'components/MessageDock.tsx', label: '通知 FAB · 忙碌员工读屏文案', kind: 'error' },
   {
     file: 'components/NotificationDrawer.tsx',
     label: '通知抽屉 · 员工动态区段',

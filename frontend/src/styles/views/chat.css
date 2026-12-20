@@ -332,18 +332,33 @@
 .chat-retrieval-page
 {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   flex: 1;
   min-height: 0;
   height: 100%;
+}
+
+.chat-retrieval-conversations
+{
+  flex-shrink: 0;
+  min-height: 0;
 }
 
 /* ChatRetrievalPage.tsx */
 .chat-retrieval-chat-body
 {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+@media (max-width: 768px)
+{
+  .chat-retrieval-conversations
+  {
+    display: none;
+  }
 }
 
 /* Sidebar.tsx */
@@ -413,24 +428,6 @@
   border-right: 1px solid var(--border-default);
 }
 
-/* 内嵌形态 (应用左栏的「会话」分组): 撑满父级, 不自带宽度与右边框 */
-.side-panel--embedded
-{
-  /* ⭐ 2026-12-15 沉浸式会话区: 不再定高/裁剪成独立滚动面板。
-     旧设计 P1-13 的 max-height 是为「会话 + 文档」两组同屏服务的,
-     现在文档组已移入设置页 ⇒ 会话区自然长高, 滚动交给左栏主体
-     (.module-rail-body, 已在 shell.css 里声明 overflow-y: auto)。 */
-  display: block;
-  width: 100%;
-  height: auto;
-  min-height: 0;
-  max-height: none;
-  overflow: visible;
-  /* 会话区域融入左栏 —— 透明承接 .module-rail 的玻璃底,
-     不另起卡片、边框或不同底色。 */
-  background: transparent;
-}
-
 /* Sidebar.tsx */
 .chat-sidebar-conversation-owner
 {
@@ -462,12 +459,6 @@
   box-shadow: none;
 }
 
-/* ⭐ 2026-12-15: 内嵌到应用左栏时不要分隔边框 —— 会话区域与侧栏一体 */
-.side-panel--embedded .chat-side-section
-{
-  border-bottom: none;
-}
-
 /* Sidebar.tsx */
 .chat-side-scroll-list
 {
@@ -477,15 +468,6 @@
      (设计 P1-13 的「会话列表定高滚动」正是靠这一条才成立)。 */
   min-height: 0;
   overflow: auto;
-}
-
-/* ⭐ 2026-12-15 沉浸式会话区: 内嵌时列表不再自成滚动面板 —
-   高度随内容、不裁剪, 滚动交给左栏主体 (.module-rail-body) 统一承担。
-   独立形态 (.side-panel--standalone) 保留自己的滚动, 不在此列。 */
-.side-panel--embedded .chat-side-scroll-list
-{
-  flex: none;
-  overflow: visible;
 }
 
 /* Sidebar.tsx */

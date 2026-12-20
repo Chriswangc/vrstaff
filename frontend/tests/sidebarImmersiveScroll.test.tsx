@@ -1,13 +1,11 @@
 /**
- * sidebarImmersiveScroll.test.tsx — 会话区域沉浸式滚动（2026-12-15）
+ * sidebarImmersiveScroll.test.tsx — AI 工作台内会话列表的滚动加载
  *
- * 会话列表内嵌到左栏后不再自成滚动面板（overflow: visible、无 max-height），
- * 实际滚动由左栏主体 `.module-rail-body` 承担 ⇒ 滚动加载更多的监听必须
- * 挂在 `.module-rail-body` 上，否则第 51 条起永远够不到（"向下滚动加载更多"
- * 静默失效）。这里守住监听落点与触底阈值。
+ * M05 把会话列表从全局左栏移回 AI 页面内部，列表重新承担自己的滚动容器；
+ * 触底必须触发下一页，否则第 51 条起永远加载不到。
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import type { Conversation } from '../src/stores/conversation'
 
@@ -24,26 +22,21 @@ const { useConversationStore } = await import('../src/stores/conversation')
 const { useAuthStore } = await import('../src/stores/auth')
 const Sidebar = (await import('../src/components/Sidebar')).default
 
-const MY_ID = 'u_me'
-
 const conv: Conversation = {
   id: 'c1',
   title: '会话一',
   created_at: '2026-01-01T00:00:00',
   updated_at: '2026-01-01T00:00:00',
-  owner_id: MY_ID,
+  owner_id: 'u_me',
   owner_name: 'me',
   messages: [],
 }
 
 beforeEach(() => {
-  cleanup()
   vi.clearAllMocks()
   useAuthStore.setState({
-    user: { id: MY_ID, username: 'me', roles: ['admin'], team_id: null },
+    user: { id: 'u_me', username: 'me', roles: ['admin'], team_id: null },
     mustChangePassword: false,
-    loading: false,
-    error: null,
   })
   useConversationStore.setState({
     conversations: [conv],
@@ -61,53 +54,10 @@ beforeEach(() => {
   })
 })
 
-function setScrollBox(el: HTMLElement, scrollHeight: number, clientHeight: number) {
-  let scrollTop = 0
-  Object.defineProperty(el, 'scrollHeight', { value: scrollHeight, configurable: true })
-  Object.defineProperty(el, 'clientHeight', { value: clientHeight, configurable: true })
-  Object.defineProperty(el, 'scrollTop', {
-    get: () => scrollTop,
-    set: (v: number) => {
-      scrollTop = v
-    },
-    configurable: true,
-  })
-  return el
-}
+afterEach(() => cleanup())
 
-describe('Sidebar · 内嵌态滚动加载监听左栏主体', () => {
-  it('⭐⭐ 滚到 .module-rail-body 触底附近 → 触发 loadMore（而不是等列表自身滚动）', () => {
-    const loadMore = vi.fn(async () => {})
-    useConversationStore.setState({ loadMore })
-
-    render(
-      <div className="module-rail-body" data-testid="rail-body">
-        <Sidebar
-          conversations={[conv]}
-          activeId={null}
-          onSelect={vi.fn()}
-          onDelete={vi.fn()}
-          onRename={vi.fn()}
-          onPin={vi.fn()}
-          onCreate={vi.fn()}
-          embedded
-        />
-      </div>,
-    )
-    const railBody = setScrollBox(screen.getByTestId('rail-body'), 2000, 600)
-
-    // 离底部还很远（scrollTop=0 / 缺口 1400 > 200）→ 不触发
-    railBody.scrollTop = 0
-    fireEvent.scroll(railBody)
-    expect(loadMore).not.toHaveBeenCalled()
-
-    // 滚到距离底部 < 200px → 触发一次
-    railBody.scrollTop = 1250
-    fireEvent.scroll(railBody)
-    expect(loadMore).toHaveBeenCalledTimes(1)
-  })
-
-  it('⭐ 独立形态没有 .module-rail-body 祖先时回退到列表自身监听（不报错）', () => {
+describe('Sidebar · 页面内独立滚动', () => {
+  it('滚到列表自身触底附近才触发 loadMore', () => {
     const loadMore = vi.fn(async () => {})
     useConversationStore.setState({ loadMore })
     const { container } = render(
@@ -123,10 +73,29 @@ describe('Sidebar · 内嵌态滚动加载监听左栏主体', () => {
     )
     const list = container.querySelector('.chat-side-scroll-list') as HTMLElement
     expect(list).toBeTruthy()
-    Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
-    Object.defineProperty(list, 'clientHeight', { value: 500, configurable: true })
-    Object.defineProperty(list, 'scrollTop', { value: 400, configurable: true })
+    Object.defineProperty(list, 'scrollHeight', { value: 2000, configurable: true })
+    Object.defineProperty(list, 'clientHeight', { value: 600, configurable: true })
+
+    list.scrollTop = 0
+    fireEvent.scroll(list)
+    expect(loadMore).not.toHaveBeenCalled()
+
+    list.scrollTop = 1250
     fireEvent.scroll(list)
     expect(loadMore).toHaveBeenCalledTimes(1)
+  })
+
+  it('列表位于 AI 页面内部，独立面板仍可访问', () => {
+    render(
+      <Sidebar
+        conversations={[conv]}
+        activeId={null}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+        onRename={vi.fn()}
+        onCreate={vi.fn()}
+      />,
+    )
+    expect(screen.getByTestId('sidebar-panel')).toBeTruthy()
   })
 })

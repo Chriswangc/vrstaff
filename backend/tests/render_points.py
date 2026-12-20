@@ -965,9 +965,7 @@ FAMILIES: dict[str, Family] = {
         ),
         exclude=(re.compile(r"\buseOfficeStore\b"),),
         declared=(
-            # ⭐ 2026-12-16 S5: 主管首页 / 员工名册 / 工作流面板 / 工位栏退役 ⇒
-            #   实际消费名册的只剩任务台、消息 FAB 与通知抽屉 (与推导对账)。
-            "components/MessageDock.tsx",
+            # ⭐ 2026-12-21 M05: 名册轮询随旧左栏一起退役；实际消费方是任务台与通知抽屉。
             "components/NotificationDrawer.tsx",
             "components/WorkforceView.tsx",
         ),
@@ -986,7 +984,7 @@ FAMILIES: dict[str, Family] = {
             + ("|".join(sorted(_APPROVAL_READER_NAMES)) if _APPROVAL_READER_NAMES else r"(?!x)x")
         ),
         declared=(
-            "components/MessageDock.tsx",
+            "components/layout/NotificationBell.tsx",
             "components/NotificationDrawer.tsx",
             "components/WorkforceView.tsx",
         ),
@@ -1066,7 +1064,6 @@ FAMILIES: dict[str, Family] = {
             "components/DocumentDetailPanel.tsx",
             "components/DocumentManager.tsx",
             "components/documentActions.ts",
-            "shell/DocumentRailGroup.tsx",
         ),
         properties=(
             no_token_property(("PERM_GROUPS", "permGroup"), "假分组筛选"),

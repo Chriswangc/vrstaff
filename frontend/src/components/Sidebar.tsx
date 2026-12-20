@@ -45,13 +45,6 @@ interface Props {
    * 只对「我的会话」开放；他人会话不显示置顶项。
    */
   onPin?: (id: string, pinned: boolean) => void
-  /**
-   * ⭐ 内嵌模式 (2026-10-29 双模块 IA 重塑):
-   *   会话历史从对话页的左栏搬进了**应用左栏**的「会话」分组,
-   *   所以这里不能再自带 280px 固定宽 + 右边框 —— 那样会在 260px 的
-   *   侧栏里溢出, 而且会出现"侧栏里还有一条侧栏"。
-   */
-  embedded?: boolean
 }
 
 function formatRelative(iso: string): string {
@@ -78,7 +71,6 @@ export default function Sidebar({
   onDelete,
   onRename,
   onPin,
-  embedded,
 }: Props) {
   const { modal } = AntApp.useApp()
   // ⭐⭐⭐ 8-K: 搜索词住在**store**里 —— 搜索改成**服务端**之后,
@@ -259,24 +251,19 @@ export default function Sidebar({
     : filteredMine
   const othersCount = serverOthersCount !== undefined ? serverOthersCount : filteredOthers
 
-  // ⭐ 2026-12-15 沉浸式会话区: 内嵌态的会话列表不再自带滚动
-  //   (`.chat-side-scroll-list` 改为 overflow: visible), 实际滚动发生在
-  //   左栏主体 `.module-rail-body` ⇒ 滚动加载更多的监听必须挂在**那个**
-  //   滚动容器上, 否则「向下滚动加载更多」会静默失效、第 51 条起永远够不到。
-  //   独立形态没有 rail 祖先时回退到列表自身。
+  // AI 工作台内部使用独立滚动列表：滚动监听就挂在列表本体上。
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const list = listRef.current
     if (!list) return
-    const scroller = list.closest<HTMLElement>('.module-rail-body') ?? list
     const onScroll = () => {
       // 提前 200px 触发, 否则用户要滚到最底才看到加载, 体感是"卡一下"
-      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 200) {
+      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) {
         void loadMore()
       }
     }
-    scroller.addEventListener('scroll', onScroll, { passive: true })
-    return () => scroller.removeEventListener('scroll', onScroll)
+    list.addEventListener('scroll', onScroll, { passive: true })
+    return () => list.removeEventListener('scroll', onScroll)
   }, [loadMore])
 
   const openRename = (convId: string, title: string) => {
@@ -367,8 +354,8 @@ export default function Sidebar({
       /* ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-13 + F-13-a): 两种形态的排版
          从**内联样式**收进样式层 ⇒ 改一次只改一处, 且进得了"内联 ≤ 60 条"的账。
          差别只体现在类上, 不再是两段 style 对象。 */
-      className={embedded ? 'side-panel side-panel--embedded' : 'side-panel side-panel--standalone'}
-      data-testid={embedded ? 'sidebar-embedded' : 'sidebar-panel'}
+      className="side-panel side-panel--standalone"
+      data-testid="sidebar-panel"
     >
       {/* 顶部: 新建 + 搜索 (D0 白名单: Conversations 只管列表本体) */}
       <div

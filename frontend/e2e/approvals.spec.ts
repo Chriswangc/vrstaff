@@ -31,7 +31,7 @@ test.describe('审批中心 · 批准闭环', () => {
     request,
   }) => {
     await page.goto('/')
-    await expect(page.getByTestId('module-rail')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('app-sidebar')).toBeVisible({ timeout: 30_000 })
     const editor = await makeEditor(request, page)
 
     const title = `E2E 审批闭环 ${Date.now()}`

@@ -1,30 +1,14 @@
 /**
- * ============================================================
- * shell.spec.ts — 单模块工业运维工作台 · 外壳与跨视图烟测（浏览器级）
- * ============================================================
+ * e2e/shell.spec.ts — DocCRM 对齐后的应用外壳
  *
- * ★ 2026-12-16 S5：双模块 IA（知识库 / 虚拟员工）整体退役，收敛为**一个模块**
- *   「运维工作台」—— 左栏分组渲染自 `src/views.ts`（唯一导航真相源）。
- *   旧 shell.spec 守的双模块切换器 / rail-office / rail-employees / chief /
- *   workspace / office 等入口**全部随模块删除**，这份用例改写为守新 IA：
- *
- *   1. 左栏六组（会话 / 运行 / 资产 / 知识 / 语义 / 系统）+ 底部设置
- *      ⇒ 静态条目 `rail-view-<view>` 全部按 `views.ts` 声明渲染；
- *      ⇒ 双模块切换器 (`module-switch-*`) **不存在**（不许复活）。
- *   2. 每个画布视图从**真实入口**点进去，断言标志性元素渲染出来，
- *      全程无未捕获异常、无失败请求。
- *
- * ⚠️ console 错误不当失败（antd deprecation / favicon 404 等噪声），
- *    只拦确定是缺陷的两类：未捕获异常 (`pageerror`) 与失败请求 (>=400)。
- * ⚠️ 抽屉型视图（docs / graph）单独在 documents / graph 用例里验：
- *    隔离后端没有 Neo4j ⇒ 图谱请求会降级，不能算"页面缺陷"。
+ * 覆盖八个菜单组里的现有页面：菜单由权限过滤、点击写 URL、刷新后仍停留原页，
+ * 顶栏标题与当前菜单项同步；旧 rail/topnav testid 不复活。
  */
 
 import { test, expect, type Page, type ConsoleMessage } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoView, railGroup, type NavView } from './nav'
+import { gotoView, sidebarGroup, type NavView } from './nav'
 
-/** 已登录上下文（globalSetup 已备好 storageState）。 */
 test.use({ storageState: AUTH_STATE_PATH })
 
 interface PageFaults {
@@ -35,13 +19,13 @@ interface PageFaults {
 
 function watchFaults(page: Page): PageFaults {
   const faults: PageFaults = { pageErrors: [], consoleErrors: [], badResponses: [] }
-  page.on('pageerror', (err) => faults.pageErrors.push(String(err)))
-  page.on('console', (msg: ConsoleMessage) => {
-    if (msg.type() === 'error') faults.consoleErrors.push(msg.text())
+  page.on('pageerror', (error) => faults.pageErrors.push(String(error)))
+  page.on('console', (message: ConsoleMessage) => {
+    if (message.type() === 'error') faults.consoleErrors.push(message.text())
   })
-  page.on('response', (res) => {
-    if (res.status() >= 400 && !res.url().includes('favicon')) {
-      faults.badResponses.push(`${res.status()} ${res.url()}`)
+  page.on('response', (response) => {
+    if (response.status() >= 400 && !response.url().includes('favicon')) {
+      faults.badResponses.push(`${response.status()} ${response.url()}`)
     }
   })
   return faults
@@ -57,72 +41,69 @@ function faultReport(faults: PageFaults): string {
     .join('\n')
 }
 
-/** 左栏静态条目（`rail-view-<view>`）—— 与 views.ts 的六组声明一致。 */
-const RAIL_VIEWS = [
-  'chat',
-  'tasks',
-  'approvals',
-  'devices',
-  'ontology',
-  'alignments',
-  'mechanism',
-  'draft-import',
-  'observability',
-] as const
+const ROUTES: Array<{ view: NavView; path: string; title: string }> = [
+  { view: 'chat', path: '/ai', title: 'AI 工作台' },
+  { view: 'docs', path: '/documents', title: '文档资料库' },
+  { view: 'devices', path: '/ops/devices', title: '设备台账' },
+  { view: 'graph', path: '/knowledge-graph', title: '知识图谱' },
+  { view: 'ontology', path: '/ontology', title: '本体契约 · 对象与约束' },
+  { view: 'alignments', path: '/ontology/alignments', title: '对齐复核' },
+  { view: 'mechanism', path: '/mechanism', title: '机理规则' },
+  { view: 'draft-import', path: '/ontology/draft-import', title: 'AO 离线初稿导入' },
+  { view: 'approvals', path: '/approvals/inbox', title: '审批中心' },
+  { view: 'tasks', path: '/system/agent-tasks', title: '智能体任务' },
+  { view: 'observability', path: '/system/observability', title: '审计与观测' },
+  { view: 'settings', path: '/admin/settings', title: '设置' },
+  { view: 'extensions', path: '/admin/extensions', title: '拓展' },
+  { view: 'admin', path: '/admin/users', title: '用户与角色' },
+]
 
-/** 左栏分组（`rail-group-<title>`）。 */
-const RAIL_GROUPS = ['会话', '运行', '资产', '知识', '语义', '系统'] as const
-
-test.describe('工业运维工作台 · 外壳', () => {
-  test('左栏六组 + 九个画布条目 + 底部设置；双模块切换器已退役', async ({ page }) => {
+test.describe('一致化后的应用外壳', () => {
+  test('五组当前菜单、顶栏与旧外壳清退', async ({ page }) => {
     await page.goto('/')
-    // 默认画布 = 对话（登录后首屏）
+    await expect(page).toHaveURL(/\/ai$/)
     await expect(page.getByPlaceholder('输入您的问题...').first()).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByTestId('module-rail')).toBeVisible()
+    await expect(page.getByTestId('app-sidebar')).toBeVisible()
+    await expect(page.getByTestId('app-header-title')).toHaveText('AI 工作台')
 
-    for (const title of RAIL_GROUPS) {
-      await expect(railGroup(page, title), `左栏分组「${title}」不见了`).toBeVisible()
+    for (const [id, title] of [
+      ['contracts', '合同与回款'],
+      ['knowledge-ai', '文档与智能'],
+      ['ops', '设备运维'],
+      ['semantics', '知识与语义'],
+      ['system', '系统管理'],
+    ]) {
+      await expect(sidebarGroup(page, id)).toContainText(title)
     }
-    for (const v of RAIL_VIEWS) {
-      await expect(page.getByTestId(`rail-view-${v}`), `左栏条目 ${v} 不见了`).toBeVisible()
+    for (const route of ROUTES) {
+      await expect(page.getByTestId(`nav-${route.view}`)).toBeVisible()
     }
-    await expect(page.getByTestId('rail-settings')).toBeVisible()
+    await expect(page.getByTestId('notification-bell')).toBeVisible()
+    await expect(page.getByRole('button', { name: /账号：/ })).toBeVisible()
 
-    // ⛔ 已退役的双模块切换器：不许复活
-    await expect(page.getByTestId('module-switch-knowledge')).toHaveCount(0)
-    await expect(page.getByTestId('module-switch-workforce')).toHaveCount(0)
-    // ⛔ 已删视图的旧入口
-    for (const dead of ['rail-office', 'rail-chief', 'rail-employees', 'rail-view-orchestration', 'rail-view-workforce']) {
-      await expect(page.getByTestId(dead)).toHaveCount(0)
+    for (const old of ['module-rail', 'topnav', 'topnav-menu', 'message-dock', 'rail-settings']) {
+      await expect(page.getByTestId(old)).toHaveCount(0)
     }
   })
 
-  test('逐页打开全部画布视图，无未捕获异常 / 失败请求', async ({ page }) => {
+  test('每个菜单项直达且刷新后保持，标题与选中项同步', async ({ page }) => {
+    test.setTimeout(120_000)
     const faults = watchFaults(page)
-    await page.goto('/')
-    await expect(page.getByPlaceholder('输入您的问题...').first()).toBeVisible({ timeout: 20_000 })
+    await page.goto('/ai')
+    await expect(page.getByTestId('app-sidebar')).toBeVisible({ timeout: 20_000 })
 
-    const views: { view: NavView; landmark: () => ReturnType<Page['locator']> }[] = [
-      { view: 'tasks', landmark: () => page.getByTestId('orch-description') },
-      { view: 'approvals', landmark: () => page.getByRole('tab', { name: /任务台|审批中心/ }).first() },
-      { view: 'devices', landmark: () => page.getByRole('heading', { name: '设备台账' }) },
-      { view: 'ontology', landmark: () => page.getByRole('heading', { name: '本体契约 · 对象与约束' }) },
-      { view: 'alignments', landmark: () => page.getByRole('heading', { name: '对齐复核' }) },
-      { view: 'mechanism', landmark: () => page.getByRole('heading', { name: '机理规则' }) },
-      { view: 'draft-import', landmark: () => page.getByRole('heading', { name: 'AO 离线初稿导入' }) },
-      { view: 'observability', landmark: () => page.getByTestId('trace-summary') },
-      { view: 'settings', landmark: () => page.getByTestId('settings-page') },
-      { view: 'extensions', landmark: () => page.getByTestId('settings-entry-extensions').or(page.locator('.ant-table, .ant-empty').first()) },
-      { view: 'admin', landmark: () => page.getByRole('tab', { name: '用户管理' }) },
-      { view: 'chat', landmark: () => page.getByPlaceholder('输入您的问题...').first() },
-    ]
+    for (const route of ROUTES) {
+      await gotoView(page, route.view)
+      await expect(page).toHaveURL((url) => url.pathname === route.path)
+      await expect(page.getByTestId('app-header-title')).toHaveText(route.title)
+      await expect(page.getByTestId(`nav-${route.view}`)).toHaveAttribute('aria-current', 'page')
 
-    for (const { view, landmark } of views) {
-      await gotoView(page, view)
-      await expect(landmark(), `视图 ${view} 的标志性元素没渲染出来`).toBeVisible({ timeout: 30_000 })
+      await page.reload()
+      await expect(page.getByTestId('app-header-title')).toHaveText(route.title, { timeout: 20_000 })
+      await expect(page).toHaveURL((url) => url.pathname === route.path)
+      await expect(page.getByTestId(`nav-${route.view}`)).toHaveAttribute('aria-current', 'page')
     }
 
-    const report = faultReport(faults)
-    expect(report, `跨视图浏览期间出现页面故障:\n${report}`).toBe('')
+    expect(faultReport(faults)).toBe('')
   })
 })

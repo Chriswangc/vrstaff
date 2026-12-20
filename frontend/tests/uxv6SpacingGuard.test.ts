@@ -65,8 +65,6 @@ const SPACING_PROPS = new Set([
  *   另一档归到刻度) ⇒ 登记时要用**归位后**的值, 否则这条登记会判成"悬空"。
  */
 const EXCEPTIONS: Record<string, string> = {
-  'shell.css:.msgdock-sr:margin:-1px':
-    '仅供读屏的视觉隐藏元素: 经典的 "1px 负边距藏起来但保留可聚焦" 写法 ⇒ 改成 0 会让它在页面上露 1px',
   'views/knowledge.css:.knowledge-graph-drawer-loading:padding-top:80px':
     '知识图谱抽屉的**让位高度**: 80px 是"把内容推到抽屉上部、下面留空"的位移, 不是间距 ⇒ 刻度表里没有对应档, 硬套到 48px 会让内容上移一大截',
 }
