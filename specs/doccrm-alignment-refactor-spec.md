@@ -427,12 +427,12 @@ VRstaff 现有的 G6 与 SSE 流式保留。
 
 | 项 | 值 |
 |---|---|
-| 主色 `--brand` | `#1769E0`（hover `#168CE6`、active `#1458C0`、light `#EDF4FF`） |
+| 主色 `--brand` | `#1769E0`（图形 hover `#168CE6`；动作面 hover / active **加深** `#1458C0` / `#104793`（`--brand-pressed`）；light `#EDF4FF`；链接文字 `#1458C0`） |
 | 页面底 `--bg-app` | `#f3f7ff` |
 | 容器 `--bg-canvas` | `#FFFFFF` |
-| 次级容器 `--bg-subtle` | `#F7FAFF` |
-| 正文 `--text-primary` / 次要 `--text-secondary` | `#1D2939` / `#64748B` |
-| 边框 `--border-default` | `#E8EEF8` |
+| 次级容器 `--bg-subtle` | `#F7FAFF`（凹陷·悬停面 `--bg-hover` `#EDF2FA`；卡片面用 `--bg-canvas`，`--bg-subtle` 不是白色） |
+| 正文 `--text-primary` / 次要 `--text-secondary` | `#1D2939` / `#5B6B82`（第三档 `#5E6E84`）。DocCRM 的 `#64748B` 在页面底 4.43:1、凹陷面 4.23:1，差 AA 一线 ⇒ 同色相加深一档，是本轮对 DocCRM 色值的唯一主动偏离 |
+| 边框 `--border-default` | `#E8EEF8`（发丝边：卡片 / 表格线 / 分隔线）；控件描边另取 `--border-strong` `#C9D6E8` |
 | 字体 | `'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Microsoft YaHei', 'PingFang SC', sans-serif` |
 | 字号阶梯 | 12 / 14 / 16 / 24 / 28 |
 | 圆角 | 5（标签）/ 9（控件）/ 16（卡片、弹窗、抽屉） |
@@ -442,7 +442,7 @@ VRstaff 现有的 G6 与 SSE 流式保留。
 | 页面内边距 `--page-padding` | `24px 28px`（≤1350 取 24；≤900 取 16） |
 | 间距刻度 | 4 / 8 / 12 / 16 / 20 / 24 / 28 / 36 / 40 / 48 / 60 / 64 |
 | 断点 | 1350 / 900 / 768（移动端抽屉导航）/ 480 |
-| 语义色 | 成功 / 警告 / 错误取 TDesign 默认值（落笔前核对）；`--agent-accent` 保留给专家轨迹 |
+| 语义色 | TDesign 默认调色板（M01 已核对，来源 `tdesign-react@1.19.1` 的 `dist/tdesign.css`）：图形档 `-5` = `#2BA471` / `#E37318` / `#D54941`（白底 3.1–4.3:1），文字档 `-7` = `#006C45` / `#954500` / `#AD352F`（白底 6.3–6.7:1）；`--success/--warning/--danger` 取**文字档**（全仓 25 处直接作小字用）。DocCRM 自己覆盖成的 `#00B42A` / `#FF7D00` / `#F53F3F` 白底只有 2.6–3.7:1，不采用。`--agent-accent` `#635B99` 与检索青 `#379392` 不变 |
 
 不变的纪律：改色只改 `tokens.css` 再 `npm run gen:tokens`；`tokens.css` 的 `:root` 内不许有媒体查询；
 每个非 `tokens.css` 的样式文件至少含 768 与 480 两档查询；间距只取刻度值；类名必须有规则且必须被使用。
@@ -970,7 +970,7 @@ skip 不等于通过；数字必须是实测产物。
 | 模块 | 切片 | 状态 | PR |
 |---|---|---|---|
 | S0 准备 | S0 | CI 绿（本地等价） | 未开（缺令牌） |
-| M01 `design-tokens` | S1 | 未开始 | — |
+| M01 `design-tokens` | S1 | 已实现（`63455f2`） | 随 S1 |
 | M02 `api-contracts` | S5 | 未开始 | — |
 | M03 `module-skeleton` | S3 | 未开始 | — |
 | M04 `ui-templates` | S1 | 未开始 | — |
@@ -1012,6 +1012,30 @@ skip 不等于通过；数字必须是实测产物。
 - 未验证项：Gitee 侧 CI 是否在 PR 上实际运行、结果如何（读不到）。
 - 下一步：S1（M01 → M04 → M05）。
 
+**轮次 1 · S1 / M01 `design-tokens`（2026-12-21，已完成，提交 `63455f2`）**
+
+- 做了什么：重写 `tokens.css` 的 `:root`（token 名全部沿用，124 个 token）；`antdTheme.ts` 映射跟进
+  （动作按钮 hover / active 加深、字号档位重映射、控件高度 36、描边分两档）；迁移 12 个消费方文件
+  （`--space-8` → 28、5 处字面量 `32px`、5 处把 `--bg-subtle` 当白卡面用的样式改指 `--bg-canvas`、
+  字号 20 / 32 档归位、断点 1200 → 1350 并补 900 档）；卸载 Instrument Sans / Inter；
+  重钉 6 个守卫；文档同步（README 设计系统小节 + 后端 README 守卫、`AGENTS.md`、`docs/architecture.md`、
+  `ia-restyle-spec` 指针）。
+- 落地时定下、已回写 §6.8 的四件事：① 语义色取 TDesign React 1.19.1 的默认调色板，不取 DocCRM 自己
+  覆盖的亮色；② `--success/--warning/--danger` 取文字档；③ 次要文字比 DocCRM 深一档以过 AA 地板；
+  ④ 动作按钮 hover / active 取 DocCRM 的 `--crm-brand-action-*`（加深），`--brand-hover` 只作图形。
+- 证据：vitest 99 文件 / 779 条全绿；两套 `tsc` 与 `npm run build` 通过；`--check-anchors` 734 条全部命中；
+  `readme_test_counts --write` → `measure_slice4_final --write` → `ci_timeout_budget.py check` ✅
+  （前端静态计数 839 → 846）；`scan_secrets` ✅；后端 README / 文档 / 基线守卫 41 条通过。
+  无头浏览器截图核对登录页（`.playwright-mcp/`，不入库）：淡蓝白页面底、白卡圆角 16、品牌蓝按钮白字、
+  蓝色焦点环、Noto Sans SC 均生效。
+- 守卫变化（只加强、不放宽）：`themeTokens` +3 条（动作按钮映射、字体栈、间距下标 × 4 = 像素值）、
+  `tokenContrast` +4 条（动作面白字 ≥ 4.5、状态色作小字 ≥ 4.5、图形档 ≥ 3、文字档在各自浅底上 ≥ 4.5）；
+  画布色判据由「HSL 饱和度 ≤ 0.4」改为「着色强度 ≤ 6%」——近白色调的相对饱和度恒为 100%，
+  旧判据量不出淡浓，会把 DocCRM 的 `#f3f7ff` 误杀。
+- 未验证项：登录后主界面在新 token 下的视觉（开发库管理员口令不在 `backend/.env`，不去改开发库凭据
+  ⇒ 随 M05 用 e2e 隔离后端截图核对）；全量 pytest 与 Playwright 随 S1 收尾跑；Gitee CI 读不到（同轮次 0）。
+- 下一步：M04 `ui-templates`（36 / 60 / 64 三档 token 在首个消费方出现时登记）。
+
 ---
 
 ## 十四、补充说明（Further Notes）
@@ -1032,9 +1056,9 @@ skip 不等于通过；数字必须是实测产物。
 
 ### 14.2 风险
 
-- **变异注册表 732 条**（62 条锚在 `app/api`、227 条在前端）：搬文件或改文本必须同步换锚，否则条目静默失效。
+- **变异注册表 734 条**（2026-12-21 实测；62 条锚在 `app/api`、227 条在前端）：搬文件或改文本必须同步换锚，否则条目静默失效。
 - **生成产物是精确相等**：每加测试都会过期，必须按序刷新。
-- **本机 PG / Neo4j 未运行**：不启动则后端测试一律挂起（同机不并发跑两个 pytest）。
+- **本机 PG / Neo4j 已在 S0 启动**（容器 `vrstaff-postgres` / `vrstaff-neo4j`）：停了则后端测试一律挂起（同机不并发跑两个 pytest）。
 - **浏览器级 e2e 在本机需分片、换端口**。
 - **`AGENTS.md` 600 行上限**与 `docs/architecture.md` 的路径存在性守卫。
 - **人工界面路径调用 ActionBus** 的作用域尚未核实（§十五）。
@@ -1046,7 +1070,9 @@ skip 不等于通过；数字必须是实测产物。
 | `argon2-cffi` 版本 | 未查到（pip 索引查询无输出） | M19 开工时 |
 | `react-router-dom` | 登记为 `^6.30`（当前 6.30.6；7.x 不采用） | M05 开工时 |
 | `openapi-typescript` | 登记为 `^7.13` | M02 开工时 |
-| TDesign 语义色默认值 | 未核对 | M01 开工时 |
+| TDesign 语义色默认值 | 已核对（M01）：`tdesign-react@1.19.1` = `#2BA471` / `#E37318` / `#D54941`；DocCRM 覆盖为 `#00B42A` / `#FF7D00` / `#F53F3F`，未采用 | 已结 |
+| 间距 36 / 60 / 64 三档的 token | 刻度与守卫已登记，`tokens.css` 里还没有消费方（死 token 守卫要求有引用才登记） | M04 |
+| 登录后主界面的视觉 | 仅核对了登录页；开发库管理员口令不在 `backend/.env` | M05（e2e 隔离后端截图） |
 | 业务审批过期时长 | 未定（任务动作审批现为 72 小时） | M13 开工时 |
 | CRM 演示种子规模 | 未定 | M11 开工时 |
 | CI 超时与分片 | 随注册表条数变化 | 每片收尾 |
@@ -1058,6 +1084,9 @@ skip 不等于通过；数字必须是实测产物。
 | 1 | 详细台账放 `docs/baseline/doccrm-alignment-implementation-status.md` | 项目所有者要求进度直接写在 spec 里 | 台账并入本规约 §十三，不另建文件 |
 | 2 | 规约批准后再做一次「计划 + 任务」评审（A11） | 项目所有者指示「开始实施」，未要求单独的计划评审 | 计划与任务以 §八 模块章节 + §九 切片为准，不另出文档；每片开工前在本规约对应模块下补任务级细节 |
 | 3 | 每片 PR → CI 绿 → squash 合并（决策 34、35） | 远端是 Gitee；分支可推送，但开 PR / 读 CI / 合并都需要个人访问令牌，环境里没有 | 每片提交并推送到 `refactor/doccrm-alignment`，本地跑完 §九 收尾清单记入 §十三.2；PR 与合并待项目所有者提供令牌或手动操作 |
+| 4 | §6.8 次要文字取 DocCRM 的 `#64748B` | 在页面底 `#f3f7ff` 上 4.43:1、凹陷面 4.23:1，低于 M01 成功标准的 4.5:1 | 同色相加深一档 `#5B6B82`（第三档 `#5E6E84`），§6.8 已更新 |
+| 5 | 字号阶梯只写了五档，没规定现有 9 个字号 token 怎么对应 | DocCRM 只有 12 / 14 / 16 / 24 / 28；现有阶梯多出 20 与 32 两档 | `--text-lg` 20 → 24、`--text-xl` 24 → 28，`--text-2xl` 退役，`--text-stat` 作为 28 的角色别名保留；antd 的「大号」档落在 16 |
+| 6 | 响应式留白（≤1350 取 24、≤900 取 16） | DocCRM 把媒体查询写在 `tokens.css` 的 `:root` 里；本仓库的 token 管线禁止（生成器会读到「最后一个值」） | 降档落在 `styles/views/app.css` 对 `body` 的变量覆盖上，`tokens.css` 保持零媒体查询 |
 
 ---
 
