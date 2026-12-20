@@ -974,7 +974,7 @@ skip 不等于通过；数字必须是实测产物。
 | M02 `api-contracts` | S5 | 未开始 | — |
 | M03 `module-skeleton` | S3 | 未开始 | — |
 | M04 `ui-templates` | S1 | 已实现（`c82fa2c`） | 随 S1 |
-| M05 `app-shell` | S1 | 未开始 | — |
+| M05 `app-shell` | S1 | 已实现（`8a7ca6c`） | 随 S1 |
 | M06 `data-scope` | S5 | 未开始 | — |
 | M07 `audit` | S5 | 未开始 | — |
 | M08 `ops-equipment` | S3 | 未开始 | — |
@@ -1054,6 +1054,30 @@ skip 不等于通过；数字必须是实测产物。
 - 未验证项：模板在真实页面里的长相（本切片还没有页面用它们；随 M09 工作台与后续页面核对）；
   36 / 60 / 64 三档间距 token 仍无消费方，继续等首个用到它的模板。
 - 下一步：M05 `app-shell`。
+
+**轮次 3 · S1 / M05 `app-shell`（2026-12-21，已完成，提交 `8a7ca6c`）**
+
+- 做了什么：`main.tsx` 接 `BrowserRouter`；新增 `router/{routes,PermissionRoute,guards}`，14 个存量页面各有 URL 并按 route 懒加载，
+  未登录去 `/login?redirect=…`、登录后只回安全的站内路径、无权限回 `/ai`、404 兜底；新增
+  `layouts/AppLayout`、`components/layout/{AppHeader,AppSidebar,NotificationBell,UserMenu}` 与
+  `config/navigation.ts`。顶栏 64px（折叠钮 + 页面标题 + 通知铃铛 + 用户菜单），侧栏 232 / 收起 64px，
+  窄屏（≤768px）改 Drawer 且选页后自动收起；铃铛接现有待审批总数并保留「取不到显示问号」。
+  管理页三个页签各有 URL；`docs` / `graph` 从抽屉入口改为页面路由，`AppDrawer` 继续承载设备详情、通知、
+  检索配置与引用文档；会话列表移回 AI 工作台内部。删除 `ModuleRail / TopNav / MessageDock /
+  ConversationRailGroup / DocumentRailGroup / RailGroup / shell/navigation / stores/navigation /
+  shell.css`，跨视图跳转改用 `useNavigate`，引用来源跳转规则收进 `documentTarget()`。
+- 证据：`npm run typecheck`（src + tests）与 `npm run build` 通过，`DocumentManager` 独立懒加载块；
+  vitest 101 文件 / 802 条全绿；Playwright `e2e/shell.spec.ts` 2 条通过（隔离端口 19005 / 13205，
+  覆盖 14 个菜单直达、刷新保持、标题/选中项同步与旧 testid 清退）；后端关联守卫 120 条通过；
+  新增 4 条 `[M05]` 变异逐条实跑变红；`verify_e2e_catches_regressions.py --check-anchors` 738 条
+  全部恰好命中 1 次；生成产物按序刷新（前端静态计数 899 → 867）且 `ci_timeout_budget.py check` 自洽；
+  `ruff check` 改动 Python 文件通过。
+- 落地时核对：① S1 的登录落点仍为 `/ai`，S2 工作台交付后只改 `LANDING_VIEW`；② 详细内容抽屉继续非模态，
+  窄屏主导航是有遮罩的模态 Drawer（导航用途，独立于详情抽屉族守卫）；③ 管理页共享 `admin` 权限码，
+  三个页签靠 URL 区分，当前仍沿用 `role:manage`，M10 重做时再按新权限码拆分。
+- 未验证项：S1 收尾的全量后端 `pytest tests/` 与全量 Playwright 尚未在 M05 后整体重跑；
+  Gitee CI 仍读不到（缺个人访问令牌）；PR 未开（S1 收尾后随切片提交）。
+- 下一步：S1 收尾验收（全量回归、生成产物与预算复核）→ S2 / M09 `workspace`。
 
 ---
 
