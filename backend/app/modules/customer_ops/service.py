@@ -198,6 +198,7 @@ def create_ticket_work_order(ticket_id: str, user: UserContext) -> dict[str, Any
             server_id="work_order_ops",
             declared_risk="EXTERNAL",
             requested_by=user.id,
+            approved_by="policy:manual_ui",
             task_status="EXECUTING",
             action_id="create_work_order",
             permission="equipment:operate",

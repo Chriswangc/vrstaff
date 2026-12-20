@@ -60,6 +60,9 @@ def invoke_tool(
             server_id="work_order_ops",
             declared_risk=risk,
             requested_by=user.id,
+            # 人工界面作用域：调用者已通过 equipment:operate 权限闸；EXTERNAL 动作由策略主体
+            # 记录为已获操作授权，仍需通过接下来的风险/领域/联锁闸并进入同一动作账本。
+            approved_by="policy:manual_ui" if risk == "EXTERNAL" else None,
             task_status="EXECUTING",
             action_id=action_id,
             permission=permission,
