@@ -973,7 +973,7 @@ skip 不等于通过；数字必须是实测产物。
 | M01 `design-tokens` | S1 | 已实现（`63455f2`） | 随 S1 |
 | M02 `api-contracts` | S5 | 未开始 | — |
 | M03 `module-skeleton` | S3 | 未开始 | — |
-| M04 `ui-templates` | S1 | 未开始 | — |
+| M04 `ui-templates` | S1 | 已实现（`c82fa2c`） | 随 S1 |
 | M05 `app-shell` | S1 | 未开始 | — |
 | M06 `data-scope` | S5 | 未开始 | — |
 | M07 `audit` | S5 | 未开始 | — |
@@ -1036,6 +1036,25 @@ skip 不等于通过；数字必须是实测产物。
   ⇒ 随 M05 用 e2e 隔离后端截图核对）；全量 pytest 与 Playwright 随 S1 收尾跑；Gitee CI 读不到（同轮次 0）。
 - 下一步：M04 `ui-templates`（36 / 60 / 64 三档 token 在首个消费方出现时登记）。
 
+**轮次 2 · S1 / M04 `ui-templates`（2026-12-21，已完成，提交 `c82fa2c`）**
+
+- 做了什么：新建 `components/ui/*`（`PageContainer` / `AppPageHeader` / `Panel` / `PageToolbar` /
+  `SearchInput` / `DataTable` / `StatusTag` + `statusTone` / `FormDialog` / `FormGrid` / `DetailDrawer` /
+  `Pagination`）与 `hooks/useTableQuery.ts`，样式层 `styles/ui.css`；登记 `--brand-light` token、
+  antd `Pagination` 映射、`DataTable` 进 fetchState 消费方、`DetailDrawer` 进抽屉族自证清单。
+- 落地时定下的三件事（规约未细规定）：① 检索是**提交制**（回车 / 清空才检索，DocCRM 同款，不做输入防抖）；
+  ② `DataTable` 自己按 `loading / error / count` 判相，取不到就整表换成错误态；
+  ③ 详情抽屉的深链落地由页面裁决——`onDeepLink(id)` 回 `false`（记录不存在）抽屉才摘掉 `?detail=`；
+  抽屉不许「关着就顺手摘掉」，否则那次异步导航会在页面加载完、抽屉打开之后才到，把刚打开的抽屉关掉。
+- 证据：新增 53 条单测（`uiTemplates` 31 / `uiDetailDrawer` 11 / `useTableQuery` 11）；
+  vitest 102 文件 832 条全绿；两套 `tsc` + `npm run build` 通过；`--check-anchors` 734 条全部命中；
+  生成产物按序刷新（前端静态计数 846 → 899）；变异体系守卫 + 基线 / 文档守卫 69 条通过；`scan_secrets` ✅。
+- 测试当场抓到的两个真缺陷（都已修）：`useTableQuery` 在筛选条件变化时先按旧页码多发一次请求
+  （改为渲染期派生页码）；`DetailDrawer` 规则③在抽屉刚打开、URL 尚未写入的那一帧把自己关掉。
+- 未验证项：模板在真实页面里的长相（本切片还没有页面用它们；随 M09 工作台与后续页面核对）；
+  36 / 60 / 64 三档间距 token 仍无消费方，继续等首个用到它的模板。
+- 下一步：M05 `app-shell`。
+
 ---
 
 ## 十四、补充说明（Further Notes）
@@ -1071,7 +1090,7 @@ skip 不等于通过；数字必须是实测产物。
 | `react-router-dom` | 登记为 `^6.30`（当前 6.30.6；7.x 不采用） | M05 开工时 |
 | `openapi-typescript` | 登记为 `^7.13` | M02 开工时 |
 | TDesign 语义色默认值 | 已核对（M01）：`tdesign-react@1.19.1` = `#2BA471` / `#E37318` / `#D54941`；DocCRM 覆盖为 `#00B42A` / `#FF7D00` / `#F53F3F`，未采用 | 已结 |
-| 间距 36 / 60 / 64 三档的 token | 刻度与守卫已登记，`tokens.css` 里还没有消费方（死 token 守卫要求有引用才登记） | M04 |
+| 间距 36 / 60 / 64 三档的 token | 刻度与守卫已登记；M04 的模板没有用到，`tokens.css` 里仍无消费方（死 token 守卫要求有引用才登记） | M05 或后续页面 |
 | 登录后主界面的视觉 | 仅核对了登录页；开发库管理员口令不在 `backend/.env` | M05（e2e 隔离后端截图） |
 | 业务审批过期时长 | 未定（任务动作审批现为 72 小时） | M13 开工时 |
 | CRM 演示种子规模 | 未定 | M11 开工时 |
