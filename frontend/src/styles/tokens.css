@@ -1,9 +1,14 @@
 /* ============================================================
-   VRstaff Design Tokens — 中性灰单主题 (2026-10-29 双模块 IA 重塑)
+   VRstaff Design Tokens — 后台式工作台 · 浅色单主题
    ------------------------------------------------------------
-   主品牌色 #0D7480 (S5 deal · cool-white-slate accent) · 辅助色 #379392 (知识检索) ·
-   #635B99 (Agent 数字员工) · 风险四级 #48A878/#D49048/#D1604A/#757575
-   基底 #F7F9FA (画布) / #FFFFFF (面板与卡片) / #ECF0F2 (次级面)
+   ⭐⭐ 2026-12-21 DocCRM 对齐 (specs/doccrm-alignment-refactor-spec.md §6.8):
+      颜色 / 字体 / 圆角 / 字号阶梯 / 间距刻度 / 断点按 DocCRM 重钉。
+      **token 名沿用** (消费方与 theme/semantic.ts 不改), 只换来源值。
+
+   主品牌色 #1769E0 · 动作按钮 hover/active **加深** (#1458C0 / #104793) · 链接文字 #1458C0
+   页面底 #F3F7FF / 容器 #FFFFFF / 次级容器 #F7FAFF / 凹陷·悬停面 #EDF2FA
+   语义色 = TDesign 默认调色板 (图形档 -5 / 文字档 -7, 见「语义色」块)
+   数字员工紫 #635B99 / 知识检索青 #379392 —— VRstaff 自有强调色, DocCRM 无对应物, 不随本轮改动
 
    ⭐ 单一来源管线: 本文件 → scripts/gen-tokens.mjs → src/theme/tokens.gen.ts
       → main.tsx (AntD ConfigProvider/XProvider)。本文件是色值的**唯一出处**:
@@ -11,71 +16,56 @@
       忘了重新生成会被 tests/tokensGenSync.test.ts 拦下。
       语义色映射 (意图/任务状态/风险档) 统一消费 theme/semantic.ts。
 
-   ⭐⭐ 2026-10-29 双模块 IA 重塑: **中性灰单主题** (SPEC §4.1/§4.2)。
-      这**推翻**了 2026-10-26 的「浅/深双主题」决策 (也推翻了 2026-10-21
-      之前的浅色单主题 —— 这次是**主动**的单主题, 理由是"中性灰 + 单档"
-      让界面退到内容后面, 而不是把主题切换器这种控件挂在顶栏)。
-      - `[data-theme="dark"]` 块**整体删除** ⇒ 只有一档;
-      - 主色 深青蓝 #163A4A → **近黑冷灰 #31363B** (⚠️ 2026-12-17 S5 又被
-        design-taste deal 推翻为 cool-white-slate accent **#0D7480**, 见「强调色」块);
-      - **语义色全部保留** (风险四级 / Agent 紫 / 检索青) ——
-        它们表达含义, 不表达品牌, 换掉它们等于换掉语义;
-      - 圆角档位放宽: 4/6/8/8 → **6/8/12/16** (跟 ChatGPT 桌面端一致);
-      - 页面留白 24 → 32px, 卡片留白 16 → 20px。
-      推翻记录: specs/ia-restyle-spec.md。
-
    ⚠️ 会被 canvas 消费的 token (节点色/图表色) 必须保持字面量,
       不能写成 var() 引用 —— getComputedStyle 返回未解析的 var() 字符串,
       G6/AntV 的 fillStyle 解析不了。
 
-   ⭐ 单主题的四条硬纪律:
-   1. **发丝边永远实色** (白叠白等于没有, 黑叠黑同理)。
-   2. **凹陷面 = 更深** (bg-hover 比卡片深)。
-   3. **状态色在自己的面板底上过 3:1** (图形) / 4.5:1 (文字)。
-   4. **办公室场景锁浅色** —— --office-* / --avatar-* 是卡通场景的自包含画板。
-      ⚠️ 单主题后它们**不再需要**"深色档豁免"
-      这个说法了 (没有第二档), 但它们**仍然必须存在** —— 场景是浅色画板,
-      不要因为"主色变灰了"就去动它们。
-      ⭐ 2026-12-07 切片 2 · 2e: --emp-<岗位>-* 六组**岗位色**已随
-      「写死的员工美术资产」删除 ⇒ 前端不再持有任何按岗位分叉的颜色。
+   ⚠️ :root 里**不许有媒体查询** —— gen-tokens.mjs 会把它读成「token 的最后一个值」
+      (生成物与基线值对不上, tokensGenSync 会红)。响应式留白写在布局层。
 
-   ⭐ 风险四级色的**双 ramp 纪律**: brief 的四个色值 (#48A878/#D49048/
-      #D1604A/#757575) 是**图形档** (状态点/描边/徽标底); 它们在白底只有
-      2.4~2.9:1, 直接当 11px 文字会欠清 —— 文字用途一律走同色相加深的
-      --risk-*-text 档 (≥4.5:1)。SemanticTag 消费文字档。
+   ⭐ 四条硬纪律 (tests/themeTokens.test.ts / tokenContrast.test.ts 守着):
+   1. **发丝边永远实色** (白叠白等于没有, 黑叠黑同理)。
+   2. **凹陷面 = 更深** (bg-hover 比 bg-subtle 深)。
+   3. **状态色在自己的面板底上过 3:1** (图形) / 4.5:1 (文字)。
+   4. **办公室场景锁浅色** —— --office-* / --avatar-* 是卡通场景的自包含画板,
+      主色怎么换都不要去动它们。
+
+   ⭐ 文字的 AA 地板 (tokenContrast.test.ts): 正文 / 次要 / 第三档文字与品牌色
+      在四个表面 (bg-app / canvas / subtle / hover) 上**全部** ≥ 4.5:1。
+      DocCRM 的次要文字 #64748B 在页面底上只有 4.43:1 ⇒ 这里取同色相
+      加深一档 #5B6B82 (第三档 #5E6E84) —— 这是对 DocCRM 色值的**唯一**主动偏离。
+
+   ⭐ 语义色的**双 ramp 纪律**: 图形档 (--risk-safe/review/warn = TDesign -5)
+      在白底只有 3.1~4.3:1, 不能当小字; 文字用途一律走同色相加深的 -7 档
+      (--risk-*-text, 与 --success/--warning/--danger 同值)。
+      ⚠️ --success/--warning/--danger 全仓有 25 处直接作小字文字色 ⇒ 它们取
+      **文字档**的值; 要图形请用 --risk-*。
+      ⚠️ DocCRM 自己把语义色覆盖成 #00B42A/#FF7D00/#F53F3F (白底 2.6~3.7:1,
+      绿与橙低于图形档 3:1 纪律) ⇒ 不采用, 取 TDesign 默认调色板。
    ============================================================ */
 
 :root {
-  /* ---------- 强调色: S5 design-taste deal · cool-white-slate accent #0D7480 ----------
-     ⭐ 2026-12-17 S5（推翻 2026-10-29 的「近黑冷灰 #31363B」，推翻记录见下）:
-       skill 顺序 = 先 deal 再 build；`start.mjs deal --page software --trade saas`
-       第一组是 card-pastels（bg #f7f7f5 / accent #d0106f 粉），**粉 accent 与风险四级
-       的 danger #BE123C 撞色**（工作台靠颜色区分风险档）且与现有近黑品牌标相冲 ⇒
-       取第二组 cool-white-slate（bg #f7f9fa / surface #ecf0f2 / ink #1f3038 /
-       accent #0d7480），`start.mjs css --palette cool-white-slate --type instrument
-       --radius soft` 的输出映射到本文件的语义 token 名上。
-     ⚠️ **语义色一律不动** (风险四级 / Agent 紫 / 检索青) ——
-        它们表达含义, 换掉等于换掉语义。
-     白底对比度 5.49:1（在 --bg-hover #ECF0F2 上 4.79:1 ≥ 4.5 ✓）—— 实心按钮白字 ≈5.5:1,
-     所以 --brand-text 取同色相更深一档 #0A5F69, 供链接/激活态文字用（各表面 ≥ 6.4:1）。 */
-  --brand: #0D7480;
-  --brand-hover: #0B6873;
-  --brand-active: #095B64;
-  --brand-soft: rgba(13, 116, 128, 0.08);
-  --brand-soft-hover: rgba(13, 116, 128, 0.14);
-  --brand-text: #0A5F69;
-  --brand-ring: rgba(13, 116, 128, 0.28);
+  /* ---------- 强调色 (DocCRM brand) ----------
+     白底 5.08:1 (凹陷面 --bg-hover 上 4.52:1) ⇒ 实心按钮白字 ≈5:1。
+     --brand-hover (#168CE6) 是调色板里**浅一档**, 白底只有 3.5:1 ⇒ 只作图形
+     (边框 / 图标 / 滑轨的悬停); 带文字的动作面 hover / active 走**加深**的
+     --brand-active / --brand-pressed (对应 DocCRM 的 --crm-brand-action-*)。 */
+  --brand: #1769E0;
+  --brand-hover: #168CE6;
+  --brand-active: #1458C0;
+  --brand-pressed: #104793;
+  --brand-soft: rgba(23, 105, 224, 0.08);
+  --brand-soft-hover: rgba(23, 105, 224, 0.14);
+  /* 链接 / 激活态文字: 同色相加深一档 (各表面 ≥ 5.8:1) */
+  --brand-text: #1458C0;
+  --brand-ring: rgba(23, 105, 224, 0.28);
 
   /* ---------- 辅助色 1: 知识检索 浅青 #379392 ----------
      ⚠️ #379392 在白底 ≈2.9:1 —— 只作图形/大字/soft 底,
         **禁止作小字文字色** (tokenContrast 守卫钉死)。
-        需要文字语义的场合用同色相加深的 --accent-cyan (4.6:1)。 */
+        需要文字语义的场合用同色相加深的 --accent-cyan (≥4.5:1)。 */
   --brand-secondary: #379392;
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 弱色底**从 --brand-secondary 派生**,
-     不再把 rgba(55,147,146,0.12) 手抄一遍 ——
-     ① 此前 --brand-secondary 自身**零引用**(只剩软底在用), 是死 token;
-     ② 手抄 rgba 意味着"改主色"要改两处, 改一处就会漂。
-     ⇒ color-mix 派生后, 主色与软底同源。 */
+  /* 弱色底从 --brand-secondary 派生 (color-mix), 改主色只改一处。 */
   --brand-secondary-soft: color-mix(in srgb, var(--brand-secondary) 12%, transparent);
 
   /* ---------- 辅助色 2: Agent 数字员工 淡靛紫 #635B99 ----------
@@ -89,200 +79,153 @@
   --accent-cyan: #2F7A85;
   --accent-violet: #635B99;
 
-  /* ---------- 风险四级 (ActionBus · brief 指定图形档 + AA 文字档) ---------- */
-  --risk-safe: #48A878;        /* READ: 只读, 自动执行 */
-  --risk-safe-text: #2E7D5B;
-  --risk-review: #D49048;      /* EXTERNAL: 外部副作用, 需审批 */
-  --risk-review-text: #96652A;
-  --risk-warn: #D1604A;        /* DESTRUCTIVE: 不可逆, 需审批+确认 */
-  --risk-warn-text: #A6432E;
-  --risk-off: #757575;         /* 禁用/拒绝始终态 */
-  /* 浅色档 #757575 白底 ≈4.6:1, 可直接作文字; 深色档另有提亮值 */
+  /* ---------- 语义色: 风险四级 + 状态 (TDesign 默认调色板) ----------
+     图形档 = TDesign -5 (白底 3.1~4.3:1, 只作状态点/描边/徽标底);
+     文字档 = TDesign -7 (白底 6.3~6.7:1, 在各自的浅底上 5.7~6.1:1)。 */
+  --risk-safe: #2BA471;        /* READ: 只读, 自动执行 */
+  --risk-safe-text: #006C45;
+  --risk-review: #E37318;      /* EXTERNAL: 外部副作用, 需审批 */
+  --risk-review-text: #954500;
+  --risk-warn: #D54941;        /* DESTRUCTIVE: 不可逆, 需审批+确认 */
+  --risk-warn-text: #AD352F;
+  --risk-off: #757575;         /* 禁用/拒绝始终态 (白底 4.6:1, 可直接作文字) */
 
-  /* ---------- 背景层级 ----------
-     ⭐ 浅色下层级靠"白 / 浅灰"两档 + 实色发丝边 + 极淡冷黑投影。
-     --bg-app   = 页面画布 (内容区底)
-     --bg-canvas= 面板底 (顶栏 / 侧栏 / 会话历史栏)
-     --bg-subtle= 卡片面 (白; 靠描边 + 阴影浮起)
-     --bg-hover = 悬停表面 —— 浅色下"凹陷/次级面"也用它 (纪律 2)
-     ⭐⭐ 2026-11-19 批次 UX-v3 (设计 P1-1): --bg-app 由 #F7F9FA 降到
-        #F1F4F7 —— 白卡 (--bg-subtle #FFFFFF) 与画布的明度差从 ~2% 提到
-        ~4% ⇒ **卡片在画布上看得见**(此前白卡贴在近白画布上, 只有一条
-        1px 描边撑着)。色相仍是同一族冷灰, 不引入新颜色相。 */
-  /* ⭐ 2026-12-17 S5 deal (cool-white-slate): bg #f7f9fa → --bg-app;
-     surface #ecf0f2 → 次级/凹陷面 --bg-hover（映射到本文件既有 token 名, 不新造名）;
-     白卡 --bg-canvas/--bg-subtle 保持 #FFFFFF（仍靠描边 + 极淡投影浮起）。 */
-  --bg-app: #F7F9FA;
+  /* ---------- 背景层级 (DocCRM) ----------
+     --bg-app   = 页面底 (#F3F7FF, 冷调淡蓝白; 着色强度 ≤ 6%, 不做「氛围底」)
+     --bg-canvas= 容器: 卡片 / 侧栏 / 顶栏 / 浮层 (白)
+     --bg-subtle= 次级容器 (#F7FAFF: 表头 / 内嵌面板)
+     --bg-hover = 凹陷面·悬停面 (#EDF2FA; 纪律 2) —— 全站文字的 AA 地板按它校验,
+                  它**不能再深**
+     --bg-active= 按压面 (#E3ECFA)
+     ⚠️ 卡片面请用 --bg-canvas (白) —— --bg-subtle 是淡蓝的, 不是白色。 */
+  --bg-app: #F3F7FF;
   --bg-canvas: #FFFFFF;
-  --bg-subtle: #FFFFFF;
-  --bg-hover: #ECF0F2;
-  --bg-active: #E2E8EB;
+  --bg-subtle: #F7FAFF;
+  --bg-hover: #EDF2FA;
+  --bg-active: #E3ECFA;
   --bg-overlay: rgba(13, 23, 34, 0.45);
   --bg-glass: rgba(255, 255, 255, 0.92);
   /* 浅色主题下唯一需要"深面"的场合: 工具提示 / 反色提示条。 */
   --bg-inverse: #26313B;
 
-  /* ---------- 文字 ----------
-     brief 三档: 正文 #263238 / 次要 #62727B / 占位 #909CA6。
-     ⚠️ #62727B 在 --bg-hover 面上只有 4.39:1 (差 AA 一线), 所以次要档
-        取同色相加深一档 #56636D (白底 6.2:1, hover 面 5.4:1);
-        #909CA6 只能作 disabled/占位 (WCAG 豁免), 落在 --text-disabled。
+  /* ---------- 文字 (DocCRM; 次要/第三档按 AA 地板加深) ----------
+     DocCRM: 正文 #1D2939 / 次要 #64748B / 禁用 #9AA7B8。
+     #64748B 在页面底 4.43:1、凹陷面 4.23:1 ⇒ 次要档取 #5B6B82
+     (白底 5.5:1 / 凹陷面 4.8:1), 第三档 #5E6E84 (5.1:1 / 4.6:1);
+     禁用 / 占位落 --text-disabled (WCAG 豁免)。
      ⚠️ --text-tertiary 是全站 AA 地板 (≥4.5:1), 不得再降。 */
-  /* ⭐ 2026-12-17 S5 deal (cool-white-slate ink #1f3038 → --text-primary/--text-high)。 */
-  --text-primary: #1F3038;
-  --text-secondary: #56636D;
-  --text-tertiary: #5F6C77;
+  --text-primary: #1D2939;
+  --text-secondary: #5B6B82;
+  --text-tertiary: #5E6E84;
   /* Tag 默认文字色等"高对比中性"场合。保持字面量 (cssToken 消费方)。 */
-  --text-high: #1F3038;
-  --text-disabled: #909CA6;
+  --text-high: #1D2939;
+  --text-disabled: #9AA7B8;
   --text-inverse: #FFFFFF;
   --text-link: var(--brand-text);
 
-  /* ---------- 边框: 实色发丝边 (brief 细描边 #E4E9ED 为默认档) ---------- */
-  --border-subtle: #EDF0F2;
-  --border-default: #E0E5E8;
-  --border-strong: #C5CFD4;
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --border-focus 此前声明了却
-     **零引用** —— 焦点环的两处 `:focus-visible` 各写一遍 `var(--brand)`,
-     刻度被绕开 ⇒ 现在焦点环一律走本 token (值不变)。 */
+  /* ---------- 边框 (DocCRM) ----------
+     subtle  分隔线 / 表格内线 (最淡)
+     default 发丝边: 卡片 / 弹窗 / 抽屉的 1px 描边
+     strong  控件描边 (输入框 / 默认按钮) —— 比 default 深一档, 控件边界才看得见 */
+  --border-subtle: #F0F4FA;
+  --border-default: #E8EEF8;
+  --border-strong: #C9D6E8;
   --border-focus: var(--brand);
 
-  /* ---------- 状态色 (与品牌色保持可辨色相差, 浅底档) ---------- */
-  --success: #047857;
-  --success-soft: #E3F4EC;
-  --warning: #B45309;
-  --warning-soft: #FDF0DC;
-  --danger: #BE123C;
-  --danger-soft: #FBE4E9;
+  /* ---------- 状态色 (文字档; 图形用 --risk-*) ---------- */
+  --success: #006C45;
+  --success-soft: #E3F9E9;
+  --warning: #954500;
+  --warning-soft: #FFF1E9;
+  --danger: #AD352F;
+  --danger-soft: #FFF0ED;
   --info: var(--brand);
 
-  /* ---------- 字体 ----------
-     ⭐ 2026-12-17 S5 deal (`--type instrument`): 拉丁显示/正文 = Instrument Sans,
-        等宽 = DM Mono; CJK 由 Noto Sans SC (思源黑体, unicode-range 子集) 兜底;
-        Inter / JetBrains Mono 留作后备族。
-     ⭐ 沿革: 2026-12-13 曾把 display 改成衬线 (Georgia / Songti SC),
-        2026-12-17 被 design-taste 的 dealt type 推翻 (见下)。 */
-  /* ⭐ 2026-12-17 S5 deal (`start.mjs css --type instrument`): 拉丁显示/正文 =
-     Instrument Sans Variable（自托管 @fontsource-variable/instrument-sans）, 等宽 =
-     DM Mono（@fontsource/dm-mono）; CJK 由 Noto Sans SC / 系统黑体兜底
-     （Instrument Sans 无中文字形）。⚠️ 推翻 2026-12-13 的「衬线标题」决策:
-     dealt type 的 display 是无衬线 500（-0.028em 跟踪）, 标题与正文靠字重/字号分层。 */
-  --font-display: 'Instrument Sans Variable', 'Noto Sans SC Variable', 'PingFang SC',
-                  -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-body: 'Instrument Sans Variable', 'Inter Variable', 'Noto Sans SC Variable',
-               -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
-               'Microsoft YaHei', sans-serif;
+  /* ---------- 字体 (DocCRM) ----------
+     CJK 与拉丁同用 Noto Sans SC (自托管 @fontsource-variable/noto-sans-sc,
+     离线可跑); 字体栈以 'Noto Sans SC Variable' 打头是为了命中自托管文件,
+     其后是 DocCRM 的系统栈原样。等宽 (代码块 / 日志) 仍用 DM Mono。
+     ⚠️ 中文标题字重封顶 600: 浅底上 700 的中文字面偏重发硬; 字距保持 0
+        (负字距会把汉字笔画挤在一起)。 */
+  --font-display: 'Noto Sans SC Variable', 'Noto Sans SC', -apple-system, BlinkMacSystemFont,
+                  'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Microsoft YaHei',
+                  'PingFang SC', sans-serif;
+  --font-body: 'Noto Sans SC Variable', 'Noto Sans SC', -apple-system, BlinkMacSystemFont,
+               'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Microsoft YaHei',
+               'PingFang SC', sans-serif;
   --font-mono: 'DM Mono', 'JetBrains Mono Variable', 'Fira Code', 'Cascadia Code',
                Consolas, monospace;
-
-  /* ---------- 排版角色 ----------
-     ⚠️ 中文标题字重封顶 600: 浅底上 700 的中文字面偏重发硬。 */
   --weight-display: 600;
   --weight-body: 450;
-  /* ⚠️ 字距保持 0: dealt type 的 -0.028em 是给**拉丁大字**用的 (hero h1);
-     本工作台的标题多为中文, 负字距会把汉字笔画挤在一起 (2026-12-13 的教训),
-     ⇒ 只采纳 dealt 字族, 不采纳负字距 (报告里记录为适配豁免)。 */
   --tracking-display: 0;
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --tracking-body (0) ——
-     全仓零引用 (没有"正文字距"档, 正文一律不设字距)。 */
-  /* ⭐ 2026-11-19 批次 UX-v2: 行高按 TEAM.md §3 前端美观第 2 条收敛
-     (1.55 / 1.25 → 1.5 / 1.3)。正文 1.5 是中文长行的舒适值, 标题 1.3
-     让区块标题与正文拉开密度差。
-     ⚠️ 2026-11-20 批次 UX-v5: 此前 --leading-display 声明了却**零引用**,
-     样式层里散着 6 处 `line-height: 1.3` 字面量 ⇒ 刻度被绕开。
-     ⇒ 现在这 6 处一律改走本 token (值不变)。 */
+  /* 正文 1.5 是中文长行的舒适值, 标题 1.3 让区块标题与正文拉开密度差。 */
   --leading-display: 1.3;
   --leading-body: 1.5;
-  /* ---------- 字号阶梯 (TEAM.md §3 前端美观第 2 条: 12/14/16/20/24/32) ----------
-     ⭐⭐ 2026-11-19 批次 UX-v2: 此前是 11/12/13/14/16/20/24/28/32 ——
-        11px 与 13px 两档**退出**阶梯 (11px 中文笔画粘连, 13px 让"标题比正文
-        只大 2px" ⇒ 层级塌陷), 28px 的 KPI 数字并入 32px。
-        唯一去向: 12(徽标/表格) / 14(正文) / 16(小标题) / 20(区块标题) /
-        24(页标题) / 32(主标题·KPI)。
-     ⭐ --text-xs 与 --text-sm **同为 12px 是有意的**:
-        xs 给**有底色的徽标**(彩色底上的深/白字), sm 给**无底面的正文** ——
-        两者视觉密度不同, 字号相同。
-     ⭐ --text-table 是**表格专用档** (12px): 正文 14px 之后, 密集表格若
-        跟着 +1px 会整页变松 ⇒ 表格与正文的密度差是**故意的**, 不是不一致。 */
+
+  /* ---------- 字号阶梯 (DocCRM: 12 / 14 / 16 / 24 / 28) ----------
+     12 说明·徽标·表格 / 14 正文 / 16 区块标题 / 24 页标题 / 28 KPI 数字·主标题。
+     ⭐ --text-xs 与 --text-sm **同为 12px 是有意的**: xs 给**有底色的徽标**
+        (彩色底上的深/白字), sm 给**无底面的正文** —— 两者视觉密度不同。
+     ⭐ --text-stat 与 --text-xl 同为 28px: 前者是 KPI 数字的**角色别名**
+        (Statistic 消费), 阶梯里只有一档 28。
+     ⭐ --text-table 是**表格专用档** (12px): 表格与正文的密度差是**故意的**。 */
   --text-xs: 12px;
   --text-sm: 12px;
   --text-base: 14px;
   --text-md: 16px;
-  --text-lg: 20px;
-  --text-xl: 24px;
-  --text-2xl: 32px;
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --text-3xl ——
-     它与 --text-2xl 同值 (32px) 且零引用, 阶梯里没有"第三档 32px"。 */
-  --text-stat: 32px;
+  --text-lg: 24px;
+  --text-xl: 28px;
+  --text-stat: 28px;
   --text-table: 12px;
 
-  /* ---------- 间距 (4px 基础, 不改) ----------
-     ⚠️ 间距刻度**不动** —— 它是全站的密度基准, 改了会牵动每一处布局。
-        本轮放宽的是"页面/卡片留白"(下面两个语义 token), 不是刻度本身。 */
+  /* ---------- 间距刻度 (4px 基础; 下标 = px ÷ 4) ----------
+     刻度 = 4 / 8 / 12 / 16 / 20 / 24 / 28 / 36 / 40 / 48 / 60 / 64 (uxv6SpacingGuard 同步维护);
+     这里只登记**有消费方**的档 (36 / 60 / 64 由模板层用到时再加)。
+     字面量只能取刻度值 (uxv6SpacingGuard); 要更紧或更松就换档, 不要写中间值。 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --space-8: 32px;
+  --space-7: 28px;
   --space-10: 40px;
   --space-12: 48px;
 
-  /* ---------- 页面/卡片留白 (2026-10-29 放宽) ----------
-     ⭐ 为什么单列两个 token 而不是直接改 --space-6 / --space-4:
-        那两个刻度被全站几百处引用 (内联样式里到处是 var(--space-4)),
-        改值等于全局重排 —— 而"留白更松"这件事只该发生在
-        **画布容器**与**卡片**这两层。
-        ⇒ 语义 token: 页面 24 → 32px, 卡片 16 → 20px。 */
-  --page-padding: 32px;
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --card-padding ——
-     全仓零引用 (卡片留白一律走 --space-* 刻度)。 */
+  /* ---------- 页面留白 (DocCRM) ----------
+     语义 token, 不直接改 --space-*: 刻度被全站几百处引用, 改值等于全局重排。
+     ≤1350 取 24px、≤900 取 16px 的降档写在**布局层** (这里不放媒体查询)。
+     卡片留白没有独立 token, 一律走 --space-* 刻度。 */
+  --page-padding: 24px 28px;
 
-  /* ---------- 圆角 ----------
-     ⭐ 2026-12-13 按 Vibrancy "Rounded corners max rounded-xl, never rounded-full"
-        把档位从 6/8/12/16 收成 **2/6/8/12**:
-        · 小徽章 6px / 控件·按钮·输入框 8px / 卡片·面板·浮层 12px;
-        · 原 --radius-xl(16px) 档退役 —— 它超出规范的圆角上限,
-          且 16px 与 12px 在面板上的差别不足以单开一档 (引用已并入 lg);
-        · --radius-full 只保留给**功能正圆** (滚动条滑块),
-          胶囊形容器一律不许再用它 —— 满屏胶囊是界面"模板味"的来源。 */
-  --radius-xs: 2px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  /* ---------- 圆角 (DocCRM) ----------
+     5 标签·小徽章 / 9 控件 (按钮·输入框·分段器) / 16 卡片·面板·弹窗·抽屉。
+     --radius-full 只给**功能正圆** (滚动条滑块); 胶囊形容器不许用它 ——
+     满屏胶囊是界面"模板味"的来源。 */
+  --radius-xs: 5px;
+  --radius-sm: 5px;
+  --radius-md: 9px;
+  --radius-lg: 16px;
   --radius-full: 9999px;
 
-  /* ---------- 投影: 收敛到 2px 量级 ----------
-     ⭐ 2026-12-13 按 Vibrancy 的 "No shadows larger than 2px" 收敛:
-        深度由三层实色明度 + 1px 发丝边承担, 投影只剩一层极浅的贴合阴影,
-        不再用 12px/40px 的大散射把卡片"托起来"。 */
+  /* ---------- 投影: 2px 量级的贴合阴影 ----------
+     深度由三层实色明度 + 1px 发丝边承担, 不用大散射把卡片"托起来"。 */
   --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-md: 0 2px 8px rgba(16, 24, 40, 0.06);
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --shadow-lg / --shadow-xl ——
-     全仓零引用 (浮层用 --shadow-diffusion, 卡片用 --shadow-sm/--shadow-md)。 */
 
   /* ---------- 布局尺寸 ----------
-     ⚠️ 左栏宽度(260/折叠64)的单一真相源在 views.ts 的 SIDER_WIDTH /
-        SIDER_COLLAPSED, 改宽度只改那一个文件 —— 这里不再放一份
-        (2026-11-07 清理: 删掉零消费且与 views.ts 打架的 --sider-width 240
-        / --sider-collapsed / 指向已删 TopBar 的 --topbar-height)。 */
-  --topnav-height: 56px;
+     ⚠️ 侧栏宽度 (232 / 折叠 64) 的单一真相源在 views.ts 的 SIDER_WIDTH /
+        SIDER_COLLAPSED —— 这里不放第二份。 */
+  --topnav-height: 64px;
   --content-max-width: 1600px;
   --chat-max-width: 840px;
-  /* ---------- 卡片列数 (2026-11-19 批次 UX-v3 · 设计 P0-9) ----------
-     ⭐ 为什么列数也要是 token: 主管页四个区块(能力条 / 常见问题 / 团队 /
-       快捷入口)此前各写各的 (auto-fit 240px / auto-fill 240px / …)
-       ⇒ 同一屏里**列数不一样、卡宽不一样** ⇒ 四个区块的右缘对不齐
-       (实测「常见问题」行右缘与「团队」行右缘错开)。
-       ⇒ 收敛成**一个** token: 消费点一律写
-         `repeat(var(--card-cols), minmax(0, 1fr))`。
-     ⭐ 4 列的依据: 1600px 视口下画布宽 1276px ⇒ 卡宽
-       (1276 − 3×12) / 4 = **310px** (与设计侧实测口径一致)。
-     ⚠️ 窄屏**降档**写在**视图层**(各网格自己的容器上), 不在这里写
-       媒体查询 —— :root 里的媒体查询会被 gen-tokens.mjs 读成
-       "token 的最后一个值" ⇒ 生成物会与基线值对不上。 */
+  /* ---------- 卡片列数 ----------
+     ⭐ 为什么列数也要是 token: 主管页四个区块此前各写各的 (auto-fit 240px /
+        auto-fill 240px / …) ⇒ 同一屏里**列数不一样、卡宽不一样** ⇒ 右缘对不齐。
+        ⇒ 收敛成**一个** token: 消费点一律写 repeat(var(--card-cols), minmax(0, 1fr))。
+        ⭐ 4 列的依据: 1600px 视口下画布宽 1276px ⇒ 卡宽 (1276 − 3×12) / 4 = 310px。
+     ⚠️ 窄屏**降档**写在**视图层**(各网格自己的容器上), 不在这里写媒体查询。 */
   --card-cols: 4;
 
   /* ---------- 知识图谱节点色 (G6 · 白底 + 彩色描边 + 彩色文字) ----------
@@ -300,14 +243,12 @@
   /* ---------- 本体 (ontology) · 语义图层色板 ----------
      ⭐ 为什么另起一族色: 本体视图 (AO 的术语/语义图) 与「知识图谱」
        (Neo4j 的实体关系) 是**两件事** ⇒ 用**冷青**一族区分, 一眼能看出
-       "这是本体视图, 不是知识图谱"。它不借用知识图谱的蓝紫, 也不借用品牌灰。
+       "这是本体视图, 不是知识图谱"。它不借用知识图谱的蓝紫, 也不借用品牌色。
      ⚠️ canvas 消费方 (G6) **不解析 var()** ⇒ 这些值必须保持字面量。 */
-  /* 1px 描边环 (2026-12-13: 原 3px 光晕按 Vibrancy "NO glow" 收敛) */
-  /* 画布网格线浓度: 层级靠网格密度与明度, 不靠扫过画布的渐变光带 */
+  /* 1px 描边环; 画布网格线浓度: 层级靠网格密度与明度, 不靠渐变光带 */
 
   /* ---------- 图表分类色板 (G2/AntV) ----------
-     ⚠️ 分类色板**不是**品牌色 —— 它要的是"八个能互相区分的色相",
-        所以主色变中性灰之后它**不动**(动了就会出现两个灰, 更难区分)。
+     ⚠️ 分类色板**不是**品牌色 —— 它要的是"八个能互相区分的色相"。
         chart-1 是冷灰蓝的图表主档, 排在最前。 */
   --chart-1: #35637B;
   --chart-2: #318C8B;
@@ -319,65 +260,43 @@
   --chart-8: #BE123C;
 
   /* ---------- Markdown 代码块 ----------
-     ⭐ brief 规定: 代码/日志区块用**深色代码块** (双模式恒暗,
-        Trace/审计/Shell 输出的工程感载体), 基底即深色模式主基底 #101822。 */
+     ⭐ 代码/日志区块用**深色代码块** (恒暗; Trace/审计/Shell 输出的工程感载体)。 */
   --code-bg: #101822;
   --code-color: #C9D6E4;
   --code-border: #22303F;
 
-  /* ---------- 滚动条 (随主题两档) ---------- */
-  --scrollbar-thumb: #C3C9D2;
-  --scrollbar-thumb-hover: #AFB7C3;
+  /* ---------- 滚动条 (DocCRM) ---------- */
+  --scrollbar-thumb: #C9CDD4;
+  --scrollbar-thumb-hover: #AFB5BD;
 
-  /* ---------- 场景人物色板 (自包含画板, 不出深色档) ----------
+  /* ---------- 场景人物色板 (自包含画板, 锁浅色) ----------
      ⚠️ 裸 hex 只允许出现在本文件(themeTokens.test.ts 守卫)。
-     ⭐ 2026-12-07 切片 2 · 2e: 这一段原本还有 **--emp-<岗位>-* 六组岗位色**
-       与 5 组肤色/发色 —— 那是「写死的员工美术资产」的调色板
-       (前端按 employee_id 写死 5 张头像 + 6 个办公室坐姿像)。
-       随那批美术资产删除, 这些 token 全部变成**死 token**
-       (声明了但全仓零引用) ⇒ 一并摘掉, 不留悬空声明。
-       现在只剩: 墨线 / 一种肤色 / 一种发色 —— 办公室里的「通用同事」。 */
+        只剩: 墨线 / 一种肤色 / 一种发色 —— 办公室里的「通用同事」; 场景里的
+        "通用同事"用中性冷灰, 不借用任何岗位色。 */
 
-  /* ---------- 虚拟办公室 · 场景色板 (锁浅色, 不出深色档) ----------
+  /* ---------- 虚拟办公室 · 场景色板 (锁浅色) ----------
      ⚠️ 装饰色不表达状态, 刻意避开状态色相; 值一律字面量 (canvas 教训)。
-     ⭐ 2026-12-09 视觉重构 (批次 4): 只改**值**, 不动任何 .office-* 类名与场景结构。
-       两条口径:
-       ① **描边统一**: 踢脚线 / 窗框 / 白板框此前是三个各差一点的灰
-          (#CDD3DD / #C7CEDA / #CDD3DD) ⇒ 统一到 --border-strong 的同值 #C8D1DA,
-          办公室的线条语言与主界面的发丝边从此是同一套;
-       ② **色温向主界面冷灰靠拢**: 桌面木色 / 杯子 / 绿植 / 编号卡此前偏暖偏艳,
-          与全站冷灰白并排时像另一个产品的插画。降饱和、往灰里收, 但**保留一点暖**
-          (房间整体冷灰白, 桌面全灰会发冷 —— 这条原有判断不推翻, 只是把"暖"从
-          抢眼降到"还在")。 */
-  /* 桌子是暖木色: 房间整体冷灰白, 桌面给一点暖, 画面才不会发冷 */
-  /* ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): 删掉 --office-board-bg /
-     --office-board-frame —— 公告板早已改中性面 (设计 P1-3), 这两个"木牌色"
-     只剩 office.css 注释里的一句历史说明, 零引用。 */
-  /* 场景里的"通用同事": 中性冷灰, 不借用任何岗位色
-     ⭐ 2026-12-07 切片 2 · 2e: 删掉 --office-person-fallback-deep ——
-       随 6 位按 employee_id 写死的坐姿像一起退场(那条 deep 只被那些图用)。 */
+        描边统一到 --border-strong 的同值, 办公室的线条语言与主界面的发丝边同一套;
+        色温向主界面靠拢: 降饱和、往灰里收, 但**保留一点暖**。 */
 
-  /* ---------- 动效引擎 (动效只服务功能, 无线性缓动) ----------
-     ⭐ 2026-11-19 批次 UX-v2: 刻度按 TEAM.md §3 前端美观第 6 条收敛到
-        150/200/250ms —— 此前 120ms (偏飘) 与 320ms (偏拖) 都在区间外。 */
+  /* ---------- 动效引擎 (动效只服务功能) ----------
+     状态过渡的刻度 150/200/250ms —— 更短偏飘, 更长偏拖。 */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-fast: 150ms;
   --motion-base: 200ms;
   --motion-slow: 250ms;
 
-  /* ---------- 环境循环动效的**周期** (2026-11-20 批次 UX-v6 · C 组) ----------
+  /* ---------- 环境循环动效的**周期** ----------
      ⭐⭐ 为什么循环周期**不并进** 150/200/250 那三档:
-       --motion-* 管的是**状态过渡** —— 一次性、150–250ms 内收尾, 越短越利落;
-       这一组管的是**环境循环** (骨架微光 / 呼吸点 / 头像脉冲 / 办公室场景)
-       —— 它们是**常驻**的, 周期必须够长才不至于变成频闪:
-       蒸汽升腾 2.6s 压到 250ms = 每秒 4 轮 ⇒ 满屏频闪 (可读性 + 视觉疲劳)。
+        --motion-* 管的是**状态过渡** —— 一次性、150–250ms 内收尾;
+        这一组管的是**环境循环** (骨架微光 / 呼吸点) —— 常驻的, 周期必须够长
+        才不至于变成频闪 (蒸汽升腾 2.6s 压到 250ms = 每秒 4 轮 ⇒ 满屏频闪)。
      ⇒ 两套刻度各管一段: **过渡动效仍锁 150/200/250**, 循环动效走本组,
-       样式层**零时长字面量** (纪律: 不许留字面量, 留 3 处和留 17 处没区别)。
-     ⚠️ 若技术总监裁定"循环也要并进 150/200/250", 改这 7 行即可 (视觉会频闪)。 */
+        样式层**零时长字面量**。 */
   --loop-shimmer: 1.4s;   /* 骨架微光 */
 
-  /* ---------- 交错 / 流动的**延迟步长** ---------- */
-  --stagger-step: 40ms;   /* 交错入场: 每张卡片错开一档 */
+  /* ---------- 交错入场的**延迟步长** ---------- */
+  --stagger-step: 40ms;   /* 每张卡片错开一档 */
 
   /* ---------- 瞬时 (明确"不参与过渡"的通道, 如 visibility) ----------
      ⭐ visibility 的过渡时长必须是 0 —— 它要的是"立刻显隐", 不是"淡入"。
@@ -385,43 +304,24 @@
   --motion-instant: 0s;
 
   /* ---------- 状态环: 1px 描边环, 不是辉光 ----------
-     ⭐ 2026-12-13 按 Vibrancy 的 "NO glow effects" 把 3px 半透明光晕收成
-        1px 实色环 —— 状态仍由**颜色**表达, 只是不再向外发光。
-        环等价于一圈 border, 与全站 1px 哲学一致。 */
-  /* ⭐ 2026-12-16 S6: 旧 StatusDot 组件退役 (无人引用) ⇒ 它专用的
-     `--glow-running` / `--glow-danger` 与 `.status-ring-*` 规则一起删除
-     (与 S5 删 `--glow-live` 同款)。只剩 agent-activity-pending 用的这一枚。 */
+     状态仍由**颜色**表达, 只是不再向外发光; 环等价于一圈 border。
+     只剩 agent-activity-pending 用的这一枚 (themeTokens 守卫: 封闭枚举)。 */
   --glow-pending: 0 0 0 1px var(--warning);
 
   /* ---------- 浮层材质 (只给真正的浮层) ----------
-     ⭐ 2026-12-13 收敛: 40px 大散射 → 2px 贴合阴影 (规范 shadow 上限)。
-        浮层的"浮起"由实色面 + 1px 发丝边 + 这一层浅影承担。 */
+     浮层的"浮起"由实色面 + 1px 发丝边 + 这一层浅影承担。 */
   --shadow-diffusion: 0 2px 8px rgba(16, 24, 40, 0.12);
 
-  /* ---------- Vibrancy 材质 (2026-12-12 · macOS Vibrancy 语法转译) ----------
-     ⭐ 参考的"三层深度 + 半透明模糊 + 1px 发丝边 + 200ms 颜色过渡"在这套
-        **中性灰浅色单主题**里如何落地:
-       · 深色壁纸 → 极低对比的中性冷灰环境底 (见 body::before), 无色相,
-         不改 --bg-* 色板, 也不引入第二档主题;
-       · 白叠白等于没有 ⇒ 边框转译成"上亮下暗"的光影双边 (见下方
-         .ant-card 等规则), 而不是照搬 white/8;
-       · blur(20px) + saturate(165%) 只给**结构性面板** (顶栏 / 左栏 /
-         画布工具条 / 浮层), 不给小控件 —— 小控件底下没有东西可透。
-       · 明度顺序照参考的 sidebar 最深 → middle 中 → content 最浅:
-         外壳玻璃取 --bg-active 档的半透明 (比内容画布 --bg-app 深一档),
-         卡片仍是 --bg-subtle 白 ⇒ 三级深度成立。
-     ⚠️ 2026-12-09 曾移除过玻璃拟态, 失败原因是"浅灰纯色底上读出发雾的灰"。
-        这次先补环境底、再上材质, 并把材质限定在真正有内容透出的位置。
-     单一来源纪律不变: 这里定义 → gen-tokens.mjs → tokens.gen.ts → AntD。 */
+  /* ---------- Vibrancy 材质 (外壳的半透明面板) ----------
+     ⚠️ 以下材质只给**结构性面板** (顶栏 / 左栏 / 浮层), 不给小控件。
+        新外壳 (DocCRM 对齐的 AppLayout) 落地后随旧 shell.css 一起退役。 */
   --vibrancy-glass: #FAFBF9;
-  /* 浮起的 FAB 用白玻璃 —— 比结构性面板再亮一档, 读成"浮在内容之上"。 */
   --vibrancy-raised: rgba(255, 255, 255, 0.88);
   --vibrancy-blur: 0px;
   --vibrancy-saturate: 165%;
   --vibrancy-edge-light: rgba(255, 255, 255, 0.9);
   --vibrancy-edge-dark: rgba(16, 24, 40, 0.1);
   --vibrancy-hairline: rgba(255, 255, 255, 0.14);
-  /* ease-out: 起步快、收尾缓 —— 对应参考的 duration-200 ease-out。 */
   --vibrancy-ease: cubic-bezier(0, 0, 0.2, 1);
 
   color-scheme: light;

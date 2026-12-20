@@ -244,7 +244,7 @@
 
 .ant-empty.fe-empty-pad-lg
 {
-  padding: 32px 0;
+  padding: 28px 0;
 }
 
 .ant-empty.fe-empty-pad
@@ -346,7 +346,7 @@
   color: var(--text-primary);
   text-align: left;
   margin: 0 0 4px;
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   line-height: var(--leading-display);
   font-weight: var(--weight-display);
 }
@@ -356,7 +356,7 @@
   color: var(--text-secondary);
   display: block;
   text-align: left;
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--space-7);
   font-size: var(--text-xs);
 }
 
@@ -538,7 +538,7 @@
 /* 气泡列表 (对话消息流)。 */
 .ant-x-bubble-list.fe-bubble-list
 {
-  gap: var(--space-8);
+  gap: var(--space-7);
   overflow-y: visible;
 }
 
@@ -641,7 +641,7 @@
   padding: var(--space-3);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .task-degradation-list-title
@@ -680,16 +680,23 @@
 /* ============================================================
    窄屏档 (2026-11-19 批次 UX-v4 · PRD F-13-e)
    ------------------------------------------------------------
-   ⭐ 断点刻度全站统一: **1200 / 768 / 480**。
+   ⭐ 断点刻度全站统一: **1350 / 900 / 768 / 480** (DocCRM 对齐)。
    ============================================================ */
-/* ⭐ 2026-12-12 · 页面留白按断点收敛 (参考 px-4 md:px-6 的节奏):
-   在 body 上覆盖变量, **不改 --page-padding 的定义** —— 守卫钉死它的
-   原生值是 32px, 且 tokens.css 里不许出现宽度断点。body 是 :root 的后代,
+/* ⭐ 页面留白按断点降档 (DocCRM: ≤1350 取 24px, ≤900 取 16px):
+   在 body 上覆盖变量, **不改 --page-padding 的定义** (守卫钉死它的原生值是
+   24px 28px, 且 tokens.css 里不许出现宽度断点)。body 是 :root 的后代,
    自定义属性会覆盖继承值 ⇒ 所有消费 var(--page-padding) 的页面容器
-   同时收敛 (单一来源保持, 不必逐个视图改)。 */
-@media (max-width: 1200px) {
+   同时收敛 (单一来源保持, 不必逐个视图改)。
+   768 (抽屉导航) / 480 (手机竖屏) 两档继续再收一档。 */
+@media (max-width: 1350px) {
   body {
     --page-padding: var(--space-6);
+  }
+}
+
+@media (max-width: 900px) {
+  body {
+    --page-padding: var(--space-4);
   }
 }
 

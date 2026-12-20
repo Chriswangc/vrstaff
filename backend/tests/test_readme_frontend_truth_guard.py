@@ -51,6 +51,14 @@ _STALE_VALUES = [
     "#2F62B8",   # 旧强调色（冷蓝）
     "#E2E6EC",   # 旧发丝边
     "暗色单主题",  # 旧主题口径（现在是浅色单主题）
+    # 2026-12-21 DocCRM 对齐之前的青绿主色一套（tokens.css 已全部换掉）
+    "#0D7480",   # 旧主色（青绿）
+    "#0A5F69",   # 旧链接文字
+    "#F7F9FA",   # 旧页面底
+    "#ECF0F2",   # 旧悬停面
+    "#E0E5E8",   # 旧发丝边
+    "1200 / 768 / 480",  # 旧断点刻度
+    "cool-white-slate",  # 旧 design-taste deal
 ]
 
 
@@ -78,15 +86,16 @@ def _token(name: str) -> str:
 
 def _expected_literals() -> list[str]:
     """README「前端设计系统」小节必须逐字包含的字面量（全部取自 tokens.css）。"""
-    # 2026-12-13 Vibrancy 重构：--radius-xl(16px) 档退役（themeTokens.test.ts 断言它不存在）
+    # 圆角 = 标签档 + 三档（themeTokens.test.ts 断言没有 --radius-xl）
     radii = [_token(n) for n in ("radius-xs", "radius-sm", "radius-md", "radius-lg")]
+    # 2026-12-21 DocCRM 对齐：阶梯 = 12/14/16/24/28（--text-2xl 已退役；
+    # --text-stat 是 28px 的角色别名、与 --text-xl 同值 ⇒ 不重复列，单独断言）
     fonts = [
         _token("text-xs"),
         _token("text-base"),
         _token("text-md"),
         _token("text-lg"),
         _token("text-xl"),
-        _token("text-2xl"),
     ]
     motions = [_token("motion-fast"), _token("motion-base"), _token("motion-slow")]
     return [
@@ -95,6 +104,8 @@ def _expected_literals() -> list[str]:
         _token("bg-hover"),
         _token("border-default"),
         _token("brand"),
+        _token("brand-active"),
+        _token("page-padding"),
         " / ".join(radii),
         " / ".join(fonts),
         " / ".join(motions),
@@ -140,6 +151,9 @@ def test_readme_design_system_section_matches_tokens_css_verbatim():
         + ", ".join(missing)
         + "\n修法: 把它们逐字补进该小节（不许写「大概深蓝」这种描述）"
     )
+    # KPI 数字档是 28px 的角色别名: token 侧同值, README 侧要写明这个名字
+    assert _token("text-stat") == _token("text-xl"), "--text-stat 应与 --text-xl 同值（都是 28px 档）"
+    assert "--text-stat" in section, "README 应写明 --text-stat 是 28px 档的角色别名"
 
 
 def test_readme_design_system_section_has_no_stale_values():

@@ -58,8 +58,8 @@ export const INTENT_TONES: Record<IntentKey, IntentTone> = {
   troubleshoot: { color: 'var(--warning)', tint: tintOf('var(--warning)', 14) },
   claim: { color: 'var(--success)', tint: tintOf('var(--success)') },
   transfer: { color: 'var(--danger)', tint: tintOf('var(--danger)', 14) },
-  // ⚠️ general 的弱色底用 bg-hover: 浅色档 bg-subtle 是白, 拿来做"底"
-  //   等于没有底 (中性也要看得见它是个底)。
+  // ⚠️ general 的弱色底用 bg-hover (凹陷面): bg-subtle 太淡,
+  //   拿来做"底"看不出是底 (中性也要看得见它是个底)。
   general: { color: 'var(--text-tertiary)', tint: 'var(--bg-hover)' },
 }
 
@@ -112,12 +112,12 @@ export function statusTone(status: TaskStatus | string): string {
 export const DEGRADED_TONE = 'var(--warning)'
 
 // ============================================================
-// 风险档 → token (2026-10-26 品牌重塑: brief 四级风险色)
+// 风险档 → token (TDesign 默认调色板 · DocCRM 对齐)
 // ============================================================
-// ⭐ brief 的四个色值 (#48A878/#D49048/#D1604A/#757575) 是**图形档**
-//   (状态点/描边/徽标底); 它们在白底只有 2.4~2.9:1, 作 11px 文字会欠清,
-//   所以 SemanticTag 这类文字用途一律走 --risk-*-text (AA 档)。
-//   档位映射: READ=安全绿 · WRITE=品牌青蓝(可逆写+审计, 自动执行但留痕)
+// ⭐ --risk-safe/review/warn 是**图形档** (TDesign -5: #2BA471/#E37318/#D54941;
+//   状态点/描边/徽标底); 它们在白底只有 3.1~4.3:1, 作小字文字会欠清,
+//   所以 SemanticTag 这类文字用途一律走 --risk-*-text (AA 档, TDesign -7)。
+//   档位映射: READ=安全绿 · WRITE=品牌蓝(可逆写+审计, 自动执行但留痕)
 //   EXTERNAL=待审批琥珀(外部副作用) · DESTRUCTIVE=警告红橙(不可逆)。
 //   未知风险与禁用/拒始终态走 --risk-off (中性, "不确定"不该看起来很确定)。
 export const RISK_TONES: Record<string, string> = {

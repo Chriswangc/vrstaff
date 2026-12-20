@@ -281,7 +281,7 @@
   /* ⚠️ 宽度必须 width:100% + max-width: 卡片在窄屏能收缩, 否则 390/320 会横向溢出 */
   width: 100%;
   max-width: 380px;
-  padding: 40px 32px;
+  padding: 40px 28px;
   background: var(--bg-canvas);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);

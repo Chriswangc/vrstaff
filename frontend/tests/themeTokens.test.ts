@@ -6,10 +6,11 @@
  * ⭐ 这个文件是**设计决策的可执行形式**。计划里写下的每条禁令, 在这里
  *   变成一条会红的断言 —— 否则"下次有人顺手加个分支"没有任何东西拦他。
  *
- * ⭐⭐ 2026-10-29: 从「品牌双主题」改为「**中性灰单主题**」(SPEC §4.1/§4.2)。
- *   这**再次推翻**了 2026-10-26 的双主题决策 (也推翻了 2026-10-21 的浅色
- *   单主题 —— 这次是**主动**的单主题: 主色中性化 + 只有一档, 让界面退到
- *   内容后面)。推翻记录: specs/ia-restyle-spec.md。
+ * ⭐⭐ 2026-10-29: 从「品牌双主题」改为**单主题** (没有第二档, 也就没有"两档必须
+ *   对齐"的维护面)。推翻记录: specs/ia-restyle-spec.md。
+ * ⭐⭐ 2026-12-21 DocCRM 对齐 (specs/doccrm-alignment-refactor-spec.md §6.8, 决策 18–21):
+ *   颜色 / 字体 / 圆角 / 字号 / 间距 / 断点按 DocCRM 重钉, token 名沿用。
+ *   旧值 (#0D7480 主色 / 6-8-12 圆角 / 32px 留白) 随之退场, 下面的断言换成新契约。
  *
  * 硬规则:
  *   1. 禁值: #3B82F6 (Tailwind blue-500) 与 #6366F1, **含 rgb/rgba 三元组形式**
@@ -17,9 +18,11 @@
  *      没有 data-theme 属性 / vrstaff_theme 持久化 / darkAlgorithm
  *      —— 有第二档就会回来, 而"回来"的成本是**两档必须对齐**的维护面
  *   3. 裸 hex: UI 组件里不出现裸 hex (色值唯一出处是 tokens.css)
- *   4. 强调色身份: --brand = #0D7480 (S5 deal · cool-white-slate accent), 工厂 colorPrimary 与 token 表同源
- *   5. 单主题四纪律: 发丝边实色 / 凹陷面更深 / 状态色过 3:1 / 圆角预算 = 卡片 12px
- *   6. ⭐ **语义色不许被主色改写波及** (风险四级 / Agent 紫 / 检索青 全部保留)
+ *   4. 强调色身份: --brand = #1769E0 (DocCRM brand), 工厂 colorPrimary 与 token 表同源;
+ *      带文字的动作面 hover/active **加深** (--brand-hover 白字只有 3.5:1, 只作图形)
+ *   5. 单主题四纪律: 发丝边实色 / 凹陷面更深 / 状态色过 3:1 / 圆角三档 5·9·16
+ *   6. 语义色 = TDesign 默认调色板 (图形档 -5 / 文字档 -7); Agent 紫 / 检索青 是
+ *      VRstaff 自有强调色, 不随 DocCRM 对齐改动
  */
 
 import { describe, it, expect } from 'vitest'
@@ -194,15 +197,19 @@ describe('⭐ 单主题形态 (2026-10-29)', () => {
 })
 
 describe('强调色身份', () => {
-  // ⭐ 2026-12-17 S5: 主色由 2026-10-29 的 #31363B 改为 design-taste deal 的
-  //   cool-white-slate accent #0D7480 (推翻记录见 tokens.css 强调色块)。
-  //   下面两条断言随之更新, 但**语义色不动**那一条保持原样 (见本节最后两条)。
-  it('tokens.css 主色是 S5 deal 的 #0D7480 (cool-white-slate accent)', () => {
-    expect(tokenIn(ROOT_BLOCK, 'brand')).toMatch(/^#0D7480$/i)
+  // ⭐ 2026-12-21 DocCRM 对齐: 主色 = DocCRM brand #1769E0; 动作按钮的 hover/active
+  //   取**加深**的 #1458C0 / #104793 (DocCRM 的 --crm-brand-action-*), 不是调色板里
+  //   浅一档的 --brand-hover —— 它上面放白字只有 3.5:1。
+  it('tokens.css 主色是 DocCRM 的 #1769E0', () => {
+    expect(tokenIn(ROOT_BLOCK, 'brand')).toMatch(/^#1769E0$/i)
   })
 
-  it('ⓘ 主色文字档 --brand-text 比主色略深 (链接/激活态用)', () => {
-    expect(tokenIn(ROOT_BLOCK, 'brand-text')).toMatch(/^#0A5F69$/i)
+  it('主色三档: hover 浅一档 (只作图形) / active·pressed 加深 (动作面)', () => {
+    expect(tokenIn(ROOT_BLOCK, 'brand-hover')).toMatch(/^#168CE6$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-active')).toMatch(/^#1458C0$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-pressed')).toMatch(/^#104793$/i)
+    // 链接文字 = 加深档 (DocCRM 的 --td-text-color-link 同款)
+    expect(tokenIn(ROOT_BLOCK, 'brand-text')).toMatch(/^#1458C0$/i)
   })
 
   it('antdTheme 的 colorPrimary 从 token 表派生(单一真相源)', () => {
@@ -210,19 +217,31 @@ describe('强调色身份', () => {
     expect(stripComments(factory)).toMatch(/colorPrimary:\s*t\.brand\b/)
   })
 
-  it('⭐ 语义色**全部保留** —— 主色中性化不许波及它们', () => {
-    // 风险四级 (图形档): 表达含义, 不表达品牌
-    expect(tokenIn(ROOT_BLOCK, 'risk-safe')).toMatch(/^#48A878$/i)
-    expect(tokenIn(ROOT_BLOCK, 'risk-review')).toMatch(/^#D49048$/i)
-    expect(tokenIn(ROOT_BLOCK, 'risk-warn')).toMatch(/^#D1604A$/i)
+  it('⭐⭐ 动作按钮的 hover/active 不许用 --brand-hover (它上面放白字只有 3.5:1)', () => {
+    const factory = stripComments(readFileSync(join(SRC, 'theme', 'antdTheme.ts'), 'utf8'))
+    expect(factory).toMatch(/primaryHoverBg:\s*t\.brandActive\b/)
+    expect(factory).toMatch(/primaryActiveBg:\s*t\.brandPressed\b/)
+    expect(factory).not.toMatch(/primary(Hover|Active)Bg:\s*t\.brandHover\b/)
+  })
+
+  it('语义色 = TDesign 默认调色板: 图形档 -5 / 文字档 -7', () => {
+    expect(tokenIn(ROOT_BLOCK, 'risk-safe')).toMatch(/^#2BA471$/i)
+    expect(tokenIn(ROOT_BLOCK, 'risk-safe-text')).toMatch(/^#006C45$/i)
+    expect(tokenIn(ROOT_BLOCK, 'risk-review')).toMatch(/^#E37318$/i)
+    expect(tokenIn(ROOT_BLOCK, 'risk-review-text')).toMatch(/^#954500$/i)
+    expect(tokenIn(ROOT_BLOCK, 'risk-warn')).toMatch(/^#D54941$/i)
+    expect(tokenIn(ROOT_BLOCK, 'risk-warn-text')).toMatch(/^#AD352F$/i)
     expect(tokenIn(ROOT_BLOCK, 'risk-off')).toMatch(/^#757575$/i)
-    // Agent 紫 / 检索青
+    // --success/--warning/--danger 全仓直接作小字文字色 ⇒ 它们必须就是文字档
+    expect(tokenIn(ROOT_BLOCK, 'success')).toBe(tokenIn(ROOT_BLOCK, 'risk-safe-text'))
+    expect(tokenIn(ROOT_BLOCK, 'warning')).toBe(tokenIn(ROOT_BLOCK, 'risk-review-text'))
+    expect(tokenIn(ROOT_BLOCK, 'danger')).toBe(tokenIn(ROOT_BLOCK, 'risk-warn-text'))
+  })
+
+  it('VRstaff 自有强调色不随 DocCRM 对齐改动: Agent 紫 / 检索青', () => {
     expect(tokenIn(ROOT_BLOCK, 'agent-accent')).toMatch(/^#635B99$/i)
     expect(tokenIn(ROOT_BLOCK, 'brand-secondary')).toMatch(/^#379392$/i)
     expect(tokenIn(ROOT_BLOCK, 'accent-cyan')).toBeTruthy()
-  })
-
-  it('浅青 #379392 只作图形档 (与 --accent-cyan 文字档分离)', () => {
     // 文字档必须与图形档是**两个值** —— 同值就意味着有人把图形色当文字色用了
     expect(tokenIn(ROOT_BLOCK, 'accent-cyan')).not.toBe(tokenIn(ROOT_BLOCK, 'brand-secondary'))
   })
@@ -287,20 +306,37 @@ describe('单主题四纪律 (tokens.css 文件头声明的)', () => {
     }
   })
 
-  it('纪律 4: 圆角预算 = 小徽章 6 / 控件 8 / 卡片·面板 12 (Vibrancy 上限 12, 无 16px 档)', () => {
-    expect(tokenIn(ROOT_BLOCK, 'radius-sm')).toBe('6px')
-    expect(tokenIn(ROOT_BLOCK, 'radius-md')).toBe('8px')
-    expect(tokenIn(ROOT_BLOCK, 'radius-lg')).toBe('12px')
-    // ⭐ 2026-12-13 macOS Vibrancy: "Rounded corners max rounded-xl" ⇒
-    //   --radius-xl(16px) 档退役, 引用并入 --radius-lg。
-    //   断言保留成"负向检查": 谁把 16px 档请回来, 这条立刻红。
+  it('纪律 4: 圆角三档 = 标签 5 / 控件 9 / 卡片·面板·弹窗 16 (DocCRM), 没有 xl 档', () => {
+    expect(tokenIn(ROOT_BLOCK, 'radius-xs')).toBe('5px')
+    expect(tokenIn(ROOT_BLOCK, 'radius-sm')).toBe('5px')
+    expect(tokenIn(ROOT_BLOCK, 'radius-md')).toBe('9px')
+    expect(tokenIn(ROOT_BLOCK, 'radius-lg')).toBe('16px')
+    // 三档就是全部: 谁再加一档 xl, 这条立刻红。
     expect(tokenIn(ROOT_BLOCK, 'radius-xl')).toBeUndefined()
   })
 
-  it('⭐ 页面留白 = 32px; 卡片留白**不再有独立 token** (走 --space-* 刻度)', () => {
-    expect(tokenIn(ROOT_BLOCK, 'page-padding')).toBe('32px')
-    // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --card-padding 全仓零引用 ⇒ 已删。
+  it('⭐ 页面留白 = 24px 28px (DocCRM); 卡片留白**不再有独立 token** (走 --space-* 刻度)', () => {
+    expect(tokenIn(ROOT_BLOCK, 'page-padding')).toBe('24px 28px')
     //   留白若有两个真相源(刻度 + 语义 token), 迟早只改一个 ⇒ 卡片留白一律走 --space-*。
     expect(tokenIn(ROOT_BLOCK, 'card-padding')).toBeUndefined()
+  })
+
+  it('⭐ 字体栈以自托管的 Noto Sans SC 打头 (DocCRM 字体), 不再引 Instrument Sans / Inter', () => {
+    expect(tokenIn(ROOT_BLOCK, 'font-body')).toMatch(/^'Noto Sans SC Variable', 'Noto Sans SC', -apple-system/)
+    expect(tokenIn(ROOT_BLOCK, 'font-display')).toMatch(/^'Noto Sans SC Variable', 'Noto Sans SC', -apple-system/)
+    const main = stripComments(readFileSync(join(SRC, 'main.tsx'), 'utf8'))
+    expect(main).not.toMatch(/instrument-sans|fontsource-variable\/inter/)
+    expect(main).toMatch(/@fontsource-variable\/noto-sans-sc/)
+  })
+
+  it('⭐ 间距 token 的下标 × 4 = 像素值; 32px 档 (下标 8) 已退场', () => {
+    // 刻度本体 (4/8/…/60/64) 由 uxv6SpacingGuard 守; 这里守的是 token 名与值不漂移
+    // (下标就是 px ÷ 4: --space-7 必须是 28px), 以及 32 不许回来。
+    const steps = [...ROOT_BLOCK.matchAll(/--space-(\d+):\s*(\d+)px;/g)]
+    expect(steps.length).toBeGreaterThanOrEqual(8)
+    for (const [, idx, px] of steps) {
+      expect(Number(px), `--space-${idx} 应为 ${Number(idx) * 4}px`).toBe(Number(idx) * 4)
+    }
+    expect(tokenIn(ROOT_BLOCK, 'space-8')).toBeUndefined()
   })
 })

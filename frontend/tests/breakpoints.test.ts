@@ -11,8 +11,9 @@
  *   ⇒ 于是 641~768px 这一段: **JS 已按窄屏把左栏收成覆盖层, CSS 还按宽屏排版**
  *     ⇒ 两套形态半屏重叠 (左栏浮在画布上, 画布仍是宽屏版式)。
  *
- * ⭐⇒ 现在全站刻度统一为 **1200 / 768 / 480**:
- *   · 768 与 JS 的 NARROW_BREAKPOINT 同值 ⇒ CSS 与 JS 同一档;
+ * ⭐⇒ 现在全站刻度统一为 **1350 / 900 / 768 / 480** (2026-12-21 DocCRM 对齐):
+ *   · 1350 紧凑桌面 (页面留白 28 → 24) · 900 平板 (留白 → 16, 多列降档);
+ *   · 768 与 JS 的 NARROW_BREAKPOINT 同值 ⇒ CSS 与 JS 同一档 (抽屉导航);
  *   · 480 是超窄档 (375px 手机);
  *   · 每个**画布样式文件**都必须有 ≤768 与 ≤480 两档
  *     (「覆盖全部画布」= 逐文件可核对, 不是靠人记得)。
@@ -39,7 +40,7 @@ function allFiles(dir: string, exts: string[]): string[] {
 const CSS_FILES = allFiles(STYLES, ['.css'])
 
 /** 允许的宽度断点刻度 (px)。prefers-reduced-motion 不算宽度断点。 */
-const ALLOWED_WIDTH_BREAKPOINTS = [1200, 768, 480]
+const ALLOWED_WIDTH_BREAKPOINTS = [1350, 900, 768, 480]
 
 /** 抽出文件里用到的所有 `max-width: Npx` 断点值。 */
 function widthBreakpoints(css: string): number[] {
@@ -51,7 +52,7 @@ function widthBreakpoints(css: string): number[] {
 }
 
 describe('PRD F-13-e · 窄屏断点刻度', () => {
-  it('⭐⭐⭐ 全站只允许 1200 / 768 / 480 三档宽度断点', () => {
+  it('⭐⭐⭐ 全站只允许 1350 / 900 / 768 / 480 四档宽度断点', () => {
     const bad: string[] = []
     for (const file of CSS_FILES) {
       const css = readFileSync(file, 'utf-8')

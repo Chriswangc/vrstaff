@@ -331,7 +331,7 @@ export default function DocumentManager() {
             border: '1px dashed var(--border-strong)',
             borderRadius: 'var(--radius-lg)',
             marginBottom: 'var(--space-6)',
-            padding: 'var(--space-8) var(--space-6)',
+            padding: 'var(--space-7) var(--space-6)',
           }}
         >
           <div className="doc-dropzone">

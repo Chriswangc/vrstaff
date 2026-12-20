@@ -249,8 +249,10 @@ cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_de
     演示数据 `DemoBadge` 角标（守卫 `demoBadgeGuard`）。
   - ⭐ **单主题 + token 管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` →
     `theme/antdTheme.ts`；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）。
-    主色青绿 `#0D7480`（design-taste：`cool-white-slate` + Instrument Sans/DM Mono）；
-    语义色（风险四级 / agent 紫）不动。⚠️ 断点只允许 `1200 / 768 / 480`；间距字面量只落刻度或 `EXCEPTIONS`；
+    主色品牌蓝 `#1769E0`（DocCRM 对齐：页面底 `#F3F7FF` / Noto Sans SC / 圆角 5·9·16 / 字号 12·14·16·24·28；
+    动作按钮 hover/active **加深**，`--brand-hover` 只作图形）；语义色 = TDesign 默认调色板（图形档 `--risk-*` /
+    文字档 `--risk-*-text` = `--success/--warning/--danger`）；agent 紫 `#635B99`、检索青 `#379392` 是自有强调色。
+    ⚠️ 断点只允许 `1350 / 900 / 768 / 480`；间距字面量只落刻度或 `EXCEPTIONS`；
     类名必须有规则且必须被用上（`breakpoints` / `uxv6SpacingGuard` / `orphanClassGuard` / `deadCssClassGuard`）。
   - design-taste 记录在 `frontend/.taste-skill/`（`build.done.json` / `history.json` / `layout-history.json` / `gate.json` /
     `waivers.json` 5 条上限）。

@@ -547,11 +547,11 @@
 .doc-drop-icon
 {
   /* ⭐ 这是**图标**尺寸, 不是字号 —— antd 的图标靠 font-size 定尺。
-     它借用 --text-2xl (32px) 只是因为**字号阶梯封顶 32**
+     它借用 --text-xl (28px) 只是因为**字号阶梯封顶 28**
      (原来写死 36px, 见 P2 token 映射表 #17)。
      ⇒ 别让下一个人以为"图标跟文字走同一套字号阶梯":
        图标尺寸和字号阶梯是**两件事**, 这里只是借了一个刻度值。 */
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
   color: var(--text-tertiary);
   margin-bottom: var(--space-2);
 }
@@ -612,8 +612,8 @@
   padding: var(--space-6);
   text-align: center;
   /* ⭐ 凹陷面用 --bg-hover, **不是** --bg-subtle ——
-     浅色主题下 --bg-subtle 就是白(#FFFFFF), 而这里浮在白面板上
-     ⇒ 白卡涂白 = 隐形 (tokens.css 纪律 2)。 */
+     后者是淡蓝的次级容器 (#F7FAFF), 浮在白面板上
+     ⇒ 太淡, 看不出是"底" (tokens.css 纪律 2)。 */
   background: var(--bg-hover);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
@@ -641,8 +641,8 @@
   overflow-y: auto;
   margin: 0;
   padding: var(--space-4);
-  /* ⭐ 代码块是**凹陷面** ⇒ 用 --bg-hover(tokens.css 纪律 2 明写"代码块");
-     此前用 --bg-subtle = 白 ⇒ 落在白面板上等于没画底。 */
+  /* ⭐ 代码块是**凹陷面** ⇒ 用 --bg-hover (凹陷面比次级容器再深一档);
+     --bg-subtle 太淡, 落在白面板上等于没画底。 */
   background: var(--bg-hover);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);

@@ -125,8 +125,8 @@ const USER_CONTENT_STYLE = {
 // 编辑中的用户消息卡片: 底色换成中性表面 (与编辑态语义一致)
 const USER_EDITING_CONTENT_STYLE = {
   ...USER_CONTENT_STYLE,
-  // ⚠️ 浅色主题下"中性表面"是 bg-hover (白卡上的一层浅灰),
-  //   bg-subtle 现在是白 —— 白卡再涂白等于没涂。
+  // ⚠️ "中性表面"是 bg-hover (白卡上的一层凹陷面),
+  //   bg-subtle 是淡蓝的次级容器, 太淡 —— 涂了等于没涂。
   background: 'var(--bg-hover)',
   padding: 10,
 }

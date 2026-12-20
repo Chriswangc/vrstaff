@@ -83,8 +83,8 @@ const COLORS = {
   warning: 'var(--warning)',
   failed: 'var(--danger)',
   muted: 'var(--text-tertiary)',
-  // ⚠️ 浅色主题下"次级面/凹陷面"是 bg-hover 而不是 bg-subtle ——
-  //   bg-subtle 现在是白, 拿它当底等于没有底 (见 styles/tokens.css 文件头纪律 2)。
+  // ⚠️ "次级面/凹陷面"是 bg-hover 而不是 bg-subtle ——
+  //   bg-subtle 是淡蓝的次级容器, 太淡, 拿它当底看不出是底 (见 styles/tokens.css 纪律 2)。
   subtle: 'var(--bg-hover)',
   border: 'var(--border-default)',
 } as const

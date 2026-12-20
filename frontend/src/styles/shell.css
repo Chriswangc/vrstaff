@@ -89,7 +89,7 @@
 .topnav-brand-name {
   font-family: var(--font-display);
   font-weight: var(--weight-display);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   letter-spacing: var(--tracking-display);
   color: var(--text-primary);
 }

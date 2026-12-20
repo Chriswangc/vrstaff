@@ -31,13 +31,15 @@ import { join, relative } from 'node:path'
 const STYLES = join(__dirname, '..', 'src', 'styles')
 
 /**
- * 刻度 = tokens.css 的 `--space-*` 一族 (加 0)。
+ * 刻度 = tokens.css 的 `--space-*` 一族 (加 0), 与 tokens.css 同步维护。
  *
- * ⚠️ 含 20 与 40 (--space-5 / --space-10): 这两档是仓库自己的刻度值,
- *   把它们排除在外 ⇒ 样式层里合法的 `20px` 会被误判成违规, 而硬套到 16px
- *   又是白白损失 4px (2026-11-21 实测: 首轮归位把 20px 舍成 16px、40px 舍成 32px)。
+ * ⭐ 2026-12-21 DocCRM 对齐: 刻度 = 4/8/12/16/20/24/28/36/40/48/60/64。
+ *   32px 档退场 (原来的 32 一律归到 28, 需要更松取 36); 60 / 64 给
+ *   弹窗 / 抽屉 / 页面级的大留白, tokens.css 里有消费方时才登记 token。
+ * ⚠️ 含 20 与 40: 这两档是仓库自己的刻度值, 排除它们会把合法的 `20px`
+ *   误判成违规 (2026-11-21 实测: 首轮归位把 20px 舍成 16px、40px 舍成 32px)。
  */
-const SCALE = new Set([0, 4, 8, 12, 16, 20, 24, 32, 40, 48])
+const SCALE = new Set([0, 4, 8, 12, 16, 20, 24, 28, 36, 40, 48, 60, 64])
 
 /**
  * 盒子间距属性。
@@ -167,9 +169,12 @@ describe('⭐⭐⭐ 样式层的间距属性只许落刻度值或 0 (UX-v6 评�
       '.f { padding-left: 6px; }',
       '.g { padding: 1px var(--space-1); }',
       '.h { padding-left: 1.2em; }',
+      // 32px 已退出刻度 ⇒ 必须报; 28 / 36 是刻度 ⇒ 不许报
+      '.i { padding: 32px; }',
+      '.j { padding: 28px 36px; }',
     ].join('\n')
     const found = scanText(sample)
-    expect(found.map((f) => f.bad).sort()).toEqual(['1.2em', '1px', '22px', '22px', '6px', '6px'])
+    expect(found.map((f) => f.bad).sort()).toEqual(['1.2em', '1px', '22px', '22px', '32px', '6px', '6px'])
   })
 
   it('⭐⭐⭐ 样式层没有"非刻度且未登记"的间距字面量', () => {

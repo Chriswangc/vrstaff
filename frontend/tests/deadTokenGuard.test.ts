@@ -115,7 +115,7 @@ describe('⭐⭐ 样式层不许留死 token (PRD F-13-b)', () => {
     ).toEqual([])
   })
 
-  it('⭐ 本批点名的 11 个死 token 确实已经没了 (防"删了又加回来")', () => {
+  it('⭐ 已退场的 13 个 token 不许回来 (防"删了又加回来")', () => {
     const removed = [
       '--tracking-body',
       '--text-3xl',
@@ -128,6 +128,9 @@ describe('⭐⭐ 样式层不许留死 token (PRD F-13-b)', () => {
       '--office-wall-line',
       '--office-board-bg',
       '--office-board-frame',
+      // 2026-12-21 DocCRM 对齐: 32px 档退场、32px 字号档并入 28
+      '--space-8',
+      '--text-2xl',
     ]
     const still = removed.filter((n) => TOKEN_NAMES.includes(n))
     expect(still, '这些 token 已经清零了, 不许复活').toEqual([])

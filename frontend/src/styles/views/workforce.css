@@ -304,7 +304,7 @@
 {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -447,7 +447,7 @@
 .workforce-trace-loading
 {
   text-align: center;
-  padding: 32px;
+  padding: 28px;
 }
 
 /* TraceRunDrawer.tsx */
@@ -600,13 +600,13 @@
    ⭐ 降档写在**视图层**(页面容器自己身上), 不写进 tokens.css 的 :root ——
      :root 里的媒体查询会被 gen-tokens.mjs 读成"token 的最后一个值"
      ⇒ 生成物与基线值对不上 (tokensGenSync 会红)。 */
-@media (max-width: 1200px) {
+@media (max-width: 1350px) {
   .obs-block {
     --card-cols: 2;
   }
 }
 
-/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 **1200 / 768 / 480**。
+/* ⭐ 2026-11-19 批次 UX-v4 (PRD F-13-e): 断点刻度全站统一为 **1350 / 900 / 768 / 480**。
    768 与产品侧 `useNarrowViewport::NARROW_BREAKPOINT` 同值 (此前这里是 640px
    ⇒ 641~768px 之间 CSS 与 JS 的窄屏判定不一致)。 */
 @media (max-width: 768px) {
@@ -731,7 +731,7 @@
 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   font-weight: var(--weight-display);
   color: var(--text-primary);
 }

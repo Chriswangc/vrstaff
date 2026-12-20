@@ -191,7 +191,7 @@ packs/equipment_ops/
   - 系统：审计与观测 `observability` / 设置 `settings`（内嵌拓展 `extensions` 与管理 `admin`）
 - **单主题 + token 管线**：`styles/tokens.css` → `scripts/gen-tokens.mjs` → `theme/tokens.gen.ts` →
   `theme/antdTheme.ts`；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）。
-  主色青绿 `#0D7480`（design-taste `cool-white-slate` + `instrument` 字体）；语义色（风险四级/agent 紫）不动。
+  主色品牌蓝 `#1769E0`（DocCRM 对齐：淡蓝白纸面 + Noto Sans SC；语义色 = TDesign 默认调色板，agent 紫与检索青是自有强调色）。
 - 抽屉外壳 `AppDrawer.tsx`（非模态）；演示数据 `DemoBadge` 角标（守卫 `demoBadgeGuard`）；
   登录页 `LoginPage.tsx`（左对齐卡片、可见 `<label>`、单焦点环）。
 - 前端全量重构后旧的虚拟办公室 / 双模块切换 / 自定义工作流 / 员工工作台组件已删除（`docs/archive/`）。

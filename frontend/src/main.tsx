@@ -1,6 +1,6 @@
 /**
  * VRstaff 前端入口
- * - ConfigProvider / XProvider: 中性灰单主题 (2026-10-29 双模块 IA 重塑)
+ * - ConfigProvider / XProvider: 浅色单主题 (DocCRM 对齐)
  * - AntApp: Modal/notification context (AntD v5 必需)
  *
  * ⭐ token 真相源 = tokens.css (经 gen-tokens.mjs 生成 theme/tokens.gen.ts
@@ -19,15 +19,11 @@ import { XProvider } from '@ant-design/x'
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
 // 自托管可变字体 (离线可跑, 无 CDN 依赖)
-// ⭐ S5 design-taste deal (`start.mjs css --palette cool-white-slate --type instrument`):
-//   显示/正文拉丁 = Instrument Sans (dealt type)，等宽 = DM Mono；
-//   CJK 仍由 Noto Sans SC (思源黑体) 兜底（Instrument Sans 无中文字形）。
-//   Inter / JetBrains Mono 保留为后备族（tokens.css 的 font stack 里跟在后面）。
-import '@fontsource-variable/instrument-sans'
+// ⭐ DocCRM 对齐 (2026-12-21): 正文与标题 = Noto Sans SC (思源黑体, 中英同一族);
+//   等宽 = DM Mono, JetBrains Mono 是后备族 (字体栈见 tokens.css 的 --font-*)。
+import '@fontsource-variable/noto-sans-sc'
 import '@fontsource/dm-mono/400.css'
 import '@fontsource/dm-mono/500.css'
-import '@fontsource-variable/inter'
-import '@fontsource-variable/noto-sans-sc'
 import '@fontsource-variable/jetbrains-mono'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'

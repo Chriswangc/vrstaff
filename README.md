@@ -7,7 +7,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
 [![Backend Tests](https://img.shields.io/badge/backend-3828%20passed-success)](./backend/tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend-839%20passed-success)](./frontend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-846%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
 
@@ -30,7 +30,7 @@ VRstaff 是一个面向**工业设备运维与故障处置**的智能体系统�
 
 - **单一声明式领域包**：`packs/equipment_ops/`（`pack.yaml` + `ontology.yaml` + `mechanism.yaml` + `data/catalog.yaml` + `knowledge/` + `eval/` + `tools/`）。换垂类只改包，零产品代码改动（领域字面量守卫零容忍）。
 - **四层之间依赖方向单向向下**（L4 → L3 → L2 → L1），由 `tests/test_layer_dependency_guard.py` 守着。
-- **`backend` 后端**测试共 后端 3828 条（L0 工业基线 3609 + L1~L5 教学 219），**前端**测试 前端 839 条（数字由 `scripts/dev/readme_test_counts.py` 生成，不手写）。
+- **`backend` 后端**测试共 后端 3828 条（L0 工业基线 3609 + L1~L5 教学 219），**前端**测试 前端 846 条（数字由 `scripts/dev/readme_test_counts.py` 生成，不手写）。
 
 ### 核心能力
 
@@ -144,12 +144,12 @@ cd backend && python -m alembic upgrade head  # 迁移（schema 唯一真相源�
 > 改了 token 忘了改这里 ⇒ `backend/tests/test_readme_frontend_truth_guard.py` 会红。
 
 - **单主题（浅色）**：`tokens.css` 是唯一真相源，`themeTokens.test.ts` 扫描禁值；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）
-- **冷灰白纸面 + 青绿主色**：应用底 `#F7F9FA` / 画布与卡片 `#FFFFFF` / 悬停面 `#ECF0F2` / 发丝边 `#E0E5E8` / 品牌主色 `#0D7480`（design-taste：`cool-white-slate` + `instrument` 字体）
-- **圆角档位** `2px / 6px / 8px / 12px`（控件 8 / 卡片 12）
-- **字号阶梯** `12px / 14px / 16px / 20px / 24px / 32px`；行高 1.5（正文）/ 1.3（标题）；动效刻度 `150ms / 200ms / 250ms`
-- **语义色不动**：风险四级 / Agent 紫 `#635B99` / 辅助青 `#379392`
+- **淡蓝白纸面 + 品牌蓝（DocCRM 对齐）**：页面底 `#F3F7FF` / 容器与卡片 `#FFFFFF` / 凹陷·悬停面 `#EDF2FA` / 发丝边 `#E8EEF8` / 品牌主色 `#1769E0`（动作按钮 hover/active 加深为 `#1458C0` / `#104793`；字体 Noto Sans SC）
+- **圆角三档** `5px / 5px / 9px / 16px`（标签 5 / 控件 9 / 卡片·弹窗 16）；页面留白 `24px 28px`
+- **字号阶梯** `12px / 14px / 16px / 24px / 28px`（KPI 数字 `--text-stat` 是 28px 的角色别名）；行高 1.5（正文）/ 1.3（标题）；动效刻度 `150ms / 200ms / 250ms`
+- **语义色 = TDesign 默认调色板**：图形档 `#2BA471` / `#E37318` / `#D54941`，文字档（`--success` / `--warning` / `--danger`）`#006C45` / `#954500` / `#AD352F`；Agent 紫 `#635B99` / 辅助青 `#379392` 是 VRstaff 自有强调色
 - **工作台单模块 IA**：`src/views.ts` 唯一导航真相源（运行：对话/任务台/审批中心；资产：设备台账/文档/图谱；语义：本体契约/对齐复核/机理规则/AO 初稿导入；系统：审计与观测/设置）；抽屉外壳 `AppDrawer.tsx`（非模态）；演示数据 `DemoBadge` 角标
-- **断点只允许 1200 / 768 / 480**；间距字面量只落刻度或登记例外；类名必须有规则且被用上（`breakpoints` / `uxv6SpacingGuard` / `orphanClassGuard` / `deadCssClassGuard` 守卫）
+- **断点只允许 1350 / 900 / 768 / 480**；间距字面量只落刻度（4 / 8 / 12 / 16 / 20 / 24 / 28 / 36 / 40 / 48 / 60 / 64）或登记例外；类名必须有规则且被用上（`breakpoints` / `uxv6SpacingGuard` / `orphanClassGuard` / `deadCssClassGuard` 守卫）
 
 ### 项目结构
 

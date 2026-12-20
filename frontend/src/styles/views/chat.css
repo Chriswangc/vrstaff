@@ -146,7 +146,7 @@
 
 .chat-empty-scroll {
   justify-content: center;
-  padding: var(--space-8) 0 var(--space-2);
+  padding: var(--space-7) 0 var(--space-2);
 }
 
 /* ChatWindow.tsx —— 空态欢迎语容器（F1: 限宽到 --chat-max-width 且内容
@@ -167,7 +167,7 @@
 /* ChatWindow.tsx */
 .chat-suggestions
 {
-  padding: 0 24px 32px;
+  padding: 0 24px 28px;
   max-width: var(--chat-max-width);
   margin: 0 auto;
   width: 100%;
@@ -587,7 +587,7 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
   box-shadow: var(--shadow-xs);
   transition: background-color var(--motion-fast) ease,
               border-color var(--motion-fast) ease,
@@ -642,7 +642,7 @@
 .chat-empty-welcome {
   flex: 0 0 auto;
   align-items: center;
-  padding: 0 24px 32px;
+  padding: 0 24px 28px;
   margin-top: 0;
 }
 
@@ -659,7 +659,7 @@
   margin: 0 0 var(--space-2);
   color: var(--text-primary);
   font-family: var(--font-display);
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
   font-weight: var(--weight-display);
   line-height: var(--leading-display);
 }
@@ -697,12 +697,12 @@
 }
 
 .ant-sender .ant-sender-actions-btn.ant-btn:hover {
-  background: var(--brand-hover);
+  background: var(--brand-active);
   color: var(--text-inverse);
 }
 
 .ant-sender .ant-sender-actions-btn.ant-btn:active {
-  background: var(--brand-active);
+  background: var(--brand-pressed);
   color: var(--text-inverse);
 }
 

@@ -11,15 +11,16 @@
  *   之后只剩一档 —— 但**断言本身一条都不许少**: 少一档不是"简化",
  *   是把"灰一点就看不见"这个失败模式又放回来了。
  *
- * 品牌色的 AA 化取舍 (记录在案, 别当缺陷改):
- *   · brief 次要文字 #62727B 在 bg-hover 面上只有 4.39:1 (差 AA 一线),
- *     取同色相加深一档 #56636D;
- *   · brief 占位 #909CA6 只能作 disabled/占位 (WCAG 豁免), 落在
- *     --text-disabled;
- *   · 浅青 #379392 (brief 辅助色1) 白底 ≈2.9:1 —— **只作图形/大字/soft 底**,
+ * AA 化取舍 (记录在案, 别当缺陷改; 2026-12-21 按 DocCRM 对齐重算):
+ *   · DocCRM 次要文字 #64748B 在页面底 #F3F7FF 上只有 4.43:1、凹陷面 4.23:1,
+ *     取同色相加深一档 #5B6B82 (第三档 #5E6E84);
+ *   · DocCRM 禁用 #9AA7B8 只能作 disabled/占位 (WCAG 豁免), 落在 --text-disabled;
+ *   · 浅青 #379392 (VRstaff 检索青) 白底 ≈2.9:1 —— **只作图形/大字/soft 底**,
  *     文字用途一律走 --accent-cyan (本文件钉死这条分界);
- *   · ⭐ 风险四级 (#48A878/#D49048/#D1604A/#757575) 是**图形档**,
- *     白底只有 2.4~2.9:1 —— 文字用途一律走同色相加深的 --risk-*-text 档。
+ *   · 品牌浅一档 --brand-hover #168CE6 放白字只有 3.5:1 —— 只作图形 (边框/图标),
+ *     带文字的动作面走加深的 --brand-active / --brand-pressed;
+ *   · ⭐ 语义色图形档 (TDesign -5: #2BA471/#E37318/#D54941) 白底 3.1~4.3:1,
+ *     文字用途一律走同色相加深的 -7 档 (--risk-*-text = --success/--warning/--danger)。
  *
  * 豁免: --text-disabled (禁用态按 WCAG 本就豁免对比度要求)。
  */
@@ -146,20 +147,52 @@ describe('文字 token 对比度 (WCAG AA 4.5:1)', () => {
     }
   })
 
-  it('画布色保持中性偏冷, 不做有色相的"氛围底"、不带紫调', () => {
-    const SAT_MAX = 0.4
+  it('表面色是「近白的冷调淡蓝」: 着色强度 ≤ 6%、色相在冷区、不带紫调', () => {
+    // ⭐ 2026-12-21 DocCRM 对齐: 页面底 #F3F7FF 是**淡蓝白** (DocCRM 同款),
+    //   旧口径「中性灰、不做氛围底」随之改为「着色强度有上限」。
+    //   ⚠️ 不能用 HSL 饱和度来量: 近白色调的相对饱和度天然接近 1.0
+    //   (#F3F7FF 的 S=100%), 量不出"淡" —— 这里量的是**着色强度**
+    //   (max−min / 255): 6% 意味着最深通道与最浅通道只差约 15 级。
+    const TINT_MAX = 0.06
+    const tint = (hex: string) => {
+      const [r, g, b] = hexToRgb(hex)
+      return (Math.max(r, g, b) - Math.min(r, g, b)) / 255
+    }
+    // 量具自检: 它看得见"淡"与"浓"
+    expect(tint('#F3F7FF')).toBeCloseTo(12 / 255, 5)
+    expect(tint('#FFFFFF')).toBe(0)
+    expect(tint('#DBEAFE')).toBeGreaterThan(TINT_MAX)
     for (const n of ['bg-app', 'bg-canvas', 'bg-subtle', 'bg-hover']) {
       const hex = token(n)
-      expect(saturation(hex), `--${n}=${hex} 饱和度过高`).toBeLessThanOrEqual(SAT_MAX)
+      expect(tint(hex), `--${n}=${hex} 着色过浓`).toBeLessThanOrEqual(TINT_MAX)
       const h = hue(hex)
       if (h > 0) {
-        expect(h, `--${n}=${hex} 色相不在冷区`).toBeGreaterThanOrEqual(180)
-        expect(h, `--${n}=${hex} 色相不在冷区`).toBeLessThanOrEqual(260)
-        expect(
-          !(h >= 255 && h <= 305 && saturation(hex) > 0.1),
-          `--${n}=${hex} 落在紫调带`,
-        ).toBe(true)
+        expect(h, `--${n}=${hex} 色相不在冷区`).toBeGreaterThanOrEqual(200)
+        expect(h, `--${n}=${hex} 色相不在冷区`).toBeLessThanOrEqual(240)
+        expect(!(h >= 255 && h <= 305), `--${n}=${hex} 落在紫调带`).toBe(true)
       }
+    }
+  })
+
+  it('动作面: 白字在 --brand / --brand-active / --brand-pressed 上 ≥ 4.5:1; --brand-hover 只作图形', () => {
+    for (const name of ['brand', 'brand-active', 'brand-pressed']) {
+      expect(contrast('#FFFFFF', token(name)), `白字 on --${name}`).toBeGreaterThanOrEqual(4.5)
+    }
+    // 分界: 浅一档放白字不达标 ⇒ 它不能被当成按钮底 (antdTheme 的映射由 themeTokens 守卫钉住)
+    expect(contrast('#FFFFFF', token('brand-hover'))).toBeLessThan(4.5)
+  })
+
+  it('--success/--warning/--danger 直接作小字用 ⇒ 在面板底 ≥ 4.5:1 (不只是图形档的 3:1)', () => {
+    for (const name of ['success', 'warning', 'danger']) {
+      const ratio = contrast(token(name), token('bg-canvas'))
+      expect(ratio, `--${name} on bg-canvas 只有 ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('语义色图形档 (TDesign -5) 过 3:1 的图形下限, 且仍低于 4.5:1 (图形/文字分界不失效)', () => {
+    for (const name of ['risk-safe', 'risk-review', 'risk-warn']) {
+      const ratio = contrast(token(name), token('bg-canvas'))
+      expect(ratio, `--${name} 图形档在白底只有 ${ratio.toFixed(2)}:1, 低于 3:1`).toBeGreaterThanOrEqual(3)
     }
   })
 })
@@ -178,6 +211,21 @@ describe('语义色的 AA 化分界 (钉死, 别当缺陷改)', () => {
         contrast(token(name), token('bg-canvas')),
         `--${name} 图形档在白底过 4.5:1 ⇒ 它就可以被当文字色用了 (分界失效)`,
       ).toBeLessThan(4.5)
+    }
+  })
+
+  it('语义色文字档在**各自的浅底**上也过 4.5:1 (SemanticTag = 文字 + 浅底成对出现)', () => {
+    const pairs: Array<[string, string]> = [
+      ['success', 'success-soft'],
+      ['warning', 'warning-soft'],
+      ['danger', 'danger-soft'],
+      ['risk-safe-text', 'success-soft'],
+      ['risk-review-text', 'warning-soft'],
+      ['risk-warn-text', 'danger-soft'],
+    ]
+    for (const [fg, bg] of pairs) {
+      const ratio = contrast(token(fg), token(bg))
+      expect(ratio, `--${fg} on --${bg} 只有 ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5)
     }
   })
 

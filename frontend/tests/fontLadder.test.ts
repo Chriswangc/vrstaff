@@ -3,14 +3,13 @@
  * fontLadder.test.ts — 字号阶梯 / 行高 / 动效刻度守卫
  * ============================================================
  *
- * ⭐⭐ 本文件守的是 **TEAM.md §3 前端美观第 2 条**(部门红线):
- *   「固定 12/14/16/20/24/32」「行高 1.5(正文)/1.3(标题)」
- *   「动效 150–250ms」。
+ * ⭐⭐ 本文件守的是三条刻度 (样式层只许引用 token, 不许写字面量):
+ *   「字号阶梯 12/14/16/24/28 (DocCRM)」「行高 1.5(正文)/1.3(标题)」「动效 150–250ms」。
  *
- * ⭐ 此前项目的阶梯是 11/12/13/14/16/20/24/28/32 —— 11px 与 13px 两档
- *   让"区块标题 13px / 卡片标题 12px / 描述 11px"只差 1–2px ⇒ **层级塌陷**
- *   (设计侧实测: 主管页 11px 中文 31 处)。本批 (2026-11-19 UX-v2) 把它
- *   收敛到部门红线, 并新增 **--text-table** (12px) 给密集表格保密度。
+ * ⭐ 2026-12-21 DocCRM 对齐: 阶梯由 12/14/16/20/24/32 收成 12/14/16/24/28 ——
+ *   20px 档并入 16 (区块标题)、32px 档并入 28 (KPI 数字 / 主标题)。
+ *   --text-2xl 随之退役; --text-stat 保留为 KPI 数字的**角色别名** (与 xl 同为 28)。
+ *   --text-table (12px) 是表格专用档, 给密集表格保密度。
  *
  * ⚠️ 本文件是**样式层的**守卫; token 的**唯一出处**仍是 tokens.css,
  *   生成物 tokens.gen.ts 由 tests/tokensGenSync.test.ts 逐字比对。
@@ -48,25 +47,22 @@ function cssFiles(dir: string): string[] {
 
 const ALL_CSS = cssFiles(STYLES)
 
-describe('⭐⭐ 字号阶梯 (TEAM.md §3-2: 12/14/16/20/24/32)', () => {
-  it('阶梯就是 12/14/16/20/24/32 —— 11px 与 13px 已退出', () => {
+describe('⭐⭐ 字号阶梯 (DocCRM: 12/14/16/24/28)', () => {
+  it('阶梯就是 12/14/16/24/28 —— 11 / 13 / 20 / 32 已退出', () => {
     expect(token('text-xs')).toBe('12px')
     expect(token('text-sm')).toBe('12px')
     expect(token('text-base')).toBe('14px')
     expect(token('text-md')).toBe('16px')
-    expect(token('text-lg')).toBe('20px')
-    expect(token('text-xl')).toBe('24px')
-    expect(token('text-2xl')).toBe('32px')
-    // ⭐ 2026-11-20 批次 UX-v5 (PRD F-13-b): --text-3xl 已删 ——
-    //   它与 --text-2xl 同值 (32px) 且零引用 ⇒ 阶梯里没有"第三档 32px"。
-    expect(
-      ROOT_BLOCK.includes('--text-3xl:'),
-      'tokens.css 里不该再有 --text-3xl (与 --text-2xl 同值且零引用)',
-    ).toBe(false)
+    expect(token('text-lg')).toBe('24px')
+    expect(token('text-xl')).toBe('28px')
+    // 阶梯封顶 28: 谁把 32px 的 --text-2xl / --text-3xl 请回来, 这条立刻红
+    expect(ROOT_BLOCK.includes('--text-2xl:'), 'tokens.css 里不该再有 --text-2xl (32px 档已并入 28)').toBe(false)
+    expect(ROOT_BLOCK.includes('--text-3xl:'), 'tokens.css 里不该再有 --text-3xl').toBe(false)
   })
 
-  it('⭐ KPI 数字 28 → 32 (并入 --text-2xl 那一档)', () => {
-    expect(token('text-stat')).toBe('32px')
+  it('⭐ KPI 数字 --text-stat = 28px (角色别名, 与 --text-xl 同档)', () => {
+    expect(token('text-stat')).toBe('28px')
+    expect(token('text-stat')).toBe(token('text-xl'))
   })
 
   it('⭐⭐ 新增 --text-table (12px): 表格与正文的密度差是**故意的**', () => {

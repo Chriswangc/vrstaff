@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * theme/antdTheme.ts — AntD/X 主题配置 (中性灰单主题)
+ * theme/antdTheme.ts — AntD/X 主题配置 (浅色单主题 · DocCRM 对齐)
  * ============================================================
  *
  * ⭐ 2026-10-29 双模块 IA 重塑: 从「按 mode 的工厂」回到**单一配置**。
@@ -98,7 +98,7 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     headerBg: t.bgCanvas,
     footerBg: t.bgCanvas,
     titleColor: t.textPrimary,
-    titleFontSize: px(t.textXl),
+    titleFontSize: px(t.textMd),
     modalCloseIconColor: t.textSecondary,
     modalCloseIconHoverColor: t.textPrimary,
   },
@@ -160,10 +160,10 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     paddingBlock: px(t.space1),
   },
   Button: {
-    /* ⭐ 2026-12-12 · macOS Vibrancy 按钮规范:
-         primary   = 实心深灰面 / 浅色字 (参考 bg-surface + text-white/90),
-                     hover 提亮一档, active 由样式层 opacity:0.8 表达;
-         secondary = 实底 + 1px 发丝边 + hover 凹陷面 (参考描边变体);
+    /* ⭐ DocCRM 对齐 (2026-12-21) · 动作按钮规范 (对应 --crm-brand-action-*):
+         primary   = 实心品牌蓝 / 白字, hover 与 active **加深**一档
+                     (--brand-hover 是调色板的浅一档, 白字只有 3.5:1 ⇒ 不作按钮底);
+         secondary = 实底 + 1px 发丝边 + hover 凹陷面;
          两种都不带阴影/渐变 (primaryShadow/defaultShadow = none)。
        ⚠️ 种子色必须字面量取自 tokens.gen —— 传 var() 会打断派色计算。 */
     primaryShadow: 'none',
@@ -171,8 +171,8 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     fontWeight: 500,
     primaryBg: t.brand,
     primaryColor: t.textInverse,
-    primaryHoverBg: t.brandHover,
-    primaryActiveBg: t.brandActive,
+    primaryHoverBg: t.brandActive,
+    primaryActiveBg: t.brandPressed,
     defaultBg: t.bgCanvas,
     defaultColor: t.textPrimary,
     defaultBorderColor: t.borderDefault,
@@ -190,7 +190,7 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
   Alert: {
     defaultPadding: `${t.space2} ${t.space3}`,
     withDescriptionPadding: t.space3,
-    withDescriptionIconSize: px(t.textLg),
+    withDescriptionIconSize: px(t.space5),
   },
   Avatar: {
     containerSize: 32,
@@ -201,7 +201,7 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     textFontSizeLG: px(t.textBase),
     iconFontSize: px(t.textBase),
     iconFontSizeSM: px(t.textSm),
-    iconFontSizeLG: px(t.textLg),
+    iconFontSizeLG: px(t.textMd),
     groupBorderColor: t.borderDefault,
   },
   Badge: {
@@ -232,7 +232,7 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     labelColor: t.textSecondary,
     labelRequiredMarkColor: t.danger,
     labelFontSize: px(t.textBase),
-    labelHeight: px(t.textLg),
+    labelHeight: px(t.space5),
     labelColonMarginInlineStart: px(t.space2),
     labelColonMarginInlineEnd: px(t.space2),
     itemMarginBottom: px(t.space4),
@@ -280,7 +280,7 @@ export const ANTD_COMPONENT_TOKEN_MAP = {
     trackHeight: px(t.space5),
     trackHeightSM: px(t.space4),
     trackMinWidth: px(t.space10),
-    trackMinWidthSM: px(t.space8),
+    trackMinWidthSM: px(t.space7),
     trackPadding: 2,
     handleBg: t.bgCanvas,
     handleShadow: 'none',
@@ -344,32 +344,40 @@ export const ANTD_COMPONENTS_WITHOUT_TOKENS: Record<string, string> = {
 export function buildThemeConfig(): ThemeConfig {
   return {
     token: {
-      // 近黑冷灰主色 (2026-10-29); 白字 ≈11:1
+      // 品牌蓝 #1769E0 (白字 5.08:1); 链接取加深的 --brand-text (DocCRM 同款)
       colorPrimary: t.brand,
-      colorLink: t.brand,
+      colorLink: t.brandText,
       colorInfo: t.brand,
+      // 状态色取**文字档** (全仓直接作小字用; 图形档在 --risk-*)
       colorSuccess: t.success,
       colorWarning: t.warning,
       colorError: t.danger,
+      // 控件描边 (colorBorder) 比发丝边 (colorBorderSecondary) 深一档:
+      // 输入框 / 勾选框的边界才看得见, 表格线 / 卡片 / 分隔线仍是发丝边
+      colorBorder: t.borderStrong,
+      colorBorderSecondary: t.borderDefault,
 
       colorTextBase: t.textPrimary,
       // 实心主色面上的文字
       colorTextLightSolid: t.textInverse,
 
       fontFamily: t.fontBody,
+      // 阶梯 12/14/16/24/28 (DocCRM): antd 的「大号」档落在 16 (区块标题),
+      // 24 给标题, 28 给数字 / 主标题
       fontSize: px(t.textBase),
-      fontSizeLG: px(t.textLg),
-      fontSizeXL: px(t.textXl),
-      fontSizeHeading1: px(t.text2xl),
-      fontSizeHeading2: px(t.textXl),
-      fontSizeHeading3: px(t.textLg),
+      fontSizeLG: px(t.textMd),
+      fontSizeXL: px(t.textLg),
+      fontSizeHeading1: px(t.textXl),
+      fontSizeHeading2: px(t.textLg),
+      fontSizeHeading3: px(t.textMd),
 
-      // 圆角: 控件 8px / 卡片 12px (2026-10-29 放宽)
+      // 圆角: 控件 9px / 卡片·弹窗 16px / 小徽章 5px (DocCRM)
       borderRadius: px(t.radiusMd),
       borderRadiusLG: px(t.radiusLg),
       borderRadiusSM: px(t.radiusSm),
 
-      controlHeight: 32,
+      // 控件高度: 中 36 / 大 40 (DocCRM 的 --td-comp-size-m / -l)
+      controlHeight: 36,
       controlHeightSM: 24,
       controlHeightLG: 40,
 
