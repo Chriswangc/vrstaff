@@ -1167,6 +1167,14 @@ skip 不等于通过；数字必须是实测产物。
 - `test_admin_audit_writes.py` 真库验证角色/团队创建留下 `admin.role.create` / `admin.team.create`；
   既有管理 API/RBAC 回归 58 条通过；M07 标已实现。
 
+**轮次 14 · 全量后端回归清障（2026-12-21）**
+
+- 全量 `pytest tests/` 首次完整跑完：3880 passed / 8 failed / 6 skipped（1747.75s）。8 项均定位并修复：
+  argon2 发行名别名、M08 工具从包声明读取 server/脚本（去领域字面量）、Neo4j Result 改 `.data()`、
+  OpenAPI 导出器改 `write_bytes`、变异矩阵冻结台账重生成、观测快照改用 35 页真实守卫标题。
+- 8 项对应守卫 + M08 手动作用域共 39 条定向回归全绿；生成物、预算、738 条锚点均通过。
+  修复后尚未再次整体重跑 3880+ 全量（避免把定向证据冒充全量复跑）。
+
 ---
 
 ## 十四、补充说明（Further Notes）
