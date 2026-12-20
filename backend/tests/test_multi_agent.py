@@ -610,7 +610,7 @@ class TestRunSubagentTrace:
 
 class TestAgentsRosterApi:
     def test_roster_and_capabilities_are_pack_derived(self):
-        from app.api import tasks as tasks_api
+        from app.modules.tasks import router as tasks_api
 
         payload = tasks_api.list_agents(user=None)
         assert payload["supervisor"] == "ops_lead"

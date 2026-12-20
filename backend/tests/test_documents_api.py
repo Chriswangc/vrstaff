@@ -36,7 +36,7 @@ def auth_client(temp_db):
     from app.main import app
     # P0-09 防护: upload 端点会启动 run_ingest daemon 线程 (真实库/跨测试污染),
     # 文档 API 测试不测 ingest 本体 → 统一 mock 掉
-    with patch("app.api.documents.run_ingest"), \
+    with patch("app.modules.documents.router.run_ingest"), \
          patch("app.knowledge.ingestion.ingest.run_ingest"):
         client = TestClient(app)
         admin_api._ensure_tables()
@@ -110,7 +110,7 @@ def test_upload_valid_md_returns_doc_id(auth_client):
     """合法 .md 上传返回 doc_id + processing 状态."""
     client, headers = auth_client
     # patch run_ingest 让 background thread 不真的跑
-    with patch("app.api.documents.run_ingest") as mock_ingest:
+    with patch("app.modules.documents.router.run_ingest") as mock_ingest:
         r = client.post(
             "/api/documents/upload",
             files={"file": ("test.md", b"# Hello", "text/markdown")},
@@ -126,7 +126,7 @@ def test_upload_valid_md_returns_doc_id(auth_client):
 def test_upload_valid_txt(auth_client):
     """.txt 也接受."""
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         r = client.post(
             "/api/documents/upload",
             files={"file": ("note.txt", b"hello", "text/plain")},
@@ -167,7 +167,7 @@ def test_list_documents_empty(auth_client):
 def test_list_documents_after_upload(auth_client):
     """上传后再 list 应该看到."""
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         client.post(
             "/api/documents/upload",
             files={"file": ("a.md", b"# A", "text/markdown")},
@@ -191,7 +191,7 @@ def test_get_document_not_found(auth_client):
 
 def test_get_document_existing(auth_client):
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         up = client.post(
             "/api/documents/upload",
             files={"file": ("g.md", b"# G", "text/markdown")},
@@ -216,7 +216,7 @@ def test_delete_document_not_found(auth_client):
 def test_delete_processing_blocked(auth_client):
     """正在 processing 的文档删除返回 409."""
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         up = client.post(
             "/api/documents/upload",
             files={"file": ("p.md", b"# P", "text/markdown")},
@@ -245,7 +245,7 @@ def test_update_permissions_404_on_missing(auth_client):
 
 def test_update_permissions_invalid_security_level(auth_client):
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         up = client.post(
             "/api/documents/upload",
             files={"file": ("q.md", b"# Q", "text/markdown")},
@@ -265,7 +265,7 @@ def test_update_permissions_invalid_security_level(auth_client):
 
 def test_update_permissions_invalid_doc_status(auth_client):
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         up = client.post(
             "/api/documents/upload",
             files={"file": ("r.md", b"# R", "text/markdown")},
@@ -284,7 +284,7 @@ def test_update_permissions_invalid_doc_status(auth_client):
 
 def test_update_permissions_empty_team_id(auth_client):
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         up = client.post(
             "/api/documents/upload",
             files={"file": ("s.md", b"# S", "text/markdown")},
@@ -303,7 +303,7 @@ def test_update_permissions_empty_team_id(auth_client):
 
 def test_update_permissions_success(auth_client):
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         up = client.post(
             "/api/documents/upload",
             files={"file": ("t.md", b"# T", "text/markdown")},
@@ -332,7 +332,7 @@ def test_update_permissions_success(auth_client):
 
 def _upload(auth_client, name="x.md"):
     client, headers = auth_client
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         up = client.post(
             "/api/documents/upload",
             files={"file": (name, b"# X", "text/markdown")},
@@ -388,7 +388,7 @@ def test_upload_allowed_for_doc_write_role(auth_client):
     assert editor.has_permission("doc:write") and not editor.has_permission("doc:delete:any")
     app.dependency_overrides[get_current_user] = lambda: editor
     try:
-        with patch("app.api.documents.run_ingest"):
+        with patch("app.modules.documents.router.run_ingest"):
             r = client.post(
                 "/api/documents/upload",
                 files={"file": ("e.md", b"# E", "text/markdown")},
@@ -452,7 +452,7 @@ def test_update_permissions_with_nothing_to_change_leaves_the_graph_alone(auth_c
 # ============================================================
 # read_deny_user 解析器 (读取侧, 唯一实现在 permissions.row_adapter)
 # ============================================================
-# ⚠️ 这组测试原先 import 的是 `app.api.documents.json_loads` —— 那个逐字重复的
+# ⚠️ 这组测试原先 import 的是 `app.modules.documents.router.json_loads` —— 那个逐字重复的
 #   本地实现已删除, 5 份实现收成 1 份(ADR-0003)。断言全部保留, 只改 import。
 
 def test_json_loads_none_returns_empty():

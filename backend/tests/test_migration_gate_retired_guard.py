@@ -152,7 +152,7 @@ class TestBackendGateIsGone:
     def test_chat_and_tasks_routers_use_default_route(self):
         """这两个 router 当年挂过闸门 ⇒ 现在必须回到默认路由类。"""
         from app.api import chat as chat_api
-        from app.api import tasks as tasks_api
+        from app.modules.tasks import router as tasks_api
         from fastapi.routing import APIRoute
 
         for name, mod in (("chat", chat_api), ("tasks", tasks_api)):

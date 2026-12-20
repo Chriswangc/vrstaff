@@ -7250,7 +7250,7 @@ def _now() -> datetime:
         (
             # ⭐ 后端: 兜底 stats 形状不含窗口 ⇒ 两个端点字段集不一致。
             r"[8-P] 兜底 stats 形状不含窗口(两个端点字段集不一致)",
-            BACKEND_ROOT / "app" / "api" / "tasks.py",
+            BACKEND_ROOT / "app" / "modules" / "tasks" / "router.py",
             r'^([ \t]+)"window_days": EMPLOYEE_STATS_WINDOW_DAYS,\r?$',
             r'\1"window_days_removed": EMPLOYEE_STATS_WINDOW_DAYS,  # 变异: 兜底形状不含窗口',
             ["tests/test_promise_honesty.py"],

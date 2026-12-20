@@ -324,7 +324,7 @@ class TestDashboardDocCount:
         )
 
         import app.modules.dashboard.router as dash
-        from app.api import documents as documents_api
+        from app.modules.documents import router as documents_api
 
         class _U:
             id = uid

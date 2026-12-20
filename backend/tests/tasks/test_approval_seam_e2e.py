@@ -264,7 +264,7 @@ class TestApprovalRoundTrip:
         这是 UI 上"员工忙碌灯"的数据来源。若名册不跟着变, 用户会看到
         一排永远"空闲"的员工, 而他们明明手上有活。
         """
-        from app.api.tasks import _agent_task_stats
+        from app.modules.tasks.router import _agent_task_stats
 
         # fixture 建的任务本身就是非终态 → 此刻就该计入 active
         stats = _agent_task_stats()

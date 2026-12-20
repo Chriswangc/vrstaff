@@ -11,6 +11,7 @@ from app.modules.crm.ai_router import router as crm_ai_router
 from app.modules.crm.router import router as crm_router
 from app.modules.customer_ops.router import router as customer_ops_router
 from app.modules.dashboard.router import router as dashboard_router
+from app.modules.documents.router import router as documents_router
 from app.modules.extensions.router import router as extensions_router
 from app.modules.feedback.router import router as feedback_router
 from app.modules.finance.router import router as finance_router
@@ -24,6 +25,7 @@ from app.modules.ops.router import router as ops_router
 from app.modules.profile.router import router as profile_router
 from app.modules.rbac.router import router as data_scope_router
 from app.modules.settings.router import router as settings_router
+from app.modules.tasks.router import router as tasks_router
 from app.modules.traces.router import router as traces_router
 from app.modules.workspace.router import router as workspace_router
 
@@ -53,4 +55,6 @@ def module_routers() -> list:
         ontology_contract_router,
         extensions_router,
         dashboard_router,
+        documents_router,
+        tasks_router,
     ]

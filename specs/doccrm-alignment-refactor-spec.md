@@ -989,7 +989,7 @@ skip 不等于通过；数字必须是实测产物。
 | M17 `graph-sync` | S8 | 已实现（事务 outbox/立即排空/重试/重建/对账） | — |
 | M18 `analytics` | S8 | 已实现（统一看板/漏斗/视角收窄/CRM 指标） | — |
 | M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
-| M20 `legacy-migration` | S9 | 实现中（已迁 10/15；余 admin/chat/conversation/documents/tasks） | — |
+| M20 `legacy-migration` | S9 | 实现中（已迁 12/15；余 admin/chat/conversation） | — |
 | M21 `finish` | S10 | 未开始 | — |
 
 ### 13.2 逐轮进度
@@ -1198,6 +1198,13 @@ skip 不等于通过；数字必须是实测产物。
   main 不再直接 import/include，测试与脚本引用同步迁移。
 - 四组回归 + 分层 / OpenAPI 分别通过（ontology 28、graph 24、extensions 53、dashboard 32）。
   M20 已迁 10/15，仅剩 admin/chat/conversation/documents/tasks 五个大模块。
+
+**轮次 18 · M20 documents/tasks 迁移（2026-12-21）**
+
+- `documents → modules/documents/router.py`、`tasks → modules/tasks/router.py`，main 去除直接挂载，
+  测试/脚本 patch 路径与 import 同步迁移。
+- documents 相关回归 64 条通过；tasks/审批/诚实计数/分层/OpenAPI 相关回归 65 条通过。
+  M20 已迁 12/15，仅剩 admin/chat/conversation 三个大模块。
 
 ---
 

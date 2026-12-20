@@ -111,11 +111,14 @@ def upload_document(
     file_path = save_original_file(doc_id, filename, content)
     if file_path:
         from app.knowledge.ingestion.ingest import _update_doc
+
         _update_doc(doc_id, file_path=file_path)
 
     t = threading.Thread(
-        target=run_ingest, args=(doc_id, filename, content),
-        daemon=True, name=f"ingest-{doc_id}",
+        target=run_ingest,
+        args=(doc_id, filename, content),
+        daemon=True,
+        name=f"ingest-{doc_id}",
     )
     t.start()
 
@@ -132,10 +135,7 @@ def get_documents(user: UserContext = Depends(get_current_user)):
     user_dict = _user_to_dict(user)
     # 投影由 permissions.row_adapter 独占: doc_status→status 的重命名曾在此
     # 与另外 4 处逐字手写, 漏改任一处的后果是"草稿静默变可见"(ADR-0003)。
-    doc_dicts = [
-        to_checkable_doc(d, context="api/documents.py:get_documents")
-        for d in all_docs
-    ]
+    doc_dicts = [to_checkable_doc(d, context="api/documents.py:get_documents") for d in all_docs]
     permitted_ids = set(compute_permitted_doc_ids(doc_dicts, user_dict))
     return {"documents": [d for d in all_docs if d["id"] in permitted_ids]}
 
@@ -151,6 +151,7 @@ def get_document_api(
         raise HTTPException(404, "文档不存在")
     doc_perm = to_checkable_doc(doc, context="api/documents.py:get_document_api")
     from app.permissions.checker import check_document_permission
+
     allowed, _ = check_document_permission(doc_perm, _user_to_dict(user))
     if not allowed:
         raise HTTPException(404, "文档不存在")
@@ -195,8 +196,7 @@ def remove_document(
 # 否则浏览器会当成未知二进制触发下载而不是内嵌预览。
 _CONTENT_TYPES = {
     "pdf": "application/pdf",
-    "docx": ("application/vnd.openxmlformats-officedocument"
-             ".wordprocessingml.document"),
+    "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     "markdown": "text/markdown; charset=utf-8",
     "text": "text/plain; charset=utf-8",
 }
@@ -300,22 +300,19 @@ def preview_document(doc_id: str, user: UserContext = Depends(get_current_user))
     file_type = doc.get("type", "")
 
     if file_type == "pdf":
-        raise HTTPException(
-            400, "PDF 请使用 /file 端点预览 (浏览器原生查看器)"
-        )
+        raise HTTPException(400, "PDF 请使用 /file 端点预览 (浏览器原生查看器)")
 
     raw = path.read_bytes()
 
     if file_type == "docx":
         from app.knowledge.ingestion.docx_to_html import docx_to_html
+
         try:
             html_body = docx_to_html(raw)
         except Exception as e:
             # `from e`: 保留原始异常链。转换失败要能追到具体是哪一步坏的
             # (zip 解包? 样式引用? 表格?), 只留一句"转换失败"等于把线索丢掉
-            raise HTTPException(
-                500, f"Word 文档转换失败: {type(e).__name__}: {e}"
-            ) from e
+            raise HTTPException(500, f"Word 文档转换失败: {type(e).__name__}: {e}") from e
         return Response(
             content=html_body,
             media_type="text/html; charset=utf-8",
@@ -334,8 +331,10 @@ def preview_document(doc_id: str, user: UserContext = Depends(get_current_user))
 # 文档权限管理 (PUT /api/documents/{id}/permissions)
 # ============================================================
 
+
 class PermissionsUpdate(BaseModel):
     """权限字段更新请求体."""
+
     is_public: bool | None = None
     security_level: str | None = None  # public/internal/confidential
     doc_status: str | None = None  # draft/published/archived
@@ -375,6 +374,7 @@ def update_document_permissions(
         updates["doc_status"] = req.doc_status
     if req.read_deny_user is not None:
         import json as _json
+
         updates["read_deny_user"] = _json.dumps(req.read_deny_user, ensure_ascii=False)
     if req.team_id is not None:
         if not req.team_id.strip():
@@ -382,6 +382,7 @@ def update_document_permissions(
         updates["team_id"] = req.team_id.strip()
     if updates:
         from app.knowledge.ingestion.ingest import _update_doc, sync_document_permission_stores
+
         _update_doc(doc_id, **updates)
         # ⭐ SQLite 是定义层, 但图谱里的 Document 节点自带一份权限标签 (AGENTS.md #8):
         #   只写 SQLite ⇒ 图谱页/抽屉的黑名单判定读的是旧值。同步失败不回滚 SQLite

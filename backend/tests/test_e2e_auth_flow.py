@@ -44,7 +44,7 @@ def app_client(temp_db):
     from app.api import admin as admin_api
     from app.modules.auth import router as auth_api
     from app.api import conversation as conversation_api
-    from app.api import documents as documents_api
+    from app.modules.documents import router as documents_api
     conversation_api._db_initialized = False
 
     app = FastAPI()

@@ -104,7 +104,7 @@ def _pack_agent_ids() -> list[str]:
 
 def _agents_map() -> dict[str, dict]:
     """`/api/agents` 名册视图 —— 直接调端点函数(不走 HTTP)。"""
-    from app.api.tasks import list_agents
+    from app.modules.tasks.router import list_agents
 
     body = list_agents(user=None)
     return {a["agent_id"]: a for a in body["agents"]}

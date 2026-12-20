@@ -625,7 +625,7 @@ class TestTaskVerificationsEndpoint:
     def test_missing_task_returns_404(self):
         from fastapi import HTTPException
 
-        from app.api import tasks as tasks_api
+        from app.modules.tasks import router as tasks_api
 
         with pytest.raises(HTTPException) as exc:
             tasks_api.get_task_verifications("task_missing_xyz", user=None)
@@ -633,7 +633,7 @@ class TestTaskVerificationsEndpoint:
 
     def test_returns_events_newest_first(self):
         from app.agent.validation import post_check
-        from app.api import tasks as tasks_api
+        from app.modules.tasks import router as tasks_api
 
         task_id = _make_task(status="EXECUTING")
         first = post_check.record_verification_event(
@@ -657,7 +657,7 @@ class TestTaskVerificationsEndpoint:
         assert payload["verifications"][1]["verdict"] == "ok"
 
     def test_empty_task_returns_zero_total(self):
-        from app.api import tasks as tasks_api
+        from app.modules.tasks import router as tasks_api
 
         task_id = _make_task(status="PENDING")
         payload = tasks_api.get_task_verifications(task_id, user=None)

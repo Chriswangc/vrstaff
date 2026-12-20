@@ -32,15 +32,13 @@ LangChain/LangGraph 抽象映射:
 
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
-from app.api.deps import UserContext, get_current_user, require_permission
 from app.agent.tasks import repo
 from app.agent.tasks.approval import SelfApprovalError
+from app.api.deps import UserContext, get_current_user, require_permission
 
 # ⭐ 切片 4：迁移期结束 ⇒ **停用闸门机制彻底摘除**（规约切片表：切片 4 = 清理与收尾）。
 #   切片 1 的停用闸门（决策 71）曾把任务 / 审批 / 名册 / 办公室显式 503；
@@ -95,7 +93,7 @@ class CreateTaskRequest(BaseModel):
     conversation_id: str | None = None
 
     @model_validator(mode="after")
-    def _resolve_agent_id(self) -> "CreateTaskRequest":
+    def _resolve_agent_id(self) -> CreateTaskRequest:
         resolved = (self.employee_id or self.agent_id or "").strip()
         if not resolved:
             raise ValueError("必须提供 agent_id（或兼容字段 employee_id）")
@@ -349,7 +347,10 @@ def decide_approval(
 
             logging.getLogger(__name__).error(
                 "[approvals] 审批 %s 定案后恢复失败 task=%s: %s: %s",
-                approval_id, row.get("task_id"), type(exc).__name__, exc,
+                approval_id,
+                row.get("task_id"),
+                type(exc).__name__,
+                exc,
             )
             resume_summary["error"] = f"{type(exc).__name__}: {exc}"
 
@@ -465,9 +466,7 @@ async def trigger_hook(
 
     # ---- 验签(决策 39: 缺密钥 ⇒ 如实标注未验签, 不拒绝) ----
     raw = await request.body()
-    sig_status = verify_signature(
-        secret=webhook_secret(source), body=raw, signature=x_signature
-    )
+    sig_status = verify_signature(secret=webhook_secret(source), body=raw, signature=x_signature)
     if sig_status == INVALID:
         raise HTTPException(status_code=401, detail="签名校验失败")
 

@@ -915,17 +915,14 @@ async def health_live():
 
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import admin as admin_api
-from app.api import chat, conversation, documents
-from app.api import tasks as tasks_api
+from app.api import chat, conversation
 
 app.include_router(chat.router)
 app.include_router(conversation.router)
-app.include_router(documents.router)
 # ⚠️ `weknora` 路由已随切片 1.8-c 删除（规约切片 1 删除表：
 #    "WeKnora 与 API 扩展源、MCP 的检索源身份"）—— 留在这里会 import 失败。
 app.include_router(admin_api.router)
 # 数字员工任务域 (Slice 6): 任务 CRUD + 动作审计 + 审批中心
-app.include_router(tasks_api.router)
 # ⭐ L2 本体契约（运行时真相源）：读取 / 修订 / 对齐复核 / AO 离线初稿导入
 # ⭐ 运维工作台只读数据面：设备台账/详情 / 机理规则 / 审计账本与复核事件
 # 空态展示文案（欢迎语 + 快捷推荐词）—— 领域文案由 DomainProfile 下发,

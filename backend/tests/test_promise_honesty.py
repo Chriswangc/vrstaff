@@ -112,8 +112,8 @@ class TestEmployeeStatsCarryWindow:
     ⚠️⚠️ 切片 1: 名册(/api/employees)与办公室(/api/office)端点**已停用**
        (恒 503 + 迁移标记) ⇒ 本组**直接调统计函数**, 不走 HTTP:
          · `app.agent.tasks.repo.employee_task_stats()` —— **主路径**(有任务时走它)
-         · `app.api.tasks._office_stats()`           —— 办公室的统计入口
-         · `app.api.tasks._empty_agent_stats()`   —— **兜底形状**
+         · `app.modules.tasks.router._office_stats()`           —— 办公室的统计入口
+         · `app.modules.tasks.router._empty_agent_stats()`   —— **兜底形状**
        语义一条没减: 窗口必须随统计**一起**下发, 且兜底与主路径形状一致。
     """
 
@@ -154,7 +154,7 @@ class TestEmployeeStatsCarryWindow:
 
         # ⭐ 兜底形状(没有任何任务的那位员工)同样必须带窗口 ——
         #   否则"没活干的员工"看起来是对的, "有活干的员工"却是错的。
-        from app.api.tasks import _empty_agent_stats
+        from app.modules.tasks.router import _empty_agent_stats
 
         assert _empty_agent_stats()["window_days"] == EMPLOYEE_STATS_WINDOW_DAYS
 
@@ -201,7 +201,7 @@ class TestEmployeeStatsCarryWindow:
 
         ⚠️ 切片 1: 这里直接比两个**统计函数**的形状(不再走 HTTP 端点)。
         """
-        from app.api.tasks import _empty_agent_stats
+        from app.modules.tasks.router import _empty_agent_stats
         from app.agent.tasks import repo
 
         self._seed_one_task("it_support")

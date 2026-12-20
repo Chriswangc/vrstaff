@@ -66,7 +66,7 @@ def app_client(tmp_db_path):
     """
     from app.api import admin as admin_api
     from app.modules.auth import router as auth_api
-    from app.api import tasks as tasks_api
+    from app.modules.tasks import router as tasks_api
 
     app = FastAPI()
     app.include_router(auth_api.router)

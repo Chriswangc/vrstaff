@@ -49,7 +49,7 @@ def preview_client(tmp_db_path):
     from app.main import app
 
     pwd = "admin123456"
-    with patch("app.api.documents.run_ingest"), \
+    with patch("app.modules.documents.router.run_ingest"), \
          patch("app.knowledge.ingestion.ingest.run_ingest"):
         client = TestClient(app)
         admin_api._ensure_tables()
@@ -74,7 +74,7 @@ def preview_client(tmp_db_path):
 
 def _upload(client, headers, name, content, ctype="text/plain"):
     """上传并返回 doc_id (不跑真实导入)."""
-    with patch("app.api.documents.run_ingest"):
+    with patch("app.modules.documents.router.run_ingest"):
         r = client.post(
             "/api/documents/upload",
             files={"file": (name, content, ctype)},
@@ -432,8 +432,8 @@ class TestWriteFailureDegradation:
         #   api/documents.py 写的是 `from app.knowledge.ingestion.ingest import
         #   save_original_file`, 名字已绑到 documents 模块上。
         #   patch 源模块对它无效 (原实现就是这么跑通的, 断言却失败)。
-        with patch("app.api.documents.save_original_file", return_value=""):
-            with patch("app.api.documents.run_ingest"):
+        with patch("app.modules.documents.router.save_original_file", return_value=""):
+            with patch("app.modules.documents.router.run_ingest"):
                 r = client.post(
                     "/api/documents/upload",
                     files={"file": ("nofile.md", b"data", "text/plain")},
