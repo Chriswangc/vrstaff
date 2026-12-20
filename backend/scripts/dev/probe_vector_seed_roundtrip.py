@@ -40,7 +40,7 @@ def main() -> int:
     ensure_selector_loop_policy()
 
     try:
-        from app.api.dashboard import _faq_categories
+        from app.modules.dashboard.router import _faq_categories
         from app.packs.runtime import active_pack_id
         from app.knowledge.retrieval.vector_store import get_vector_store
         from app.storage.ports import COLLECTION_FAQS

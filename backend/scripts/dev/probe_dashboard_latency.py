@@ -39,7 +39,7 @@ def timed(label, fn):
 
 
 def main() -> int:
-    from app.api import dashboard as d
+    from app.modules.dashboard import router as d
 
     stats = timed("Neo4j 图谱统计", lambda: d._neo4j_stats().get("node_count"))
     # ⚠️ 2026-10-31 批次 8-T: _faq_categories 现在返回 (列表, 是否取到)。

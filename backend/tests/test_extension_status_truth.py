@@ -127,7 +127,7 @@ def test_status_vocabulary_has_no_inactive():
       的可能；而 `presentExtensionStatus`（前端）会把它渲染成「已禁用」
       ⇒ 用户以为那个能力被人关了，实际上**根本没人能关**。
     """
-    from app.api.extensions import (
+    from app.modules.extensions.router import (
         STATUS_ACTIVE,
         STATUS_ERROR,
         STATUS_UNAVAILABLE,
@@ -182,7 +182,7 @@ def test_broken_declaration_is_unavailable_not_error(monkeypatch):
     ⇒ 把 unavailable 渲成 error ⇒ 用户以为「刚测过、挂了」；
       把它渲成 unknown ⇒ 用户以为「还没测」⇒ 两种都在骗人。
     """
-    import app.api.extensions as ext_mod
+    import app.modules.extensions.router as ext_mod
     import app.agent.tools.toolbinding as binding_mod
     from app.packs.models import Pack
 
@@ -261,7 +261,7 @@ def test_pack_declared_broken_server_is_unavailable(tmp_path, monkeypatch):
     )
     _activate(monkeypatch, pack_dir)
 
-    from app.api.extensions import pack_server_rows
+    from app.modules.extensions.router import pack_server_rows
 
     rows = pack_server_rows()
     assert rows, "列表为空"
@@ -293,7 +293,7 @@ def test_unavailable_detail_names_the_actual_cause(tmp_path, monkeypatch):
     )
     _activate(monkeypatch, pack_dir)
 
-    from app.api.extensions import pack_server_rows
+    from app.modules.extensions.router import pack_server_rows
 
     row = next(r for r in pack_server_rows() if r["id"] == "srv_broken")
     detail = row["status_detail"]

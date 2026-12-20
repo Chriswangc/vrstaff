@@ -6,7 +6,7 @@ test_mcp_spawn_guard.py — MCP 子进程闸门的**运行时**守恒律
 背景 (2026-10-24 批次 7-AB / 7-AD 实测):
 
   第五路(扩展源召回) 与 agent 工具注册中心 都靠
-  `app.api.extensions.list_enabled()` 决定"要不要真跑扩展源",
+  `app.modules.extensions.router.list_enabled()` 决定"要不要真跑扩展源",
   而 extensions 表被 `_ensure_extensions_table()` **播种了 4 个 enabled=1 的
   内置 demo MCP server** ⇒ 每次检索 / 每次员工节点建工具 ⇒ 逐个真跑
   ⇒ 每个拉起一个 **stdio 子进程**。

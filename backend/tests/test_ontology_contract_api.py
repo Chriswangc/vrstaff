@@ -39,11 +39,19 @@ class _Scripted:
         self.calls.append((method, path))
         route = self.routes.get((method, path))
         if route is None:
-            return 200, {"content-type": "application/json"}, json.dumps({"terms": [], "rules": []}).encode()
+            return (
+                200,
+                {"content-type": "application/json"},
+                json.dumps({"terms": [], "rules": []}).encode(),
+            )
         status, payload = route
         if isinstance(payload, bytes):
             return status, {"content-type": "application/json"}, payload
-        return status, {"content-type": "application/json"}, json.dumps(payload, ensure_ascii=False).encode()
+        return (
+            status,
+            {"content-type": "application/json"},
+            json.dumps(payload, ensure_ascii=False).encode(),
+        )
 
 
 def _pack_copy(tmp_path: Path) -> Path:
@@ -56,7 +64,7 @@ def _pack_copy(tmp_path: Path) -> Path:
 
 def _build(tmp_path: Path, perms=("ontology:read", "ontology:manage"), snapshot_store=None):
     from app.api import deps
-    from app.api import ontology_contract as api
+    from app.modules.ontology_contract import router as api
     from app.ontology.service import ContractService, set_contract_service
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -122,9 +130,7 @@ def test_put_saves_snapshot_and_new_version_with_frozen_old_bundle(tmp_path: Pat
     assert resp.status_code == 200, resp.text
     payload = resp.json()
     assert payload["version"] != got["version"]
-    assert payload["version"] == hashlib.sha256(
-        (pack / "ontology.yaml").read_bytes()
-    ).hexdigest()
+    assert payload["version"] == hashlib.sha256((pack / "ontology.yaml").read_bytes()).hexdigest()
     assert payload["contract"]["constraints"][0]["message"].endswith("（修订）")
 
     # 旧版本快照落盘（yaml + sidecar json）
@@ -244,9 +250,10 @@ def test_review_alignment_updates_review_and_writes_snapshot(tmp_path: Path) -> 
     assert svc.bundle().contract.alignment("temp_unit_scada_to_ops").review == "approved"
     # 原版本仍可查（冻结）
     assert svc.get_version(got["version"]) is not None
-    assert svc.get_version(got["version"]).contract.alignment(
-        "temp_unit_scada_to_ops"
-    ).review == "pending"
+    assert (
+        svc.get_version(got["version"]).contract.alignment("temp_unit_scada_to_ops").review
+        == "pending"
+    )
 
 
 def test_review_unknown_alignment_returns_404(tmp_path: Path) -> None:
@@ -307,11 +314,19 @@ def test_permissions_read_only_vs_manage(tmp_path: Path) -> None:
     http, _svc, _pack = _build(tmp_path, perms=("ontology:read",))
     assert http.get("/api/ontology/contract").status_code == 200
     got = http.get("/api/ontology/contract").json()
-    assert http.put("/api/ontology/contract", json={"yaml": got["yaml"], "base_version": got["version"]}).status_code == 403
-    assert http.post(
-        "/api/ontology/contract/alignments/temp_unit_scada_to_ops/review",
-        json={"review": "approved", "base_version": got["version"]},
-    ).status_code == 403
+    assert (
+        http.put(
+            "/api/ontology/contract", json={"yaml": got["yaml"], "base_version": got["version"]}
+        ).status_code
+        == 403
+    )
+    assert (
+        http.post(
+            "/api/ontology/contract/alignments/temp_unit_scada_to_ops/review",
+            json={"review": "approved", "base_version": got["version"]},
+        ).status_code
+        == 403
+    )
     assert http.post("/api/ontology/draft-import", json={}).status_code == 403
 
     http_none, _svc2, _pack2 = _build(tmp_path / "none", perms=())
@@ -393,9 +408,7 @@ def test_draft_import_endpoint_version_conflict_returns_409(tmp_path: Path) -> N
     from app.ontology.client import AoClient
 
     http, svc, _pack = _build(tmp_path)
-    svc.set_ao_client(
-        AoClient(base_url="http://ao:3001", api_token="tok", transport=_Scripted())
-    )
+    svc.set_ao_client(AoClient(base_url="http://ao:3001", api_token="tok", transport=_Scripted()))
     resp = http.post("/api/ontology/draft-import", json={"base_version": "0" * 64})
     assert resp.status_code == 409
     assert resp.json()["error"] == "version_conflict"

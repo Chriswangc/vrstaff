@@ -6,7 +6,7 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Backend Tests](https://img.shields.io/badge/backend-3898%20passed-success)](./backend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-3901%20passed-success)](./backend/tests)
 [![Frontend Tests](https://img.shields.io/badge/frontend-876%20passed-success)](./frontend/tests)
 [![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
 [![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
@@ -30,7 +30,7 @@ VRstaff 是一个面向**工业设备运维与故障处置**的智能体系统�
 
 - **单一声明式领域包**：`packs/equipment_ops/`（`pack.yaml` + `ontology.yaml` + `mechanism.yaml` + `data/catalog.yaml` + `knowledge/` + `eval/` + `tools/`）。换垂类只改包，零产品代码改动（领域字面量守卫零容忍）。
 - **四层之间依赖方向单向向下**（L4 → L3 → L2 → L1），由 `tests/test_layer_dependency_guard.py` 守着。
-- **`backend` 后端**测试共 后端 3898 条（L0 工业基线 3679 + L1~L5 教学 219），**前端**测试 前端 876 条（数字由 `scripts/dev/readme_test_counts.py` 生成，不手写）。
+- **`backend` 后端**测试共 后端 3901 条（L0 工业基线 3682 + L1~L5 教学 219），**前端**测试 前端 876 条（数字由 `scripts/dev/readme_test_counts.py` 生成，不手写）。
 
 ### 核心能力
 
@@ -171,7 +171,7 @@ VRstaff/
 │   ├── alembic/                   # ⭐ schema 唯一真相源（0004_equipment_ops.py）
 │   ├── scripts/dev/               # 探针 / 跑批脚本（run_pack_golden / run_ontology_ablation / probes）
 │   ├── scripts/seed_equipment_ops.py
-│   ├── tests/                     # 3898 tests(L0 3679 + learn_l1..l5 219)
+│   ├── tests/                     # 3901 tests(L0 3682 + learn_l1..l5 219)
 │   └── tests_e2e/                 # 真实进程 E2E
 ├── frontend/
 │   ├── src/                       # React 18 + Ant Design 5 + Zustand + TS + Vite

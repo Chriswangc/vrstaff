@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # T1: kg/queries.get_graph_for_visualization —— 零权限不得看到用户文档
 # ============================================================
 
+
 def test_get_graph_empty_permitted_never_exposes_document_nodes():
     """零权限用户: **一个用户文档都不能看到** (种子节点仍然可见)。
 
@@ -47,6 +48,7 @@ def test_get_graph_empty_permitted_never_exposes_document_nodes():
       · 参数是 [] → `doc_id IN []` 在 Cypher 里恒为 false → 全部被挡掉
     """
     from app.knowledge.kg import queries
+
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -78,13 +80,19 @@ def test_get_graph_dst_query_uses_the_same_visibility_predicate():
     共用 —— 这条守卫钉住"两端不会漂移"。
     """
     from app.knowledge.kg import queries
+
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
     mock_driver.session.return_value.__enter__.return_value = sess
 
-    rec = {"src_id": "n1", "src_name": "支付网关", "src_labels": ["Product"],
-           "dst_id": "n2", "rel_type": "RELATED_TO"}
+    rec = {
+        "src_id": "n1",
+        "src_name": "支付网关",
+        "src_labels": ["Product"],
+        "dst_id": "n2",
+        "rel_type": "RELATED_TO",
+    }
     main_run = MagicMock()
     main_run.__iter__.side_effect = lambda: iter([rec])
     dst_run = MagicMock()
@@ -115,6 +123,7 @@ def test_get_graph_dst_query_uses_the_same_visibility_predicate():
 def test_get_node_detail_empty_permitted_returns_none():
     """get_node_detail(permitted=[]) 对 Document 节点应返回 None"""
     from app.knowledge.kg import queries
+
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -123,7 +132,9 @@ def test_get_node_detail_empty_permitted_returns_none():
     record = {
         "labels": ["Document"],
         "n": {"name": "secret-doc", "doc_id": "d1"},
-        "doc_id": "d1", "source_doc_ids": None, "read_deny_user": None,
+        "doc_id": "d1",
+        "source_doc_ids": None,
+        "read_deny_user": None,
     }
     main_run = MagicMock()
     main_run.single.return_value = record
@@ -166,8 +177,12 @@ def test_get_node_detail_ingest_made_entity_hidden_without_permitted_source():
 
     record = {
         "labels": ["Product"],
-        "n": {"name": "Project Falcon", "description": "classified roadmap",
-              "ingest_created": True, "source_doc_ids": ["secret-doc"]},
+        "n": {
+            "name": "Project Falcon",
+            "description": "classified roadmap",
+            "ingest_created": True,
+            "source_doc_ids": ["secret-doc"],
+        },
     }
     mock_driver, sess = _node_detail_driver(record)
     with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
@@ -186,8 +201,7 @@ def test_get_node_detail_emptied_sources_are_hidden_not_treated_as_seed():
     }
     mock_driver, sess = _node_detail_driver(record)
     with patch.object(queries, "get_neo4j_driver", return_value=mock_driver):
-        out = queries.get_node_detail(
-            "abc", permitted_doc_ids=["d1", "d2"], user_id="u1")
+        out = queries.get_node_detail("abc", permitted_doc_ids=["d1", "d2"], user_id="u1")
     assert out is None
 
 
@@ -205,15 +219,21 @@ def test_get_node_detail_delegates_to_entity_node_visible_with_labels():
         seen.append({"node": node, "permitted": permitted, "user_id": user_id, "labels": labels})
         return real(node, permitted, user_id, labels=labels)
 
-    with patch.object(queries, "get_neo4j_driver", return_value=mock_driver), \
-         patch.object(queries, "entity_node_visible", _spy):
+    with (
+        patch.object(queries, "get_neo4j_driver", return_value=mock_driver),
+        patch.object(queries, "entity_node_visible", _spy),
+    ):
         out = queries.get_node_detail("abc", permitted_doc_ids=[], user_id="u7")
 
     assert out is not None and out["label"] == "Product"
-    assert seen == [{
-        "node": {"name": "支付网关", "status": "active"},
-        "permitted": [], "user_id": "u7", "labels": ["Product"],
-    }], "必须把节点属性 + permitted + user_id + labels 原样交给唯一的判定函数"
+    assert seen == [
+        {
+            "node": {"name": "支付网关", "status": "active"},
+            "permitted": [],
+            "user_id": "u7",
+            "labels": ["Product"],
+        }
+    ], "必须把节点属性 + permitted + user_id + labels 原样交给唯一的判定函数"
 
 
 def test_get_graph_missing_user_id_is_passed_as_empty_string():
@@ -225,6 +245,7 @@ def test_get_graph_missing_user_id_is_passed_as_empty_string():
     表现是"图谱页看不到任何设置过黑名单的文档", 而且不报错。
     """
     from app.knowledge.kg import queries
+
     queries._driver = None
     mock_driver = MagicMock()
     sess = MagicMock()
@@ -246,54 +267,67 @@ def test_get_graph_missing_user_id_is_passed_as_empty_string():
 # 注: 这些测试绕过 conftest._reset_app_modules 的干扰 — 通过 mock 模块属性
 # 直接覆盖 import 的函数引用
 
+
 def test_graph_api_passes_empty_list_not_none(monkeypatch):
     """api/graph.py get_graph 路由: 当用户 permitted 为空集时, 必须传 [] 给下游 (不能传 None)"""
-    mock_kv = MagicMock(return_value={"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}})
-    # 显式模块引用(monkeypatch 字符串路径依赖 app.api.graph 的包属性绑定,
+    mock_kv = MagicMock(
+        return_value={"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
+    )
+    # 显式模块引用(monkeypatch 字符串路径依赖 app.modules.graph.legacy_router 的包属性绑定,
     # 在 conftest 每测试清理 app.* 模块缓存后不可靠)
-    import app.api.graph as graph_mod
+    import app.modules.graph.legacy_router as graph_mod
+
     monkeypatch.setattr(graph_mod, "get_graph_for_visualization", mock_kv)
     monkeypatch.setattr(graph_mod, "_get_user_permitted_doc_ids", lambda u: set())
 
     from app.api.deps import UserContext
-    from app.api.graph import get_graph
+    from app.modules.graph.legacy_router import get_graph
 
     mock_user = UserContext(id="u1", username="evil", roles=[], team_id=None)
     get_graph(user=mock_user)
 
     # 关键断言: permitted_doc_ids 是空 list 不是 None
     call_kwargs = mock_kv.call_args.kwargs
-    assert call_kwargs.get("permitted_doc_ids") == [], \
+    assert call_kwargs.get("permitted_doc_ids") == [], (
         f"空 permitted 应传 [] 而非 None, 实际: {call_kwargs!r}"
+    )
 
 
 def test_graph_node_api_passes_empty_list_not_none():
     """api/graph.py get_node 路由: 当 permitted 为空集时, 同样必须传 []"""
     mock_nd = MagicMock(return_value={"node": {"name": "x"}, "label": "Product", "neighbors": []})
-    with patch("app.api.graph.get_node_detail", mock_nd), \
-         patch("app.api.graph._get_user_permitted_doc_ids", lambda u: set()):
+    with (
+        patch("app.modules.graph.legacy_router.get_node_detail", mock_nd),
+        patch("app.modules.graph.legacy_router._get_user_permitted_doc_ids", lambda u: set()),
+    ):
         from app.api.deps import UserContext
-        from app.api.graph import get_node
+        from app.modules.graph.legacy_router import get_node
 
         mock_user = UserContext(id="u1", username="evil", roles=[], team_id=None)
         get_node(element_id="abc", user=mock_user)
 
     call_kwargs = mock_nd.call_args.kwargs
-    assert call_kwargs.get("permitted_doc_ids") == [], \
+    assert call_kwargs.get("permitted_doc_ids") == [], (
         f"空 permitted 应传 [] 而非 None, 实际: {call_kwargs!r}"
+    )
 
 
 # ============================================================
 # T3: 已有 None 行为 (admin/系统路径) 不能被破坏
 # ============================================================
 
+
 def test_graph_api_passes_none_when_permitted_none():
     """api/graph.py get_graph 路由: 当 permitted is None (admin), 传 None 给下游"""
-    mock_kv = MagicMock(return_value={"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}})
-    with patch("app.api.graph.get_graph_for_visualization", mock_kv), \
-         patch("app.api.graph._get_user_permitted_doc_ids", lambda u: None):
+    mock_kv = MagicMock(
+        return_value={"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
+    )
+    with (
+        patch("app.modules.graph.legacy_router.get_graph_for_visualization", mock_kv),
+        patch("app.modules.graph.legacy_router._get_user_permitted_doc_ids", lambda u: None),
+    ):
         from app.api.deps import UserContext
-        from app.api.graph import get_graph
+        from app.modules.graph.legacy_router import get_graph
 
         mock_user = UserContext(id="admin", username="admin", roles=["admin"], team_id=None)
         get_graph(user=mock_user)
@@ -307,14 +341,19 @@ def test_graph_api_passes_none_when_permitted_none():
 # T4: 集成测试 — 无权用户调 API 返回空图
 # ============================================================
 
+
 def test_no_permission_user_gets_empty_graph(monkeypatch):
     """端到端: 无权用户调 get_graph, 返回空图 (不能拿到任何节点)"""
-    mock_kv = MagicMock(return_value={"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}})
-    monkeypatch.setattr("app.api.graph.get_graph_for_visualization", mock_kv)
-    monkeypatch.setattr("app.api.graph._get_user_permitted_doc_ids", lambda u: set())
+    mock_kv = MagicMock(
+        return_value={"nodes": [], "edges": [], "stats": {"node_count": 0, "edge_count": 0}}
+    )
+    monkeypatch.setattr("app.modules.graph.legacy_router.get_graph_for_visualization", mock_kv)
+    monkeypatch.setattr(
+        "app.modules.graph.legacy_router._get_user_permitted_doc_ids", lambda u: set()
+    )
 
     from app.api.deps import UserContext
-    from app.api.graph import get_graph
+    from app.modules.graph.legacy_router import get_graph
 
     mock_user = UserContext(id="u1", username="hacker", roles=[], team_id=None)
     out = get_graph(user=mock_user)
@@ -332,9 +371,10 @@ def test_no_permission_user_gets_empty_graph(monkeypatch):
 # 既有 T1-T4 全部 monkeypatch 掉了 _get_user_permitted_doc_ids 本身,
 # 所以这个 bug 在 "763 passed 全绿" 下存活。本测试走真实函数体。
 
+
 def test_get_user_permitted_doc_ids_real_body_runs(monkeypatch):
     """不 mock 被测函数本身: mock list_documents 返回空表, 走真实投影+判定路径"""
-    import app.api.graph as graph_mod
+    import app.modules.graph.legacy_router as graph_mod
     from app.api.deps import UserContext
 
     monkeypatch.setattr("app.knowledge.ingestion.ingest.list_documents", lambda: [])
@@ -348,14 +388,18 @@ def test_get_user_permitted_doc_ids_real_body_runs(monkeypatch):
 
 def test_get_user_permitted_doc_ids_real_body_with_docs(monkeypatch):
     """有文档时同样必须走通: 公开已发布文档对普通用户可见"""
-    import app.api.graph as graph_mod
+    import app.modules.graph.legacy_router as graph_mod
     from app.api.deps import UserContext
 
     fake_docs = [
         {
-            "id": "d1", "doc_status": "published", "is_public": True,
-            "security_level": "public", "author_id": "someone",
-            "team_id": "team_default", "read_deny_user": "[]",
+            "id": "d1",
+            "doc_status": "published",
+            "is_public": True,
+            "security_level": "public",
+            "author_id": "someone",
+            "team_id": "team_default",
+            "read_deny_user": "[]",
         },
     ]
     monkeypatch.setattr("app.knowledge.ingestion.ingest.list_documents", lambda: fake_docs)

@@ -1532,7 +1532,7 @@ def main() -> int:
             "图谱权限绕过守卫（把空权限改回 None = 不过滤）",
             # ⚠️ 这是 P0 缺陷的原始形态: `[] if x is not None else None`。
             #    改成恒传 None 后, 零权限用户的全图查询不再被过滤。
-            BACKEND_ROOT / "app" / "api" / "graph.py",
+            BACKEND_ROOT / "app" / "modules" / "graph" / "legacy_router.py",
             # ⚠️ 2026-10-22 收紧锚点: app/api/graph.py 里有**两处**同形调用
             #   (全图查询 12 空格 / 节点详情 8 空格), 原锚点 `^(\s+)` 两处都命中。
             #   现在用**精确缩进**锁定全图查询那一处 —— 与原 re.search 选中的
@@ -2364,7 +2364,7 @@ def main() -> int:
             #   看上去像"图谱是空的", 而图谱里其实有节点。
             #   根因: `.fetchall()` 是 **sqlite3** 的 API, neo4j 驱动的 Result
             #   根本没有这个方法 → AttributeError → 被看门狗吞掉 → 降级成全 0。
-            BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            BACKEND_ROOT / "app" / "modules" / "dashboard" / "router.py",
             # ⚠️ 这个文件是 **CRLF**: 正则里不能带裸 `$`(它只匹配 \n 之前,
             #   遇到 \r\n 就落在 \r 后面 → 匹配不到)。所以锚点不带行尾断言。
             r"^            \)\.data\(\)",
@@ -6789,7 +6789,7 @@ def _now() -> datetime:
             # ⭐ 后端: 大盘文档数关掉权限过滤 ⇒ 大盘 4 / 文档页 3,
             #   同一产品两个「文档总数」。
             r"[8-L] 大盘文档数关掉权限过滤(与文档管理页不是同一个集合)",
-            BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            BACKEND_ROOT / "app" / "modules" / "dashboard" / "router.py",
             # ⚠️⚠️ dashboard.py 是 **CRLF** 文件 ⇒ 锚点必须带 `\r?`,
             #   否则命中 0 次 ⇒ 这条变异被**静默跳过**(不是变红!)
             #   ⇒ "那条性质本轮没人验证", 而症状与"一切正常"完全一样。
@@ -6802,7 +6802,7 @@ def _now() -> datetime:
             #   ⚠️ 改的是**趋势**而不是 KPI: 两者必须相等, 改哪边都该红 ——
             #   守卫守的是"同窗口"这个性质, 不是"哪个是基准"。
             r"[8-L] 大盘趋势图用了另一个窗口(同屏两个提问量两个范围)",
-            BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            BACKEND_ROOT / "app" / "modules" / "dashboard" / "router.py",
             r"^([ \t]+)trend = fill_trend_gaps\(date_counts, days=30\)\r?$",
             r"\1trend = fill_trend_gaps(date_counts, days=45)  # 变异: 趋势用了另一个窗口",
             ["tests/test_count_semantics.py"],
@@ -6819,21 +6819,31 @@ def _now() -> datetime:
             #   ⭐ 替换串用**三引号 + 真换行**: 替换是**字面替换**, 不解析 \n ——
             #     raw string 里的 "\n" 会原样进文件 ⇒ 语法错误。
             r"[8-L] 大盘 KPI 提问数不带窗口(回到全量计数)",
-            BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            BACKEND_ROOT / "app" / "modules" / "dashboard" / "router.py",
             # ⭐⭐⭐ 切片 5.3: 窗口比较从 SQLite 的 `substr(created_at, 1, 10) >= ?`
             #   换成了 PG 的 **`created_at::date >= ?::date`** ⇒ 锚点跟着换形态。
             #   ⚠️ 锚点仍然**跨 4 行 + 前瞻**: 这一行在 dashboard.py 里出现 4 次
             #   ⇒ 必须用前瞻把范围锁定在**紧挨 trend_rows 的那一处**(question_count)。
             (
-                r"^([ \t]+)\"WHERE role='user' AND created_at::date >= \?::date\",\r?\n"
+                r"^([ \t]+)question_count = int\(\r?\n"
+                r"[ \t]+conn\.execute\(\r?\n"
+                r'[ \t]+"SELECT COUNT\(\*\) AS c FROM messages "\r?\n'
+                r'[ \t]+"WHERE role=\'user\' AND created_at::date >= \?::date",\r?\n'
                 r"[ \t]+\(cutoff,\),\r?\n"
-                r"[ \t]+\)\.fetchone\(\)\[\"c\"\] or 0\)\r?\n"
+                r'[ \t]+\)\.fetchone\(\)\["c"\]\r?\n'
+                r"[ \t]+or 0\r?\n"
+                r"[ \t]+\)\r?\n"
                 r"[ \t]+trend_rows = conn\.execute\("
             ),
-            r'''\1"WHERE role='user' AND ? IS NOT NULL",
-            (cutoff,),
-        ).fetchone()["c"] or 0)
-        trend_rows = conn.execute(
+            r'''\1question_count = int(
+\1    conn.execute(
+\1        "SELECT COUNT(*) AS c FROM messages "
+\1        "WHERE role='user' AND ? IS NOT NULL",
+\1        (cutoff,),
+\1    ).fetchone()["c"]
+\1    or 0
+\1)
+\1trend_rows = conn.execute(
 ''',
             ["tests/test_count_semantics.py"],
         ),
@@ -6841,7 +6851,7 @@ def _now() -> datetime:
             # ⭐ 后端: 采样被上限截断却不说 ⇒
             #   读者以为"近 30 天所有提问"都被统计了。
             r"[8-L] 热点采样被截断时不告知",
-            BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            BACKEND_ROOT / "app" / "modules" / "dashboard" / "router.py",
             r"^([ \t]+)hot_truncated = window_question_count > len\(user_contents\)\r?$",
             r"\1hot_truncated = False  # 变异: 采样截断不告知",
             ["tests/test_count_semantics.py"],
@@ -7604,7 +7614,7 @@ def _now() -> datetime:
             # ⭐⭐ 后端: 大盘的图谱降级标志被吞掉。
             #   ⇒ 图谱 KPI 显示「0 个节点」—— 而真相是 Neo4j 查不出来。
             r"[8-T] 大盘的图谱降级标志被吞掉(KPI 显示 0 个节点)",
-            BACKEND_ROOT / "app" / "api" / "dashboard.py",
+            BACKEND_ROOT / "app" / "modules" / "dashboard" / "router.py",
             "\"graph_degraded\":\\s*bool\\(neo\\.get\\(\"degraded\"\\)\\)",
             "\"graph_degraded\": False",
             ["tests/fetchState.test.tsx"],

@@ -49,7 +49,7 @@ def test_only_list_and_probe_routes_exist():
       用户调不到，但代码里还留着一份"看起来能用"的实现；
       反过来挂回路由 = 用户点了没反应或报错。
     """
-    from app.api.extensions import router
+    from app.modules.extensions.router import router
 
     actual: set[tuple[str, str]] = set()
     for route in router.routes:
@@ -124,7 +124,7 @@ def test_startup_does_not_seed_any_server():
 
 def test_every_row_comes_from_the_pack():
     """⭐ 列表里的每一行都必须是**包里声明的** server（不多不少）。"""
-    from app.api.extensions import pack_server_rows
+    from app.modules.extensions.router import pack_server_rows
     from app.packs.runtime import get_active_pack
     from app.agent.tools.toolbinding import server_configs
 
@@ -144,7 +144,7 @@ def test_risk_has_exactly_one_source():
     ⚠️ 决策 27：ActionBus 读的是 `config["risk"]` ⇒ 界面显示的若是另一份，
       用户会以为"这个只读"而它其实会写业务数据。
     """
-    from app.api.extensions import pack_server_rows
+    from app.modules.extensions.router import pack_server_rows
     from app.packs.runtime import get_active_pack
     from app.agent.tools.toolbinding import server_configs
 
@@ -162,7 +162,7 @@ def test_risk_has_exactly_one_source():
 
 def test_bound_roles_come_from_the_pack_declaration():
     """⭐ 「绑定岗位」= 包里 `employees[].tools` 的声明（决策 44）。"""
-    from app.api.extensions import pack_server_rows
+    from app.modules.extensions.router import pack_server_rows
     from app.packs.runtime import get_active_pack
     from app.agent.tools.toolbinding import bound_roles
 
@@ -176,7 +176,7 @@ def test_bound_roles_come_from_the_pack_declaration():
 
 def test_bound_roles_are_real_employees():
     """⭐ 绑定的岗位 id 必须是**包里真实存在**的岗位。"""
-    from app.api.extensions import pack_server_rows
+    from app.modules.extensions.router import pack_server_rows
     from app.packs.runtime import get_active_pack
 
     pack = get_active_pack()

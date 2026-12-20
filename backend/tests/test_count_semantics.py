@@ -323,7 +323,7 @@ class TestDashboardDocCount:
             ],
         )
 
-        import app.api.dashboard as dash
+        import app.modules.dashboard.router as dash
         from app.api import documents as documents_api
 
         class _U:
@@ -374,7 +374,7 @@ class TestDashboardDocCount:
             ],
         )
 
-        import app.api.dashboard as dash
+        import app.modules.dashboard.router as dash
 
         class _U:
             id = uid
@@ -414,7 +414,7 @@ class TestDashboardDocCount:
             ],
         )
 
-        import app.api.dashboard as dash
+        import app.modules.dashboard.router as dash
 
         class _U:
             id = uid
@@ -469,7 +469,7 @@ class TestDashboardQuestionWindow:
         finally:
             conn.close()
 
-        import app.api.dashboard as dash
+        import app.modules.dashboard.router as dash
 
         class _U:
             id = "u1"
@@ -525,7 +525,7 @@ class TestDashboardQuestionWindow:
         finally:
             conn.close()
 
-        import app.api.dashboard as dash
+        import app.modules.dashboard.router as dash
 
         class _U:
             id = "u1"
@@ -544,7 +544,7 @@ class TestDashboardQuestionWindow:
 
     def test_window_metadata_is_published(self, iso_db, monkeypatch):
         """⭐ 前端要渲染"N 天"就必须有 window_days 这个字段."""
-        import app.api.dashboard as dash
+        import app.modules.dashboard.router as dash
 
         class _U:
             id = "u1"

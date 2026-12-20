@@ -8,7 +8,7 @@
 
 import datetime
 
-from app.api.dashboard import (
+from app.modules.dashboard.router import (
     _is_meaningful_token,
     aggregate_hot_keywords,
     aggregate_hot_questions,
@@ -119,7 +119,7 @@ def test_aggregate_hot_keywords_uses_jieba_by_default():
     用字符级 stub 注入验证过滤逻辑: 单字全部被 _is_meaningful_token
     过滤 → 空列表 (分词实现细节不在此测试锚定).
     """
-    from app.api.dashboard import aggregate_hot_keywords as fn
+    from app.modules.dashboard.router import aggregate_hot_keywords as fn
     result = fn(["支付网关怎么配置"], top_n=10, tokenizer=lambda t: list(t))
     assert result == []
 

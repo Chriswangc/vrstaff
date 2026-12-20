@@ -371,7 +371,7 @@ def test_write_routes_are_gone(auth_client, method, path, payload):
 
 def test_module_has_no_write_symbols():
     """⭐ 模块里**不许**留着写接口的符号（函数留着 = 假开关还在）。"""
-    import app.api.extensions as ext
+    import app.modules.extensions.router as ext
 
     for name in (
         "ExtensionCreate",

@@ -75,7 +75,7 @@ def main() -> int:
     timed("关系总数", q_rels)
     timed("按 label 分组", q_labels)
 
-    from app.api import dashboard as dash
+    from app.modules.dashboard import router as dash
 
     # ⚠️ 2026-10-31 批次 8-T: _faq_categories 现在返回 (列表, 是否取到) ——
     #   失败时返回 [] 与"真的没有 FAQ"在界面上一样, 必须能分开。

@@ -80,7 +80,7 @@ STORAGE_SEAMS = (
 #: ⭐ 已随切片 1 下线的扩展源检索接口（第五路）。
 #:   权限语义守卫**不得**再引用它们 —— 引用即死代码，也说明有人以为第五路还在。
 RETIRED_EXTENSION_APIS = (
-    "app.api.extensions.list_enabled",
+    "app.modules.extensions.router.list_enabled",
     "no_extensions",
 )
 
@@ -148,7 +148,7 @@ def test_permissions_test_must_not_reach_the_retired_extension_path():
     """⭐ 权限语义守卫**不得**再引用已下线的扩展源检索接口。
 
     第五路（扩展源检索）随切片 1 一起下线 ⇒
-    `app.api.extensions.list_enabled` / `no_extensions()` 在检索路径上
+    `app.modules.extensions.router.list_enabled` / `no_extensions()` 在检索路径上
     **没有对象了** ⇒ 留着引用只会让人以为第五路还在。
 
     ⚠️ 为什么独立成一条用例(而不是并进上面那条):

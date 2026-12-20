@@ -10,11 +10,15 @@ from app.modules.auth.router import router as auth_router
 from app.modules.crm.ai_router import router as crm_ai_router
 from app.modules.crm.router import router as crm_router
 from app.modules.customer_ops.router import router as customer_ops_router
+from app.modules.dashboard.router import router as dashboard_router
+from app.modules.extensions.router import router as extensions_router
 from app.modules.feedback.router import router as feedback_router
 from app.modules.finance.router import router as finance_router
+from app.modules.graph.legacy_router import router as knowledge_graph_router
 from app.modules.graph.router import router as graph_router
 from app.modules.logging.router import router as audit_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.ontology_contract.router import router as ontology_contract_router
 from app.modules.ops.legacy_router import router as operations_router
 from app.modules.ops.router import router as ops_router
 from app.modules.profile.router import router as profile_router
@@ -39,10 +43,14 @@ def module_routers() -> list:
         ops_router,
         operations_router,
         graph_router,
+        knowledge_graph_router,
         analytics_router,
         settings_router,
         profile_router,
         feedback_router,
         traces_router,
         auth_router,
+        ontology_contract_router,
+        extensions_router,
+        dashboard_router,
     ]

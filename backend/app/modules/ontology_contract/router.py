@@ -148,7 +148,13 @@ async def put_contract(
                 base_version=base_version,
                 actor=user.username,
             )
-        except (MissingBaseVersion, VersionConflict, ContractError, SnapshotFailed, SaveFailed) as exc:
+        except (
+            MissingBaseVersion,
+            VersionConflict,
+            ContractError,
+            SnapshotFailed,
+            SaveFailed,
+        ) as exc:
             return _map_service_error(exc)
     return bundle.to_payload()
 
@@ -181,7 +187,14 @@ async def review_alignment(
                 base_version=base_version,
                 actor=user.username,
             )
-        except (MissingBaseVersion, VersionConflict, ContractError, UnknownAlignment, SnapshotFailed, SaveFailed) as exc:
+        except (
+            MissingBaseVersion,
+            VersionConflict,
+            ContractError,
+            UnknownAlignment,
+            SnapshotFailed,
+            SaveFailed,
+        ) as exc:
             return _map_service_error(exc)
         except ValueError as exc:
             return _err(422, "invalid_review", hint=str(exc))
@@ -207,7 +220,9 @@ def draft_import(
     try:
         result = service.draft_import(
             database_name=database_name,
-            base_version=base_version if isinstance(base_version, str) and base_version.strip() else None,
+            base_version=base_version
+            if isinstance(base_version, str) and base_version.strip()
+            else None,
         )
     except VersionConflict as exc:
         return _map_service_error(exc)

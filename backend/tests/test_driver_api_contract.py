@@ -121,7 +121,7 @@ class TestFakesMirrorTheRealDriver:
         真机上: AttributeError → 降级成全 0 → 面板显示"空图谱"。
         修复后: 生产调 `.data()` → 假件(已与真实驱动对齐)→ 42/7 正常返回。
         """
-        from app.api import dashboard
+        from app.modules.dashboard import router as dashboard
 
         class _Session:
             def __enter__(self):

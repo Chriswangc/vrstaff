@@ -31,7 +31,7 @@ test_extension_gate_guard.py — 「扩展源闸门」的**静态**断言层
      → [PROBE] list_enabled 又变回真函数。
      ⚠️ 更深的坑: **同文件 autouse fixture 的建立顺序 ≠ 定义序** ——
      `_reset_app_modules`(第 236 行) 实跑在闸门(第 428 行)**之前**。
-     ⇒ 而且全局闸门每用例要 import app.api.extensions(≈30ms × 2700 ≈ 80 秒),
+     ⇒ 而且全局闸门每用例要 import app.modules.extensions.router(≈30ms × 2700 ≈ 80 秒),
        几乎抵掉省下的 ~84 秒 —— 在经济上也不成立。
 
   ✅ 定稿: **局部预防 + 全局检测**
@@ -153,7 +153,7 @@ def test_unexpected_spawn_files_have_local_gate():
 
     ⭐ 为什么这些文件不放进**全局**闸门:
       - conftest 级 autouse 的补丁活不过 `_reset_app_modules`（实测失效）;
-      - 全局闸门还要每用例 import app.api.extensions（≈30ms × 2700 ≈ 80 秒）,
+      - 全局闸门还要每用例 import app.modules.extensions.router（≈30ms × 2700 ≈ 80 秒）,
         几乎抵掉省下的 ~84 秒 —— 在经济上不成立。
     ⇒ 局部闸门 + 全局**检测** = 又快又不会静默复发。
     """

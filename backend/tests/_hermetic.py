@@ -70,7 +70,7 @@ SEAM_DIAGNOSTIC_LLM = "diagnostic_llm"
 #:   清单 = `app.agent.tools.toolbinding.server_configs(pack)` 返回的那些 server。
 #:   清单非空 ⇒ 建工具 / 启动期发现时逐个拉起 MCP stdio 子进程(实测每个 ~2.5s)。
 #:
-#: ⚠️ 旧目标 `app.api.extensions.list_enabled` 随**第五路扩展源检索**(切片 1)
+#: ⚠️ 旧目标 `app.modules.extensions.router.list_enabled` 随**第五路扩展源检索**(切片 1)
 #:   与**数据库种子**(切片 2 · 2d)一起下线 ⇒ 接缝必须换目标,
 #:   否则 `patch()` 直接 AttributeError —— 测试期"不许起子进程"的闸门失效。
 SEAM_PACK_SERVER_LIST = "pack_server_list"

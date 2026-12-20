@@ -27,7 +27,7 @@ import threading
 import time
 
 import pytest
-from app.api import dashboard
+from app.modules.dashboard import router as dashboard
 
 
 class _NeverReturnsSession:

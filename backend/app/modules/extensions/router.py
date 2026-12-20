@@ -45,9 +45,9 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.agent.tools.toolbinding import bound_roles, server_binding, server_configs
 from app.api.deps import UserContext, get_current_user, require_permission
 from app.packs.runtime import get_active_pack
-from app.agent.tools.toolbinding import bound_roles, server_binding, server_configs
 from app.storage import dbx
 
 logger = logging.getLogger(__name__)
@@ -108,8 +108,7 @@ def _read_probes() -> dict[str, dict]:
     finally:
         conn.close()
     return {
-        str(r[0]): {"status": r[1], "status_detail": r[2] or "", "probed_at": r[3]}
-        for r in rows
+        str(r[0]): {"status": r[1], "status_detail": r[2] or "", "probed_at": r[3]} for r in rows
     }
 
 

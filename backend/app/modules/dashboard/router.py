@@ -43,16 +43,66 @@ logger = logging.getLogger(__name__)
 # ============================================================
 
 # 业务停用词 (BM25 检索用了核心停用词; 大盘另加常见标点/语气词)
-_EXTRA_STOPWORDS = frozenset({
-    '的', '了', '呢', '吧', '啊', '哦', '嗯', '哈', '嘛', '呀', '吗',
-    ',', '，', '.', '。', '!', '！', '?', '？', ';', '；', ':', '：',
-    '"', ''', ''', '(', ')', '（', '）', '[', ']', '【', '】',
-    '{', '}', '/', '\\', '|', '-', '_', '+', '=', '*', '&', '^',
-    '%', '$', '#', '@', '~', '`', '<', '>',
-})
+_EXTRA_STOPWORDS = frozenset(
+    {
+        "的",
+        "了",
+        "呢",
+        "吧",
+        "啊",
+        "哦",
+        "嗯",
+        "哈",
+        "嘛",
+        "呀",
+        "吗",
+        ",",
+        "，",
+        ".",
+        "。",
+        "!",
+        "！",
+        "?",
+        "？",
+        ";",
+        "；",
+        ":",
+        "：",
+        '"',
+        """, """,
+        "(",
+        ")",
+        "（",
+        "）",
+        "[",
+        "]",
+        "【",
+        "】",
+        "{",
+        "}",
+        "/",
+        "\\",
+        "|",
+        "-",
+        "_",
+        "+",
+        "=",
+        "*",
+        "&",
+        "^",
+        "%",
+        "$",
+        "#",
+        "@",
+        "~",
+        "`",
+        "<",
+        ">",
+    }
+)
 
 # 纯标点/空白 token 过滤: \W 在 Python 3 re.UNICODE 下不包含中文
-_PUNCT_PATTERN = re.compile(r'^[\s\W_]+$', re.UNICODE)
+_PUNCT_PATTERN = re.compile(r"^[\s\W_]+$", re.UNICODE)
 
 
 def _is_meaningful_token(tok: str) -> bool:
@@ -89,6 +139,7 @@ def aggregate_hot_keywords(
     """
     if tokenizer is None:
         import jieba
+
         tokenizer = jieba.lcut
 
     counter: Counter = Counter()
@@ -103,14 +154,14 @@ def aggregate_hot_keywords(
     return [{"keyword": k, "count": c} for k, c in counter.most_common(top_n)]
 
 
-_WS_PATTERN = re.compile(r'\s+')
+_WS_PATTERN = re.compile(r"\s+")
 
 
 def normalize_question(text: str) -> str:
     """归一化提问文本用于高频问题去重: 去首尾空白 + 折叠内部空白."""
     if not text:
         return ""
-    return _WS_PATTERN.sub(' ', text).strip()
+    return _WS_PATTERN.sub(" ", text).strip()
 
 
 def aggregate_hot_questions(
@@ -128,10 +179,7 @@ def aggregate_hot_questions(
         norm = normalize_question(text or "")
         if norm:
             counter[norm] += 1
-    return [
-        {"question": q, "count": c}
-        for q, c in counter.most_common(top_n)
-    ]
+    return [{"question": q, "count": c} for q, c in counter.most_common(top_n)]
 
 
 def fill_trend_gaps(
@@ -160,6 +208,7 @@ def fill_trend_gaps(
 # 外部存储聚合 (含降级)
 # ============================================================
 
+
 def _neo4j_stats() -> dict:
     """获取图谱节点/关系总数 + 按 label 分组. 失败返回 0/[].
 
@@ -168,6 +217,7 @@ def _neo4j_stats() -> dict:
     ⚠️ 三条查询都放进**看门狗预算**: 故障形态不是"连不上"(那个 except 已经能接住),
       而是"连上了、查询永不返回"。少了预算, 概览页就永久停在骨架屏。
     """
+
     def _collect() -> dict:
         from app.knowledge.kg.queries import get_neo4j_driver
 
@@ -201,21 +251,23 @@ def _neo4j_stats() -> dict:
                 "degraded": False,
                 "node_count": int(total or 0),
                 "relation_count": int(rels or 0),
-                "graph_labels": [
-                    {"label": r["label"], "count": int(r["c"])}
-                    for r in label_rows
-                ],
+                "graph_labels": [{"label": r["label"], "count": int(r["c"])} for r in label_rows],
             }
 
-    result = call_with_budget(
-        _collect, settings.NEO4J_QUERY_BUDGET, "Neo4j 图谱统计", default=None
-    )
+    result = call_with_budget(_collect, settings.NEO4J_QUERY_BUDGET, "Neo4j 图谱统计", default=None)
     # ⭐ 降级标志 (2026-10-31 批次 8-T):
     #   Neo4j 不可用时返回 0 节点 0 关系 —— **"图谱是空的"与"图谱取不到"
     #   在界面上完全一样**。⇒ 显式带上 degraded, 由前端显示「取不到」。
-    return result if isinstance(result, dict) else {
-        "degraded": True, "node_count": 0, "relation_count": 0, "graph_labels": [],
-    }
+    return (
+        result
+        if isinstance(result, dict)
+        else {
+            "degraded": True,
+            "node_count": 0,
+            "relation_count": 0,
+            "graph_labels": [],
+        }
+    )
 
 
 def _faq_categories() -> tuple[list[dict], bool]:
@@ -231,8 +283,8 @@ def _faq_categories() -> tuple[list[dict], bool]:
        现在按端口契约读 (pack_id, collection) 两列定位。
     """
     try:
-        from app.packs.runtime import active_pack_id
         from app.knowledge.retrieval.vector_store import get_vector_store
+        from app.packs.runtime import active_pack_id
         from app.storage.ports import COLLECTION_FAQS
 
         store = get_vector_store()
@@ -242,10 +294,7 @@ def _faq_categories() -> tuple[list[dict], bool]:
             meta = row.get("metadata") or {}
             if meta.get("category"):
                 counter[meta["category"]] += 1
-        return [
-            {"category": c, "count": n}
-            for c, n in counter.most_common()
-        ], True
+        return [{"category": c, "count": n} for c, n in counter.most_common()], True
     except Exception:
         return [], False
 
@@ -295,8 +344,7 @@ def _permitted_documents(user) -> list[dict]:
         return []
     user_dict = user_dict_for_permissions(user)
     doc_dicts = [
-        to_checkable_doc(d, context="api/dashboard.py:_permitted_documents")
-        for d in all_docs
+        to_checkable_doc(d, context="api/dashboard.py:_permitted_documents") for d in all_docs
     ]
     permitted = set(compute_permitted_doc_ids(doc_dicts, user_dict))
     return [d for d in all_docs if d["id"] in permitted]
@@ -305,6 +353,7 @@ def _permitted_documents(user) -> list[dict]:
 # ============================================================
 # 端点
 # ============================================================
+
 
 @router.get("/stats")
 def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
@@ -334,9 +383,9 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         doc_count = len(visible_docs)
         total_chunks = sum(int(d.get("chunk_count") or 0) for d in visible_docs)
 
-        conv_count = int(conn.execute(
-            "SELECT COUNT(*) AS c FROM conversations"
-        ).fetchone()["c"] or 0)
+        conv_count = int(
+            conn.execute("SELECT COUNT(*) AS c FROM conversations").fetchone()["c"] or 0
+        )
 
         cutoff = (datetime.now() - timedelta(days=29)).strftime("%Y-%m-%d")
         # ⭐ 切片 5.3 之后 `messages.created_at` 是 **PG timestamptz**:
@@ -349,11 +398,14 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         #   2026-10-30 批次 8-L): 原来是全量 COUNT(*), 而顶栏副标题声称
         #   「每 30 天滚动窗口」, 同屏的趋势图也是 30 天 ——
         #   一个全量一个 30 天, 读者无从判断该信哪个。
-        question_count = int(conn.execute(
-            "SELECT COUNT(*) AS c FROM messages "
-            "WHERE role='user' AND created_at::date >= ?::date",
-            (cutoff,),
-        ).fetchone()["c"] or 0)
+        question_count = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM messages "
+                "WHERE role='user' AND created_at::date >= ?::date",
+                (cutoff,),
+            ).fetchone()["c"]
+            or 0
+        )
         trend_rows = conn.execute(
             "SELECT to_char(created_at, 'YYYY-MM-DD') AS d, COUNT(*) AS c "
             "FROM messages "
@@ -380,11 +432,14 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         user_contents = [r["content"] for r in hot_q_rows]
 
         # 窗口内提问总数 (与 KPI 的 question_count 同窗口 ⇒ 同屏两个数可对照)
-        window_question_count = int(conn.execute(
-            "SELECT COUNT(*) AS c FROM messages "
-            "WHERE role='user' AND created_at::date >= ?::date",
-            (cutoff,),
-        ).fetchone()["c"] or 0)
+        window_question_count = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM messages "
+                "WHERE role='user' AND created_at::date >= ?::date",
+                (cutoff,),
+            ).fetchone()["c"]
+            or 0
+        )
         # ⭐ 采样是否被 LIMIT 截断 —— 截断了就必须说清楚, 不能让读者以为
         #   "近 30 天所有提问"都被统计了。
         hot_truncated = window_question_count > len(user_contents)

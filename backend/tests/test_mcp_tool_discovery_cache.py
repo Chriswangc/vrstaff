@@ -131,7 +131,7 @@ def test_probe_table_stores_only_the_conclusion():
       `_ensure_probe_table()`（建表函数）⇒ 这条守卫改成**直接读真库的列**，
       断言的仍然是"库里只有结论那几列"这条性质。
     """
-    from app.api.extensions import _conn
+    from app.modules.extensions.router import _conn
 
     conn = _conn()
     try:
@@ -160,7 +160,7 @@ def test_pack_rows_carry_no_discovery_results():
       · 行里**没有**工具清单字段 ⇒ 前端拿到的就是「server + 绑定 + 风险档
         + 探活结论」四件事（决策 49），不是一份会漂的第二份定义。
     """
-    from app.api.extensions import pack_server_rows
+    from app.modules.extensions.router import pack_server_rows
     from app.packs.runtime import get_active_pack
     from app.agent.tools.toolbinding import server_configs
 

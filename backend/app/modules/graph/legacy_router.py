@@ -28,12 +28,10 @@ router = APIRouter(prefix="/api/graph", tags=["graph"])
 def _get_user_permitted_doc_ids(user: UserContext) -> set[str]:
     """计算当前用户的 permitted_doc_ids (全量文档 → 过滤)."""
     from app.knowledge.ingestion.ingest import list_documents as _list_docs
+
     all_docs = _list_docs()
     # 投影由 permissions.row_adapter 独占(ADR-0003)
-    docs_for_perm = [
-        to_checkable_doc(d, context="api/graph.py:docs_for_perm")
-        for d in all_docs
-    ]
+    docs_for_perm = [to_checkable_doc(d, context="api/graph.py:docs_for_perm") for d in all_docs]
     user_dict = user_dict_for_permissions(user)
     return set(compute_permitted_doc_ids(docs_for_perm, user_dict))
 
