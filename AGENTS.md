@@ -46,6 +46,7 @@
 | 架构决策记录（单 agent 内核 / 领域包契约 / 检索范围必须显式 …） | `docs/adr/` |
 | 领域词汇（术语表 + 已删除的旧词，别再用） | `CONTEXT.md` |
 | 代码风格 / Commit 规范 / 测试档位怎么选 | `CONTRIBUTING.md` |
+| ⭐ DocCRM 对齐重构规约（后台式工作台 / CRM 客户经营 / 模块化后端；能力地图、模块章节、实施进度） | `specs/doccrm-alignment-refactor-spec.md` |
 
 ## 项目概述
 

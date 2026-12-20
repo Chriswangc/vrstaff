@@ -29,6 +29,7 @@ specs/                                 # 需求/规约(保持原路径)
 ├── agents-spec.md                     # Agent 设计规约
 ├── safety-spec.md                     # 安全合规规约
 ├── auth-permissions-spec.md           # 权限规约
+├── doccrm-alignment-refactor-spec.md  # ⭐ DocCRM 对齐重构规约(后台式工作台 / CRM 客户经营 / 模块化后端)
 ├── antd-x-migration-spec.md           # 前端迁移规约
 ├── evaluation-golden-set.json / evaluation-multihop-set.json /
 │   dispatch-injection-golden-set.json → 已随切片 4 · 4-4a 删除
@@ -57,6 +58,7 @@ README.md                              # 项目自述(顶层)
 - [AGENTS.md](../AGENTS.md) — Agent 架构规约
 
 ### 2. 了解项目
+- ⭐ [specs/doccrm-alignment-refactor-spec.md](../specs/doccrm-alignment-refactor-spec.md) — DocCRM 对齐重构规约（后台式工作台 + CRM 客户经营 + 模块化后端；能力地图、21 个模块、横切契约）
 - [specs/requirements.md](../specs/requirements.md) — 用户故事与验收标准
 - [specs/task-action-spec.md](../specs/task-action-spec.md) — 数字员工执行层(风险闸 / 幂等 / 任务机 / 审批)
 - [design/architecture.md](../design/architecture.md) — 系统架构(L0)
