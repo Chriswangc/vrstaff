@@ -51,6 +51,18 @@ def _conn():
     return dbx.connect()
 
 
+def _audit_admin(
+    user: UserContext, action: str, resource_type: str, resource_id: str, summary: str = ""
+) -> None:
+    """管理端写操作留痕；审计故障不吞掉已提交的原业务结果。"""
+    try:
+        from app.modules.logging.audit import audit
+
+        audit.record(user.id, action, resource_type, resource_id, "SUCCESS", summary)
+    except Exception:  # noqa: BLE001 - 审计属于旁路，不能把成功写入报成失败
+        logger.warning("[admin] 写入操作审计失败: %s %s", action, resource_id)
+
+
 def _user_exists(c: dbx.Connection, user_id: str) -> bool:
     """用户是否存在.
 
@@ -430,7 +442,7 @@ def list_users(_: UserContext = Depends(require_permission("user:manage"))):
 @router.post("/users", status_code=201)
 def create_user(
     req: CreateUserRequest,
-    _: UserContext = Depends(require_permission("user:manage")),
+    user: UserContext = Depends(require_permission("user:manage")),
 ):
     from app.auth.password import hash_password as _hp
 
@@ -473,6 +485,7 @@ def create_user(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.user.create", "user", user_id, req.username)
     return {"user_id": user_id, "initial_password": initial_pwd}
 
 
@@ -480,7 +493,7 @@ def create_user(
 def update_user(
     user_id: str,
     req: UpdateUserRequest,
-    _: UserContext = Depends(require_permission("user:manage")),
+    user: UserContext = Depends(require_permission("user:manage")),
 ):
     """改用户的角色 / 团队 / 状态.
 
@@ -538,13 +551,14 @@ def update_user(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.user.update", "user", user_id, ",".join(sorted(sent)))
     return {"ok": True}
 
 
 @router.delete("/users/{user_id}")
 def disable_user(
     user_id: str,
-    _: UserContext = Depends(require_permission("user:manage")),
+    user: UserContext = Depends(require_permission("user:manage")),
 ):
     """软删除: status=disabled.
 
@@ -566,13 +580,14 @@ def disable_user(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.user.disable", "user", user_id)
     return {"ok": True}
 
 
 @router.post("/users/{user_id}/reset-password")
 def reset_password(
     user_id: str,
-    _: UserContext = Depends(require_permission("user:manage")),
+    user: UserContext = Depends(require_permission("user:manage")),
 ):
     _ensure_tables()
     from app.auth.password import hash_password as _hp
@@ -592,6 +607,7 @@ def reset_password(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.user.reset_password", "user", user_id)
     return {"initial_password": new_pwd}
 
 
@@ -654,7 +670,7 @@ def list_roles(_: UserContext = Depends(require_permission("role:manage"))):
 @router.post("/roles", status_code=201)
 def create_role(
     req: CreateRoleRequest,
-    _: UserContext = Depends(require_permission("role:manage")),
+    user: UserContext = Depends(require_permission("role:manage")),
 ):
     _ensure_tables()
     import uuid
@@ -679,6 +695,7 @@ def create_role(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.role.create", "role", role_id, req.name)
     return {"role_id": role_id}
 
 
@@ -686,7 +703,7 @@ def create_role(
 def update_role(
     role_id: str,
     req: UpdateRoleRequest,
-    _: UserContext = Depends(require_permission("role:manage")),
+    user: UserContext = Depends(require_permission("role:manage")),
 ):
     _ensure_tables()
     c = _conn()
@@ -728,13 +745,14 @@ def update_role(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.role.update", "role", role_id)
     return {"ok": True}
 
 
 @router.delete("/roles/{role_id}")
 def delete_role(
     role_id: str,
-    _: UserContext = Depends(require_permission("role:manage")),
+    user: UserContext = Depends(require_permission("role:manage")),
 ):
     _ensure_tables()
     c = _conn()
@@ -750,6 +768,7 @@ def delete_role(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.role.delete", "role", role_id)
     return {"ok": True}
 
 
@@ -789,7 +808,7 @@ def list_teams(_: UserContext = Depends(require_permission("team:manage"))):
 @router.post("/teams", status_code=201)
 def create_team(
     req: CreateTeamRequest,
-    _: UserContext = Depends(require_permission("team:manage")),
+    user: UserContext = Depends(require_permission("team:manage")),
 ):
     _ensure_tables()
     import uuid
@@ -807,6 +826,7 @@ def create_team(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.team.create", "team", team_id, req.name)
     return {"team_id": team_id}
 
 
@@ -814,7 +834,7 @@ def create_team(
 def update_team(
     team_id: str,
     req: UpdateTeamRequest,
-    _: UserContext = Depends(require_permission("team:manage")),
+    user: UserContext = Depends(require_permission("team:manage")),
 ):
     _ensure_tables()
     c = _conn()
@@ -829,13 +849,14 @@ def update_team(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.team.update", "team", team_id)
     return {"ok": True}
 
 
 @router.delete("/teams/{team_id}")
 def delete_team(
     team_id: str,
-    _: UserContext = Depends(require_permission("team:manage")),
+    user: UserContext = Depends(require_permission("team:manage")),
 ):
     """删团队.
 
@@ -875,4 +896,5 @@ def delete_team(
         c.commit()
     finally:
         c.close()
+    _audit_admin(user, "admin.team.delete", "team", team_id)
     return {"ok": True, "detached_users": detached}

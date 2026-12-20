@@ -976,7 +976,7 @@ skip 不等于通过；数字必须是实测产物。
 | M04 `ui-templates` | S1 | 已实现（`c82fa2c`） | 随 S1 |
 | M05 `app-shell` | S1 | 已实现（`8a7ca6c`） | 随 S1 |
 | M06 `data-scope` | S5 | 已实现（规则/API/角色范围编辑 UI） | — |
-| M07 `audit` | S5 | 实现中（后端/页面已落，存量管理写操作待接） | — |
+| M07 `audit` | S5 | 已实现（CRM + 管理端用户/角色/团队写操作审计） | — |
 | M08 `ops-equipment` | S3 | 已实现（REST/页面/人工 ActionBus 作用域/账本） | — |
 | M09 `workspace` | S2 / S3 / S8 | 已实现（设备/任务/审批 + CRM KPI/漏斗/动态） | — |
 | M10 `knowledge-admin` | S4 | 未开始 | — |
@@ -1159,6 +1159,13 @@ skip 不等于通过；数字必须是实测产物。
 - 真实执行验证：创建检修工单落库 `id=19`；报警确认→acknowledged、工单关闭→done/closed_at 非空；
   服务工单发起检修工单落库并回填 `work_order_id=20`；无 `equipment:operate` 的调用被权限闸拒绝。
   M08/M16 标已实现。
+
+**轮次 13 · M07 管理端写操作审计（2026-12-21）**
+
+- 管理端用户创建/更新/禁用/重置密码、角色创建/更新/删除、团队创建/更新/删除全部调用
+  `AuditService.record`，动作名 `admin.<resource>.<verb>`；审计旁路失败不反噬已提交写入。
+- `test_admin_audit_writes.py` 真库验证角色/团队创建留下 `admin.role.create` / `admin.team.create`；
+  既有管理 API/RBAC 回归 58 条通过；M07 标已实现。
 
 ---
 
