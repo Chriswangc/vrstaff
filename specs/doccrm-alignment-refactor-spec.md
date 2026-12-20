@@ -969,7 +969,7 @@ skip 不等于通过；数字必须是实测产物。
 
 | 模块 | 切片 | 状态 | PR |
 |---|---|---|---|
-| S0 准备 | S0 | 未开始 | — |
+| S0 准备 | S0 | CI 绿（本地等价） | 未开（缺令牌） |
 | M01 `design-tokens` | S1 | 未开始 | — |
 | M02 `api-contracts` | S5 | 未开始 | — |
 | M03 `module-skeleton` | S3 | 未开始 | — |
@@ -996,13 +996,21 @@ skip 不等于通过；数字必须是实测产物。
 
 每条记录四项：做了什么 / 证据 / 未验证项 / 下一步。「未验证」不等于通过。
 
-**轮次 0 · S0 准备（2026-12-21，进行中）**
+**轮次 0 · S0 准备（2026-12-21，已完成）**
 
-- 做了什么：规约批准并转入实施；启动现有 PG 容器（`docker start vrstaff-postgres`，数据在 `.run/pgdata`，
-  dev 库在 alembic `0004_equipment_ops`）；按 compose 新建 Neo4j 容器；
-  核实远端为 Gitee、分支可推送、公共 API 可匿名读、开 PR / 合并需令牌。
-- 未验证项：Neo4j 首次拉镜像尚未就绪；Gitee CI 状态能否匿名读未探测。
-- 下一步：提交 `AGENTS.md` → 开分支 → 提交规约与指针 → 写 ADR-0008 → 刷新过期基线 → 推送分支。
+- 做了什么：`AGENTS.md` 单独提交到本地 master（`e54f217`，未推送，随首个合并一起推）；
+  开分支 `refactor/doccrm-alignment`；提交规约、ADR-0008 与三处指针（`8b56756`）；
+  刷新过期基线（`65e02fa`：后端测试 3826 → 3828，CI 预算自洽）并推送分支；
+  启动现有 PG 容器（`docker start vrstaff-postgres`，数据在 `.run/pgdata`，dev 库在 alembic `0004_equipment_ops`）；
+  按 compose 新建 Neo4j 容器 `vrstaff-neo4j`（bolt 27687 / HTTP 27474，`cypher-shell` 可查）。
+- 证据：带数据库钩子的正常 pytest 会话下 `test_slice4_final_baseline_guard` +
+  `test_slice4_docs_guard` + `docs/test_docs_match_code` 共 34 条通过（之前预存的两条基线失败已消除）；
+  `readme_test_counts --write` → `measure_slice4_final --write` → `ci_timeout_budget.py check` ✅。
+- 环境事实：远端是 Gitee（仓库公开、PR 功能开启）；分支可推送（钥匙串凭据）；
+  公共 API 可匿名读 PR 列表，但提交状态接口匿名返回 404 ⇒ **CI 状态读不到**；开 PR / 合并需个人访问令牌。
+  开 PR 的直达链接：`https://gitee.com/chris-wanganta/vrstaff/pull/new/chris-wanganta:refactor/doccrm-alignment...chris-wanganta:master`。
+- 未验证项：Gitee 侧 CI 是否在 PR 上实际运行、结果如何（读不到）。
+- 下一步：S1（M01 → M04 → M05）。
 
 ---
 
