@@ -14,8 +14,8 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { Button, Input, Segmented, Table, Tag } from 'antd'
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons'
+import { Button, Segmented, Tag } from 'antd'
+import { ReloadOutlined } from '@ant-design/icons'
 import LlmCostPanel from '../LlmCostPanel'
 import CodePane from '../CodePane'
 import DemoBadge from '../DemoBadge'
@@ -28,6 +28,7 @@ import { getTracesSummary, getTraceRun, type TracesSummary, type TraceSpan } fro
 import { fetchPhase } from '../fetchState'
 import FetchNotice from '../FetchNotice'
 import { cssVars } from '../../theme/cssVars'
+import { AppPageHeader, DataTable, PageContainer, PageToolbar, Panel, SearchInput, StatusTag } from '../ui'
 
 const DashboardView = lazy(() => import('../DashboardView'))
 
@@ -58,8 +59,15 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
   const [tab, setTab] = useState<ObsTab>(initialTab)
 
   return (
-    <div className="obs-block">
-      <div className="workforce-obs-toolbar">
+    <PageContainer className="obs-block">
+      <AppPageHeader
+        title="审计与观测"
+        description="Trace 链路、运行大盘、动作账本、复核事件、LLM 成本与评测守卫快照。"
+      />
+      <Panel>
+      <PageToolbar
+        className="workforce-obs-toolbar"
+        filters={
         <Segmented
           value={tab}
           onChange={(v) => setTab(v as ObsTab)}
@@ -73,10 +81,8 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
             { value: 'guards', label: '守卫报表' },
           ]}
         />
-        {/* ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-11): **工具条只剩控件**。
-            「演示档」角标讲的是**下面那块内容**的性质 ⇒ 归位到内容区顶部。
-            ⚠️ 它仍然必须存在 (演示档纪律: 快照必须标明是演示数据)。 */}
-      </div>
+        }
+      />
 
       {(tab === 'golden' || tab === 'guards') && (
         <div className="workforce-obs-demo-slot" data-testid="obs-demo-badge-slot">
@@ -101,7 +107,8 @@ export default function ObservabilityPage({ initialTab = 'trace' }: Props) {
         {tab === 'golden' && <GoldenSetPanel />}
         {tab === 'guards' && <GuardsPanel />}
       </div>
-    </div>
+      </Panel>
+    </PageContainer>
   )
 }
 
@@ -268,22 +275,19 @@ function TracePanel() {
 
       {/* run_id 查询 (真实; 对话回答头部的 TraceRail「查看本次 trace」同源) */}
       <div>
-        <div className="workforce-obs-section-head">
-          <Input
-            size="small"
-            allowClear
+        <PageToolbar
+          filters={
+          <SearchInput
             placeholder="输入 run_id 查询 span 明细 (对话回答的 trace 入口会带出)"
             value={runId}
-            onChange={(e) => setRunId(e.target.value)}
-            onPressEnter={queryRun}
-            className="fe-input-cap"
-            prefix={<SearchOutlined />}
-            data-testid="trace-run-input"
+            onChange={setRunId}
+            onSearch={() => void queryRun()}
+            width={420}
+            testId="trace-run-input"
           />
-          <Button size="small" icon={<ReloadOutlined />} onClick={load}>
-            刷新汇总
-          </Button>
-        </div>
+          }
+          actions={<Button icon={<ReloadOutlined />} onClick={load}>刷新汇总</Button>}
+        />
         {spanError && (
           <SemanticTag tone="var(--danger)">{spanError}</SemanticTag>
         )}
@@ -372,17 +376,15 @@ function GoldenSetPanel() {
           </div>
         ))}
       </div>
-      <Table
-        size="small"
+      <DataTable
         rowKey="id"
         pagination={false}
         dataSource={GOLDEN_SNAPSHOT.cases}
-        // ⭐ 批次 8-T: 必须显式接管空态 (静态清单, 兜底防漏)。
-        locale={{ emptyText: '—' }}
+        emptyText="—"
         columns={[
           { title: 'ID', dataIndex: 'id', width: 70, render: (v: string) => <span className="workforce-obs-mono-cell">{v}</span> },
           { title: '问题', dataIndex: 'question' },
-          { title: '期望意图', dataIndex: 'expected', width: 110, render: (v: string) => <SemanticTag tone="var(--accent-cyan)" variant="dot">{v}</SemanticTag> },
+          { title: '期望意图', dataIndex: 'expected', width: 110, render: (v: string) => <StatusTag tone="primary">{v}</StatusTag> },
           { title: '备注', dataIndex: 'note', width: 260, render: (v: string) => <span className="workforce-obs-note">{v}</span> },
         ]}
       />

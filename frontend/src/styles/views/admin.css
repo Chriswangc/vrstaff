@@ -165,8 +165,7 @@
   background: var(--bg-app);
 }
 
-/* ExtensionManager.tsx · RoleManager.tsx · UserManager.tsx */
-.admin-extension-section-head,
+/* RoleManager.tsx · UserManager.tsx */
 .admin-role-section-head,
 .admin-user-section-head
 {
@@ -174,13 +173,6 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-}
-
-/* ExtensionManager.tsx */
-.admin-extension-title
-{
-  margin: 0;
-  color: var(--text-primary);
 }
 
 /* ExtensionManager.tsx */

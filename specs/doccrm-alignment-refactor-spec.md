@@ -979,7 +979,7 @@ skip 不等于通过；数字必须是实测产物。
 | M07 `audit` | S5 | 已实现（CRM + 管理端用户/角色/团队写操作审计） | — |
 | M08 `ops-equipment` | S3 | 已实现（REST/页面/人工 ActionBus 作用域/账本） | — |
 | M09 `workspace` | S2 / S3 / S8 | 已实现（设备/任务/审批 + CRM KPI/漏斗/动态） | — |
-| M10 `knowledge-admin` | S4 | 未开始 | — |
+| M10 `knowledge-admin` | S4 | 已实现（13 个路由模板化 + 角色整页四页签 + 手工/浏览器证据） | — |
 | M11 `crm-core` | S5 / S6 | 已实现（CRUD/范围/公海/种子/详情/看板/浏览器闭环） | — |
 | M12 `notifications` | S6 | 已实现（审批/公海/到期任务事件 + 抽屉/铃铛轮询） | — |
 | M13 `approvals` | S7 | 已实现（任务+业务审批合并/自审批拦截/浏览器闭环） | — |
@@ -1216,6 +1216,20 @@ skip 不等于通过；数字必须是实测产物。
   领域字面量 / 死代码 / 权限目录 / PG 连接守卫共 91 条定向回归通过。
 - 未验证项：本轮迁移后尚未再次整体重跑后端全量；远端 CI 因缺 Gitee 令牌仍属流程例外（§14.4）。
   下一步：M10 知识与系统管理页面模板迁移。
+
+**轮次 20 · M10 知识与系统管理页面模板迁移（2026-12-21）**
+
+- 知识与语义 5 页、用户/团队/角色 4 路由、智能体任务、审计与观测、拓展、设置共 13 个路由
+  全部使用 `PageContainer / AppPageHeader / Panel / PageToolbar / DataTable / Pagination /
+  FormDialog / DetailDrawer` 等模板原语；移除这些页面内手写 antd Table/Modal。
+- 新增 `/admin/roles/:id` 角色整页：权限矩阵（系统角色只读）、数据范围（M06）、成员（用户清单派生）、
+  审计（M07 审计日志按角色检索）四页签；列表提供详情入口。任务台/动作账本、最近运行、LLM 成本表同步接入模板。
+- 新增 `knowledgeAdminTemplates.test.ts`（18 条模板落地守卫）与 `roleDetailPage.test.tsx`（3 条行为回归）；
+  新增 `knowledgeAdmin.spec.ts` 浏览器测试覆盖 13 路由直达/刷新与角色四页签。
+- 证据：前端全量 vitest 107 文件 / 832 条通过；`tsc` 源与测试两套、`npm run build` 通过；
+  设计 CSS/孤儿类名/抽屉/间距/UX-v7/`fetchState` 守卫通过；相关 Playwright 11 条（M10 2 条 + 既有 9 条）通过。
+- 未验证项：本轮后尚未再次整体跑全量 Playwright 与后端全量；远端 CI 因缺 Gitee 令牌仍属流程例外（§14.4）。
+  下一步：M21 design-taste、文档、生成产物与全量回归收口。
 
 ---
 

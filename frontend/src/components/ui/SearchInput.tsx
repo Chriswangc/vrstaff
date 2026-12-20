@@ -30,6 +30,8 @@ export interface SearchInputProps {
   width?: number
   disabled?: boolean
   autoFocus?: boolean
+  /** 输入框的稳定测试标识。 */
+  testId?: string
 }
 
 export default function SearchInput({
@@ -41,6 +43,7 @@ export default function SearchInput({
   width = 260,
   disabled,
   autoFocus,
+  testId,
 }: SearchInputProps) {
   return (
     <Input
@@ -49,6 +52,7 @@ export default function SearchInput({
       allowClear
       disabled={disabled}
       autoFocus={autoFocus}
+      data-testid={testId}
       prefix={<SearchOutlined />}
       placeholder={placeholder}
       aria-label={ariaLabel ?? placeholder}

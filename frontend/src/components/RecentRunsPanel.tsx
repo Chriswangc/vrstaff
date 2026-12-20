@@ -26,7 +26,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Table } from 'antd'
+import { Button } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
 import PageEmpty from './PageEmpty'
@@ -35,6 +35,7 @@ import { fetchPhase, FETCH_NOTICE, UNKNOWN_COUNT_TITLE } from './fetchState'
 import FetchNotice from './FetchNotice'
 // ⭐ 耗时的写法只有一处 (与 FinOps 面板同一把尺子) —— 不另起一个格式化口径。
 import { formatDuration } from './LlmCostPanel'
+import { DataTable } from './ui'
 import {
   getRecentTraces,
   type RecentTraceRow,
@@ -214,14 +215,11 @@ export default function RecentRunsPanel() {
           {/* ⚠️ 窄屏 (375px) 放不下五列 ⇒ 容器横向滚动, 而不是把列裁掉
               (裁掉 = 用户看不到"错误 span"这一列 ⇒ 事实表就不完整了)。 */}
           <div className="obs-recent-runs-wrap">
-            <Table
-              size="small"
+            <DataTable
               rowKey="run_id"
               pagination={false}
               dataSource={rows}
-              // ⭐ 批次 8-T: 必须显式接管空态 (不许落回 antd 默认的「暂无数据」——
-              //   那是一句关于现实的断言)。
-              locale={{ emptyText: RECENT_RUNS_EMPTY_TEXT }}
+              emptyText={RECENT_RUNS_EMPTY_TEXT}
               columns={columns}
             />
           </div>

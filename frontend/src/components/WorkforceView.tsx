@@ -20,7 +20,6 @@
 import { useEffect, useState } from 'react'
 import {
   Tabs,
-  Table,
   Tag,
   Card,
   Space,
@@ -29,7 +28,6 @@ import {
   Tooltip,
   Select,
   Input,
-  Modal,
   Form,
   App as AntApp,
   Alert,
@@ -70,6 +68,7 @@ import SemanticTag from './SemanticTag'
 import PlanStepsCard from './PlanStepsCard'
 import DegradedBadge, { DegradationList } from './DegradedBadge'
 import CountBadge, { UnknownCountBadge } from './CountBadge'
+import { DataTable, FormDialog } from './ui'
 
 function RiskTag({ level }: { level: string }) {
   return (
@@ -434,33 +433,16 @@ export default function WorkforceView({
                     </Button>
                   )}
                 </Space>
-                <Table
+                <DataTable
                   rowKey="task_id"
                   dataSource={store.tasks}
                   columns={taskColumns}
                   loading={store.loadingTasks}
-                  // ⚠️ 密度必须与其余 6 张表一致: 全站表格统一 size="small",
-                  //   这里曾是 "middle", 于是任务台比其他表高一档, 看起来像两套系统。
-                  size="small"
-                  // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
-                  //   不声明就落回 antd 的默认「暂无数据」, 于是失败与真空**同形**。
-                  locale={{
-                    emptyText: (
-                      <FetchNotice
-                        phase={taskPhase}
-                        error={tasksErrorIsMine}
-                        emptyText="还没有任务 —— 在「新建任务」里派一个活。"
-                        onRetry={() => void store.loadTasks()}
-                      />
-                    ),
-                  }}
-                  onRow={(r: TaskItem) => ({
-                    onClick: () => store.selectTask(r.task_id),
-                    style:
-                      store.selectedTaskId === r.task_id
-                        ? { background: 'var(--brand-soft)', cursor: 'pointer' }
-                        : { cursor: 'pointer' },
-                  })}
+                  error={taskPhase === 'error' ? tasksErrorIsMine : null}
+                  onRetry={() => void store.loadTasks()}
+                  emptyText="还没有任务 —— 在「新建任务」里派一个活。"
+                  onRowClick={(r: TaskItem) => store.selectTask(r.task_id)}
+                  highlightKey={store.selectedTaskId}
                 />
                 {selected && (
                   <>
@@ -492,13 +474,11 @@ export default function WorkforceView({
                           降级了什么 —— 只标不说, 用户还得自己去翻 trace。 */}
                       <DegradationList task={selected} />
                       {detailPhase === 'ready' ? (
-                      <Table
+                      <DataTable<TaskActionItem>
                         rowKey="id"
-                        size="small"
                         pagination={false}
                         dataSource={store.selectedActions}
-                        // ⭐ 批次 8-T: 必须显式接管空态 (外层已判空, 这里兜底防漏)。
-                        locale={{ emptyText: '该任务尚未执行任何动作' }}
+                        emptyText="该任务尚未执行任何动作"
                         columns={[
                           { title: '#', dataIndex: 'step_index', width: 50 },
                           { title: '工具', dataIndex: 'tool_name' },
@@ -662,15 +642,12 @@ export default function WorkforceView({
                     />
                   </div>
                 ) : (
-                  <Table
+                  <DataTable
                     rowKey="id"
                     dataSource={store.approvals}
                     columns={approvalColumns}
                     loading={store.loadingApprovals}
-                    /* F1: middle → small —— 本文件 427 行注释自己写着
-                       「全站表格统一 size=small」, 同一文件的审批表破了它 */
-                    size="small"
-                    locale={{ emptyText: <Empty description="当前没有待审批的动作" /> }}
+                    emptyText="当前没有待审批的动作"
                   />
                 )}
               </Space>
@@ -679,10 +656,11 @@ export default function WorkforceView({
         ]}
       />
 
-      <Modal
+      <FormDialog
         title="新建任务"
         open={newOpen}
         onCancel={() => setNewOpen(false)}
+        confirmText="确定"
         onOk={async () => {
           // ⚠️ 表单校验失败**也会 reject** —— 它带 errorFields, 不是接口错误。
           //   那种情况 antd 已经在字段上标红了, 再弹一个 toast 就是双重报错。
@@ -727,7 +705,7 @@ export default function WorkforceView({
             <Input.TextArea rows={2} placeholder="可断言的完成条件" />
           </Form.Item>
         </Form>
-      </Modal>
+      </FormDialog>
     </div>
   )
 }

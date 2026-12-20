@@ -73,7 +73,7 @@ test.describe('本体契约', () => {
     const c = bundle.contract
     await page.goto('/')
     await gotoView(page, 'ontology')
-    await expect(page.getByRole('heading', { name: '本体契约 · 对象与约束' })).toBeVisible({
+    await expect(page.getByTestId('ui-page-header').getByRole('heading', { name: '本体契约 · 对象与约束' })).toBeVisible({
       timeout: 20_000,
     })
     await expect(page.getByRole('tab', { name: `对象 (${c.objects?.length ?? 0})` })).toBeVisible()
@@ -141,7 +141,7 @@ test.describe('对齐复核', () => {
 
     await page.goto('/')
     await gotoView(page, 'alignments')
-    await expect(page.getByRole('heading', { name: '对齐复核' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('ui-page-header').getByRole('heading', { name: '对齐复核' })).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('tr').filter({ hasText: pending!.id }).first()).toBeVisible({
       timeout: 20_000,
     })

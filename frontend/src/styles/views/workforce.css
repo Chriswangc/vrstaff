@@ -273,15 +273,6 @@
   color: var(--text-tertiary);
 }
 
-/* ObservabilityPage.tsx */
-.workforce-obs-section-head
-{
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: 8px;
-}
-
 /* ---------- 2026-11-19 批次 UX-v4 · 设计 P1-11 ----------
    「工具条只剩控件」: 说明文案 / 角标从工具条**移进内容区**顶部。
    ⇒ 需要一个"内容区顶部的一行说明"的排版档 (与工具条那一行同族, 但不带

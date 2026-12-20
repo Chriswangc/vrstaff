@@ -11,7 +11,6 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import {
-  Table,
   Button,
   Space,
   Tooltip,
@@ -20,17 +19,14 @@ import {
 } from 'antd'
 import {
   ApiOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
 } from '@ant-design/icons'
 import { useExtensionsStore } from '../stores/extensions'
 import type { ExtensionItem, ExtensionTestResult } from '../api/extensions'
 import { presentExtensionStatus, presentExtensionRisk } from './extensionStatus'
 import SemanticTag from './SemanticTag'
-// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
-import { fetchPhase } from './fetchState'
-import FetchNotice from './FetchNotice'
 import { useDrawerEscape } from '../hooks/useDrawerEscape'
+import { AppPageHeader, DataTable, PageContainer, Panel, StatusTag } from './ui'
+import { fetchPhase } from './fetchState'
 
 export default function ExtensionManager() {
   const { message } = AntApp.useApp()
@@ -54,13 +50,6 @@ export default function ExtensionManager() {
   const closeTestDrawer = useCallback(() => setTestResult(null), [])
   useDrawerEscape(!!testResult, closeTestDrawer)
 
-  // ⭐ 批次 8-T: 拓展清单取不到 ⇒ 显示「取不到」, 不显示空表。
-  const extensionPhase = fetchPhase({
-    loading: store.loading,
-    error: store.error,
-    count: store.extensions.length,
-  })
-
   const handleTest = async (ext: ExtensionItem) => {
     const res = await store.test(ext.id)
     setTestResult({ ext, data: res })
@@ -76,6 +65,8 @@ export default function ExtensionManager() {
       message.error(res.error || res.detail || '检测失败')
     }
   }
+
+  const extensionPhase = fetchPhase({ loading: store.loading, error: store.error, count: store.extensions.length })
 
   const columns = [
     {
@@ -144,16 +135,11 @@ export default function ExtensionManager() {
       //   映射抽到 extensionStatus.ts(纯函数, 可穷举测试)。
       render: (_s: string, r: ExtensionItem) => {
         const p = presentExtensionStatus(r)
-        const icon = p.isError
-          ? <CloseCircleOutlined />
-          : p.label === '运行中'
-            ? <CheckCircleOutlined />
-            : undefined
         return (
           <Tooltip title={p.hint}>
-            <SemanticTag tone={p.tone} icon={icon}>
+          <StatusTag tone={r.status === 'active' ? 'success' : r.status === 'error' ? 'danger' : r.status === 'unavailable' ? 'warning' : 'default'}>
               {p.label}
-            </SemanticTag>
+          </StatusTag>
           </Tooltip>
         )
       },
@@ -174,40 +160,23 @@ export default function ExtensionManager() {
   ]
 
   return (
-    <div className="ext-block">
-      <div className="admin-extension-section-head">
-        <div>
-          <h3 className="admin-extension-title">拓展</h3>
-          <div className="admin-extension-subtitle">
-            领域包声明的 MCP server · 绑定岗位 / 风险档 / 探活结果
-            <br />
-            「状态」列显示的是**检测结果** —— 点行内「检测」按钮可更新(只读探测, 不发副作用)
-            <br />
-            ⭐ 只读清单：要改绑定，改领域包的清单一行再重启
-          </div>
-        </div>
-      </div>
+    <PageContainer className="ext-block">
+      <AppPageHeader
+        title="拓展"
+        description="领域包声明的 MCP server · 绑定岗位 / 风险档 / 探活结果。状态列显示检测结果；只读清单，要改绑定请修改领域包后重启。"
+      />
 
-      <Table
+      <Panel>
+      <DataTable
         dataSource={store.extensions}
         columns={columns}
         rowKey="id"
         loading={store.loading}
-        size="middle"
-        pagination={false}
-        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
-        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没配"同形。
-        locale={{
-          emptyText: (
-            <FetchNotice
-              phase={extensionPhase}
-              error={store.error}
-              emptyText="当前领域包没有声明任何 server。"
-              onRetry={() => void store.load()}
-            />
-          ),
-        }}
+        error={extensionPhase === 'error' ? store.error : null}
+        onRetry={() => void store.load()}
+        emptyText="当前领域包没有声明任何 server。"
       />
+      </Panel>
 
       {/* 检测结果 Drawer */}
       <Drawer
@@ -258,6 +227,6 @@ export default function ExtensionManager() {
           </div>
         )}
       </Drawer>
-    </div>
+    </PageContainer>
   )
 }

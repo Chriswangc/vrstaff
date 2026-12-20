@@ -29,6 +29,7 @@ import {
   viewTitle,
   type View,
 } from '../views'
+import { AppPageHeader, PageContainer, Panel } from './ui'
 
 interface Props {
   onNavigate: (v: View) => void
@@ -44,14 +45,13 @@ export default function SettingsPage({ onNavigate }: Props) {
   }
 
   return (
-    <div className="settings-page" data-testid="settings-page">
+    <div data-testid="settings-page">
+    <PageContainer className="settings-page">
       <div className="settings-page-inner">
-        <header className="settings-page-head">
-          <h2 className="settings-page-title">{viewTitle('settings')}</h2>
-          <p className="settings-page-subtitle">
-            系统与检索等设置入口都在这里，按分组折叠展开。其他页面请从左侧主导航直达。
-          </p>
-        </header>
+        <AppPageHeader
+          title={viewTitle('settings')}
+          description="系统与检索等设置入口都在这里，按分组折叠展开。其他页面请从左侧主导航直达。"
+        />
 
         {SETTINGS_GROUPS.map((group) => {
           const open = !collapsedGroups[group.id]
@@ -60,6 +60,7 @@ export default function SettingsPage({ onNavigate }: Props) {
           const hasEntries = visibleViews.length > 0 || drawers.length > 0
 
           return (
+            <Panel key={group.id}>
             <section
               key={group.id}
               className="settings-group"
@@ -119,9 +120,11 @@ export default function SettingsPage({ onNavigate }: Props) {
                 </div>
               )}
             </section>
+            </Panel>
           )
         })}
       </div>
+    </PageContainer>
     </div>
   )
 }

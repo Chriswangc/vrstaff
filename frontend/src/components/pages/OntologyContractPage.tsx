@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { App as AntApp, Button, Input, Table, Tabs } from 'antd'
+import { App as AntApp, Button, Input, Tabs } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import {
   ContractApiError,
@@ -32,21 +32,10 @@ import {
 import FetchNotice from '../FetchNotice'
 import PageEmpty from '../PageEmpty'
 import SemanticTag from '../SemanticTag'
+import { AppPageHeader, DataTable, PageContainer, Panel, StatusTag } from '../ui'
 import { fetchPhase } from '../fetchState'
 import { riskTone } from '../../theme/semantic'
 import { useAuthStore } from '../../stores/auth'
-
-const SEVERITY_TONE: Record<string, string> = {
-  stop: 'var(--danger)',
-  block_action: 'var(--warning)',
-  warn: 'var(--text-tertiary)',
-}
-
-const REVIEW_TONE: Record<string, string> = {
-  approved: 'var(--success)',
-  rejected: 'var(--danger)',
-  pending: 'var(--warning)',
-}
 
 function errText(e: unknown): string {
   if (e instanceof ContractApiError) return e.message
@@ -109,38 +98,33 @@ export default function OntologyContractPage() {
   const alignments = contract?.alignments ?? []
 
   return (
-    <div className="ops-page">
-      <div className="ops-page-inner">
-        <header className="ops-page-head">
-          <div>
-            <h2 className="ops-page-title">本体契约 · 对象与约束</h2>
-            <p className="ops-page-subtitle">
-              L2 运行期契约：对象 / 关系 / 约束 / 动作 / 状态机 / 联锁。任何引用不一致都会被拒绝加载，不降级。
-            </p>
-          </div>
-          <div className="contract-actions">
-            <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
-              刷新
-            </Button>
-          </div>
-        </header>
+    <PageContainer>
+      <AppPageHeader
+        title="本体契约 · 对象与约束"
+        description="L2 运行期契约：对象 / 关系 / 约束 / 动作 / 状态机 / 联锁。任何引用不一致都会被拒绝加载，不降级。"
+        actions={
+          <Button icon={<ReloadOutlined />} onClick={() => void load()}>
+            刷新
+          </Button>
+        }
+      />
 
         {phase !== 'ready' && phase !== 'loading' ? (
-          <div className="ops-card">
+          <Panel>
             <FetchNotice
               phase={phase}
               error={error}
               onRetry={() => void load()}
               emptyText={<PageEmpty size="panel" description="当前包还没有本体契约" />}
             />
-          </div>
+          </Panel>
         ) : null}
 
         {loading && !bundle && <div className="app-skeleton-bar" />}
 
         {bundle && contract && (
           <>
-            <div className="ops-card">
+            <Panel>
               <div className="contract-meta">
                 <span>
                   版本 <span className="contract-meta-value">{String(bundle.version).slice(0, 12)}</span>
@@ -154,21 +138,21 @@ export default function OntologyContractPage() {
                   对齐 {alignments.length}
                 </span>
               </div>
-            </div>
+            </Panel>
 
-            <div className="ops-card">
+            <Panel>
               <Tabs
                 items={[
                   {
                     key: 'objects',
                     label: `对象 (${objects.length})`,
                     children: (
-                      <Table<ContractObject>
+                      <DataTable<ContractObject>
                         size="small"
                         rowKey="id"
                         pagination={false}
                         dataSource={objects}
-                        locale={{ emptyText: '—' }}
+                        emptyText="—"
                         scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'ID', dataIndex: 'id', width: 150, render: (v: string) => <span className="ops-code">{v}</span> },
@@ -205,12 +189,12 @@ export default function OntologyContractPage() {
                     key: 'relations',
                     label: `关系 (${relations.length})`,
                     children: (
-                      <Table<ContractRelation>
+                      <DataTable<ContractRelation>
                         size="small"
                         rowKey="id"
                         pagination={false}
                         dataSource={relations}
-                        locale={{ emptyText: '—' }}
+                        emptyText="—"
                         scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'ID', dataIndex: 'id', width: 160, render: (v: string) => <span className="ops-code">{v}</span> },
@@ -226,12 +210,12 @@ export default function OntologyContractPage() {
                     key: 'constraints',
                     label: `约束 (${constraints.length})`,
                     children: (
-                      <Table<ContractConstraint>
+                      <DataTable<ContractConstraint>
                         size="small"
                         rowKey="id"
                         pagination={false}
                         dataSource={constraints}
-                        locale={{ emptyText: '—' }}
+                        emptyText="—"
                         scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'ID', dataIndex: 'id', width: 170, render: (v: string) => <span className="ops-code">{v}</span> },
@@ -242,9 +226,9 @@ export default function OntologyContractPage() {
                             dataIndex: 'severity',
                             width: 120,
                             render: (v: string) => (
-                              <SemanticTag tone={SEVERITY_TONE[v] ?? 'var(--text-tertiary)'} variant="dot">
+                              <StatusTag tone={v === 'stop' ? 'danger' : v === 'block_action' ? 'warning' : 'default'}>
                                 {v}
-                              </SemanticTag>
+                              </StatusTag>
                             ),
                           },
                           {
@@ -272,12 +256,12 @@ export default function OntologyContractPage() {
                     key: 'actions',
                     label: `动作 (${actions.length})`,
                     children: (
-                      <Table<ContractAction>
+                      <DataTable<ContractAction>
                         size="small"
                         rowKey="id"
                         pagination={false}
                         dataSource={actions}
-                        locale={{ emptyText: '—' }}
+                        emptyText="—"
                         scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'ID', dataIndex: 'id', width: 150, render: (v: string) => <span className="ops-code">{v}</span> },
@@ -314,12 +298,12 @@ export default function OntologyContractPage() {
                     children: Object.keys(states).length === 0 ? (
                       <PageEmpty size="panel" description="契约没有声明状态机" />
                     ) : (
-                      <Table<{ id: string; sm: ContractStateMachine }>
+                      <DataTable<{ id: string; sm: ContractStateMachine }>
                         size="small"
                         rowKey="id"
                         pagination={false}
                         dataSource={Object.entries(states).map(([id, sm]) => ({ id, sm }))}
-                        locale={{ emptyText: '—' }}
+                        emptyText="—"
                         scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'ID', dataIndex: 'id', width: 130, render: (v: string) => <span className="ops-code">{v}</span> },
@@ -354,12 +338,12 @@ export default function OntologyContractPage() {
                     key: 'interlocks',
                     label: `联锁 (${interlocks.length})`,
                     children: (
-                      <Table<ContractInterlock>
+                      <DataTable<ContractInterlock>
                         size="small"
                         rowKey="id"
                         pagination={false}
                         dataSource={interlocks}
-                        locale={{ emptyText: '—' }}
+                        emptyText="—"
                         scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'ID', dataIndex: 'id', width: 190, render: (v: string) => <span className="ops-code">{v}</span> },
@@ -380,12 +364,12 @@ export default function OntologyContractPage() {
                     key: 'alignments',
                     label: `对齐 (${alignments.length})`,
                     children: (
-                      <Table<ContractAlignment>
+                      <DataTable<ContractAlignment>
                         size="small"
                         rowKey="id"
                         pagination={false}
                         dataSource={alignments}
-                        locale={{ emptyText: '—' }}
+                        emptyText="—"
                         scroll={{ x: 'max-content' }}
                         columns={[
                           { title: 'ID', dataIndex: 'id', width: 190, render: (v: string) => <span className="ops-code">{v}</span> },
@@ -401,9 +385,9 @@ export default function OntologyContractPage() {
                             dataIndex: 'review',
                             width: 100,
                             render: (v: string | undefined) => (
-                              <SemanticTag tone={REVIEW_TONE[v ?? 'pending'] ?? 'var(--text-tertiary)'} variant="dot">
+                              <StatusTag tone={v === 'approved' ? 'success' : v === 'rejected' ? 'danger' : 'warning'}>
                                 {v ?? 'pending'}
-                              </SemanticTag>
+                              </StatusTag>
                             ),
                           },
                           {
@@ -452,10 +436,9 @@ export default function OntologyContractPage() {
                   },
                 ]}
               />
-            </div>
+            </Panel>
           </>
         )}
-      </div>
-    </div>
+    </PageContainer>
   )
 }

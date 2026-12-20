@@ -2,13 +2,12 @@
  * TeamManager.tsx — 团队管理页 (CRUD)
  */
 
-import { useState, useEffect } from 'react'
-import { Table, Button, Modal, Input, App as AntApp, Tooltip, Space } from 'antd'
+import { useState, useEffect, useMemo } from 'react'
+import { Button, Input, App as AntApp, Tooltip, Space } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 import { listTeams, createTeam, updateTeam, deleteTeam, type AdminTeam } from '../api/admin'
-// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
+import { DataTable, FormDialog, FormGrid, FormGridWide, PageToolbar, Pagination, Panel, SearchInput } from './ui'
 import { fetchPhase } from './fetchState'
-import FetchNotice from './FetchNotice'
 
 export default function TeamManager() {
   const { message, modal } = AntApp.useApp()
@@ -16,6 +15,10 @@ export default function TeamManager() {
   const [loading, setLoading] = useState(false)
   // ⭐ 批次 8-T: 列表取不到的原因必须**留在界面上** (toast 会自己消失)。
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [searchDraft, setSearchDraft] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState({ name: '', description: '' })
@@ -38,7 +41,12 @@ export default function TeamManager() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ 批次 8-T: 「没有团队」与「团队取不到」是两件事。
+  const filteredTeams = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    if (!keyword) return teams
+    return teams.filter((team) => `${team.name} ${team.description ?? ''}`.toLowerCase().includes(keyword))
+  }, [query, teams])
+  const visibleTeams = filteredTeams.slice((page - 1) * pageSize, page * pageSize)
   const teamPhase = fetchPhase({ loading, error: loadError, count: teams.length })
 
   const handleCreate = async () => {
@@ -87,40 +95,52 @@ export default function TeamManager() {
         <h3 className="admin-team-title">团队管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建团队</Button>
       </div>
-      <Table
-        dataSource={teams}
+      <Panel>
+      <PageToolbar
+        filters={
+          <SearchInput
+            value={searchDraft}
+            onChange={setSearchDraft}
+            onSearch={(value) => { setQuery(value); setPage(1) }}
+            placeholder="搜索团队名或描述"
+          />
+        }
+        actions={<span>共 {filteredTeams.length} 条</span>}
+      />
+      <DataTable
+        dataSource={visibleTeams}
         columns={columns}
         rowKey="id"
         loading={loading}
-        size="small"
-        pagination={{ pageSize: 20 }}
-        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
-        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没有团队"同形。
-        locale={{
-          emptyText: (
-            <FetchNotice
-              phase={teamPhase}
-              error={loadError}
-              emptyText="还没有团队。"
-              onRetry={() => void load()}
-            />
-          ),
-        }}
+        error={teamPhase === 'error' ? loadError : null}
+        emptyText="还没有团队。"
+        onRetry={() => void load()}
       />
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={filteredTeams.length}
+        onChange={(nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) }}
+      />
+      </Panel>
 
-      <Modal title="创建团队" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建">
+      <FormDialog title="创建团队" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} busy={creating} confirmText="创建">
         <div className="admin-team-form">
-          <div><div className="admin-team-form-label">团队名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
-          <div><div className="admin-team-form-label">描述</div><Input.TextArea value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} rows={2} /></div>
+          <FormGrid columns={1}>
+            <div><div className="admin-team-form-label">团队名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
+            <FormGridWide><div className="admin-team-form-label">描述</div><Input.TextArea value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} rows={2} /></FormGridWide>
+          </FormGrid>
         </div>
-      </Modal>
+      </FormDialog>
 
-      <Modal title={editTeam ? `编辑团队 — ${editTeam.name}` : ''} open={!!editTeam} onCancel={() => setEditTeam(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存">
+      <FormDialog title={editTeam ? `编辑团队 — ${editTeam.name}` : ''} open={!!editTeam} onCancel={() => setEditTeam(null)} onOk={handleSaveEdit} busy={saving} confirmText="保存">
         <div className="admin-team-form">
-          <div><div className="admin-team-form-label">团队名</div><Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></div>
-          <div><div className="admin-team-form-label">描述</div><Input.TextArea value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={2} /></div>
+          <FormGrid columns={1}>
+            <div><div className="admin-team-form-label">团队名</div><Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></div>
+            <FormGridWide><div className="admin-team-form-label">描述</div><Input.TextArea value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} rows={2} /></FormGridWide>
+          </FormGrid>
         </div>
-      </Modal>
+      </FormDialog>
     </div>
   )
 }

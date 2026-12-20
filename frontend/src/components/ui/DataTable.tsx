@@ -31,7 +31,7 @@ function keyOf<T>(rowKey: RowKey<T>, record: T): string {
 export interface DataTableProps<T>
   extends Omit<
     TableProps<T>,
-    'dataSource' | 'loading' | 'locale' | 'className' | 'rowClassName' | 'onRow' | 'rowKey' | 'pagination'
+    'dataSource' | 'loading' | 'locale' | 'className' | 'onRow' | 'rowKey' | 'pagination'
   > {
   rowKey: RowKey<T>
   dataSource: T[]
@@ -47,6 +47,8 @@ export interface DataTableProps<T>
   onRowClick?: (record: T) => void
   /** 高亮行的 rowKey 值 (深链落地的那一行)。 */
   highlightKey?: string | null
+  /** 行附加样式 (例如高风险动作高亮); 与点击态、深链高亮自动合并。 */
+  rowClassName?: (record: T) => string
   /** antd 自带分页; 缺省关闭 (列表页用 <Pagination>)。 */
   pagination?: TableProps<T>['pagination']
   testId?: string
@@ -62,6 +64,7 @@ export default function DataTable<T extends object>({
   emptyDescription,
   onRowClick,
   highlightKey,
+  rowClassName,
   pagination,
   testId = 'ui-data-table',
   ...rest
@@ -80,6 +83,7 @@ export default function DataTable<T extends object>({
         pagination={pagination ?? false}
         rowClassName={(record) =>
           [
+            rowClassName?.(record) ?? '',
             onRowClick ? 'ui-table-row-clickable' : '',
             highlightKey != null && keyOf(rowKey, record) === highlightKey
               ? 'ui-table-row-highlighted'

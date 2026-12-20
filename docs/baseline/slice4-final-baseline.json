@@ -21,13 +21,13 @@
     "task_action_repo": 14
   },
   "frontend_e2e": {
-    "files": 17,
-    "lines": 2828
+    "files": 18,
+    "lines": 2883
   },
   "frontend_unit": {
-    "files": 108,
-    "lines": 18536,
-    "static_cases": 876
+    "files": 110,
+    "lines": 18682,
+    "static_cases": 879
   },
   "judgment_layer": {
     "product_lines": 0,

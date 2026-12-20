@@ -3,13 +3,11 @@
  */
 
 import { useState, useEffect, useMemo } from 'react'
-import { Table, Button, Modal, Input, Checkbox, App as AntApp, Tooltip, Space, Divider, Alert, Select } from 'antd'
+import { Button, Input, Checkbox, App as AntApp, Tooltip, Space, Divider, Alert, Select } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
-// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
-import { fetchPhase } from './fetchState'
-import FetchNotice from './FetchNotice'
-import SemanticTag from './SemanticTag'
 import { listRoles, createRole, updateRole, deleteRole, listPermissions, getRoleDataScopes, updateRoleDataScopes, type AdminRole, type AdminPermission, type RoleDataScope } from '../api/admin'
+import { DataTable, FormDialog, FormGrid, FormGridWide, PageToolbar, Pagination, Panel, SearchInput, StatusTag } from './ui'
+import { fetchPhase } from './fetchState'
 
 const CheckboxGroup = Checkbox.Group
 
@@ -28,6 +26,10 @@ export default function RoleManager() {
   //   「权限清单端点 500」⇒ ① 管理员以为系统里一个角色都没有(后端永远有
   //   admin/editor/viewer) ⇒ ② 排查被引到 /admin/roles(其实它 200 了)。
   const [permissionsError, setPermissionsError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [searchDraft, setSearchDraft] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState({ name: '', description: '', permissionIds: [] as string[] })
@@ -108,7 +110,12 @@ export default function RoleManager() {
   }
   useEffect(() => { load() }, [])
 
-  // ⭐ 批次 8-T: 「没有角色」与「角色取不到」是两件事 —— 判定收在共享层。
+  const filteredRoles = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    if (!keyword) return roles
+    return roles.filter((role) => `${role.name} ${role.description ?? ''}`.toLowerCase().includes(keyword))
+  }, [query, roles])
+  const visibleRoles = filteredRoles.slice((page - 1) * pageSize, page * pageSize)
   const rolePhase = fetchPhase({ loading, error: loadError, count: roles.length })
 
   const handleCreate = async () => {
@@ -149,13 +156,14 @@ export default function RoleManager() {
   }
 
   const columns = [
-    { title: '角色名', dataIndex: 'name', key: 'name', render: (name: string, r: AdminRole) => <Space>{name}{r.is_system && <SemanticTag tone="var(--brand-text)" variant="dot">系统</SemanticTag>}</Space> },
+    { title: '角色名', dataIndex: 'name', key: 'name', render: (name: string, r: AdminRole) => <Space>{name}{r.is_system && <StatusTag tone="primary">系统</StatusTag>}</Space> },
     { title: '描述', dataIndex: 'description', key: 'description' },
     { title: '权限数', key: 'permCount', render: (_: any, r: AdminRole) => r.permissions.length },
     {
-      title: '操作', key: 'action', width: 190,
+      title: '操作', key: 'action', width: 240,
       render: (_: any, r: AdminRole) => (
         <Space size={4}>
+          <Button type="link" size="small" href={`/admin/roles/${encodeURIComponent(r.id)}`}>详情</Button>
           {/* ⚠️ aria-label 必填: Tooltip 的 title 只在悬停时进 DOM, 不是
               按钮的可访问名。少了它读屏器只会念"按钮", 浏览器测试也定位不到。 */}
           <Tooltip title="编辑"><Button type="text" size="small" aria-label={`编辑角色 ${r.name}`} icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
@@ -208,41 +216,53 @@ export default function RoleManager() {
         <h3 className="admin-role-title">角色权限管理</h3>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>创建角色</Button>
       </div>
-      <Table
-        dataSource={roles}
+      <Panel>
+      <PageToolbar
+        filters={
+          <SearchInput
+            value={searchDraft}
+            onChange={setSearchDraft}
+            onSearch={(value) => { setQuery(value); setPage(1) }}
+            placeholder="搜索角色名或描述"
+          />
+        }
+        actions={<span>共 {filteredRoles.length} 条</span>}
+      />
+      <DataTable
+        dataSource={visibleRoles}
         columns={columns}
         rowKey="id"
         loading={loading}
-        size="small"
-        pagination={{ pageSize: 20 }}
-        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
-        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没有角色"同形。
-        locale={{
-          emptyText: (
-            <FetchNotice
-              phase={rolePhase}
-              error={loadError}
-              emptyText="还没有角色。"
-              onRetry={() => void load()}
-            />
-          ),
-        }}
+        error={rolePhase === 'error' ? loadError : null}
+        emptyText="还没有角色。"
+        onRetry={() => void load()}
       />
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={filteredRoles.length}
+        onChange={(nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) }}
+      />
+      </Panel>
 
       {/* 创建角色 Modal */}
-      <Modal title="创建角色" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建" width={600}>
+      <FormDialog title="创建角色" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} busy={creating} confirmText="创建">
         <div className="admin-role-form">
-          <div><div className="admin-role-form-label">角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
-          <div><div className="admin-role-form-label">描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
+          <FormGrid>
+            <div><div className="admin-role-form-label">角色名</div><Input value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} autoFocus /></div>
+            <div><div className="admin-role-form-label">描述</div><Input value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} /></div>
+          </FormGrid>
           <Divider className="fe-divider-tight" />
           {renderPermissionMatrix(createForm.permissionIds, ids => setCreateForm({ ...createForm, permissionIds: ids }))}
         </div>
-      </Modal>
+      </FormDialog>
 
-      <Modal title={scopeRole ? `数据范围 — ${scopeRole.name}` : ''} open={!!scopeRole} onCancel={() => setScopeRole(null)} onOk={() => void saveScopes()} confirmLoading={scopeSaving} okText="保存" width={640}>
+      <FormDialog title={scopeRole ? `数据范围 — ${scopeRole.name}` : ''} open={!!scopeRole} onCancel={() => setScopeRole(null)} onOk={() => saveScopes()} busy={scopeSaving} confirmText="保存" width={640}>
         <Alert type="info" showIcon message="读写范围可分别配置为全部 / 本团队 / 本人；admin 角色始终拥有全部范围。" />
+        <FormGrid>
         {scopeResources.map((resource) => (
-          <div key={resource} className="admin-role-form">
+          <FormGridWide key={resource}>
+          <div className="admin-role-form">
             <div className="admin-role-form-label">{resource}</div>
             <Space>
               <span>读</span>
@@ -251,18 +271,21 @@ export default function RoleManager() {
               <Select className="fe-select-cap" placeholder="默认" value={scopeValues[`${resource}:write`]} onChange={(value) => setScopeValues((old) => ({ ...old, [`${resource}:write`]: value }))} options={['ALL', 'TEAM', 'SELF'].map((value) => ({ label: value, value }))} />
             </Space>
           </div>
+          </FormGridWide>
         ))}
-      </Modal>
+        </FormGrid>
+      </FormDialog>
 
-      {/* 编辑角色 Modal */}
-      <Modal title={editRole ? `编辑角色 — ${editRole.name}` : ''} open={!!editRole} onCancel={() => setEditRole(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存" width={600}>
+      <FormDialog title={editRole ? `编辑角色 — ${editRole.name}` : ''} open={!!editRole} onCancel={() => setEditRole(null)} onOk={handleSaveEdit} busy={saving} confirmText="保存">
         <div className="admin-role-form">
+          <FormGrid>
           <div>
             <div className="admin-role-form-label">角色名</div>
             <Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} disabled={editRole?.is_system} />
             {editRole?.is_system && <span className="admin-role-system-hint">系统角色不可改名</span>}
           </div>
           <div><div className="admin-role-form-label">描述</div><Input value={editForm.description} onChange={e => setEditForm({ ...editForm, description: e.target.value })} disabled={editRole?.is_system} /></div>
+          </FormGrid>
           <Divider className="fe-divider-tight" />
           {renderPermissionMatrix(
             editForm.permissionIds,
@@ -276,7 +299,7 @@ export default function RoleManager() {
             </div>
           )}
         </div>
-      </Modal>
+      </FormDialog>
     </div>
   )
 }

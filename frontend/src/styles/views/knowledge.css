@@ -657,6 +657,12 @@
 /* ============================================================
    GraphView.tsx — 知识图谱 (UX-v6 P2: 模块级样式对象收编)
    ============================================================ */
+.knowledge-graph-page-panel
+{
+  height: calc(100dvh - 220px);
+  min-height: 520px;
+}
+
 .graph-layout
 {
   display: flex;

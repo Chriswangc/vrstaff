@@ -18,12 +18,13 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Col, Empty, Row, Skeleton, Table, Tooltip } from 'antd'
+import { Col, Empty, Row, Skeleton, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
 // ⭐ 批次 8-T: 「取不到」与「零」是两件事 —— 判定收在共享层 (规则只写一处)。
 import { fetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
+import { DataTable } from './ui'
 import {
   getLlmCostBreakdown,
   getTracesSummary,
@@ -265,13 +266,11 @@ export default function LlmCostPanel() {
       ) : breakdown.rows.length === 0 ? (
         <Empty description="暂无 LLM 调用记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />
       ) : (
-        <Table
-          size="small"
+        <DataTable
           pagination={false}
           rowKey="name"
           dataSource={breakdown.rows}
-          // ⭐ 批次 8-T: 必须显式接管空态 (外层已判空/判降级, 这里兜底防漏)。
-          locale={{ emptyText: '暂无 LLM 调用记录' }}
+          emptyText="暂无 LLM 调用记录"
           columns={columns}
         />
       )}

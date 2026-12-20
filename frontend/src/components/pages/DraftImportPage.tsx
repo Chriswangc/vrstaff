@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { App as AntApp, Button, Table } from 'antd'
+import { App as AntApp, Button } from 'antd'
 import { ImportOutlined } from '@ant-design/icons'
 import {
   ContractApiError,
@@ -27,14 +27,14 @@ import {
 } from '../../api/ontologyContract'
 import CodePane from '../CodePane'
 import PageEmpty from '../PageEmpty'
-import SemanticTag from '../SemanticTag'
 import { useAuthStore } from '../../stores/auth'
 import { viewPath } from '../../views'
+import { AppPageHeader, DataTable, PageContainer, Panel, StatusTag, type StatusTone } from '../ui'
 
-const CHANGE_TONE: Record<string, string> = {
-  added: 'var(--success)',
-  removed: 'var(--danger)',
-  changed: 'var(--warning)',
+const CHANGE_TONE: Record<string, StatusTone> = {
+  added: 'success',
+  removed: 'danger',
+  changed: 'warning',
 }
 
 const ERROR_LABEL: Record<string, string> = {
@@ -101,19 +101,13 @@ export default function DraftImportPage() {
   const lines = (result?.draft_yaml ?? '').split('\n')
 
   return (
-    <div className="ops-page">
-      <div className="ops-page-inner">
-        <header className="ops-page-head">
-          <div>
-            <h2 className="ops-page-title">AO 离线初稿导入</h2>
-            <p className="ops-page-subtitle">
-              调用 AO 离线接口生成契约草案与结构 diff（只落草案文件，不覆盖正式契约）。人工审阅后再到本体契约页保存。
-            </p>
-          </div>
-          <div className="contract-actions">
+    <PageContainer>
+      <AppPageHeader
+        title="AO 离线初稿导入"
+        description="调用 AO 离线接口生成契约草案与结构 diff（只落草案文件，不覆盖正式契约）。人工审阅后再到本体契约页保存。"
+        actions={
             <Button
               type="primary"
-              size="small"
               icon={<ImportOutlined />}
               loading={busy}
               disabled={!canManage}
@@ -121,10 +115,10 @@ export default function DraftImportPage() {
             >
               发起初稿导入
             </Button>
-          </div>
-        </header>
+        }
+      />
 
-        <div className="ops-card">
+        <Panel>
           <div className="contract-meta">
             <span>
               当前契约版本{' '}
@@ -134,28 +128,28 @@ export default function DraftImportPage() {
             </span>
             {!canManage && <span>只读：需要 ontology:manage 权限才能发起导入</span>}
           </div>
-        </div>
+        </Panel>
 
         {error && (
-          <div className="ops-card">
+          <Panel>
             <span className="contract-error-note" data-testid="draft-import-error">
               {error}
             </span>
-          </div>
+          </Panel>
         )}
 
         {!result && !error && !busy && (
-          <div className="ops-card">
+          <Panel>
             <PageEmpty
               size="page"
               description="点击右上角「发起初稿导入」生成 AO 草案与 diff（不会自动调用 AO）"
             />
-          </div>
+          </Panel>
         )}
 
         {result && (
           <>
-            <div className="ops-card">
+            <Panel>
               <div className="contract-meta">
                 <span>
                   草案 <span className="contract-meta-value">{result.draft_id ?? '—'}</span>
@@ -181,19 +175,19 @@ export default function DraftImportPage() {
                   去本体契约页修订
                 </Button>
               </div>
-            </div>
+            </Panel>
 
-            <div className="ops-card">
+            <Panel>
               <div className="contract-section-title">结构差异</div>
               {diff.length === 0 ? (
                 <span className="ops-muted">草案与当前契约没有结构差异</span>
               ) : (
-                <Table<DraftDiffEntry>
+                <DataTable<DraftDiffEntry>
                   size="small"
                   rowKey={(r) => `${r.section}:${r.id}:${r.change}`}
                   pagination={false}
                   dataSource={diff}
-                  locale={{ emptyText: '—' }}
+                  emptyText="—"
                   scroll={{ x: 'max-content' }}
                   columns={[
                     { title: '分区', dataIndex: 'section', width: 120 },
@@ -203,9 +197,9 @@ export default function DraftImportPage() {
                       dataIndex: 'change',
                       width: 100,
                       render: (v: string) => (
-                        <SemanticTag tone={CHANGE_TONE[v] ?? 'var(--text-tertiary)'} variant="dot">
+                        <StatusTag tone={CHANGE_TONE[v] ?? 'default'}>
                           {v}
-                        </SemanticTag>
+                        </StatusTag>
                       ),
                     },
                     {
@@ -218,34 +212,33 @@ export default function DraftImportPage() {
                   ]}
                 />
               )}
-            </div>
+            </Panel>
 
             {result.warnings && result.warnings.length > 0 && (
-              <div className="ops-card">
+              <Panel>
                 <div className="contract-section-title">提示</div>
                 <ul>
                   {result.warnings.map((w, i) => (
                     <li key={i} className="ops-muted">{w}</li>
                   ))}
                 </ul>
-              </div>
+              </Panel>
             )}
 
             {result.limitations && result.limitations.length > 0 && (
-              <div className="ops-card">
+              <Panel>
                 <div className="contract-section-title">AO 上游限制（随草案返回，不假装解决）</div>
                 <ul>
                   {result.limitations.map((w, i) => (
                     <li key={i} className="ops-muted">{w}</li>
                   ))}
                 </ul>
-              </div>
+              </Panel>
             )}
 
             <CodePane title="draft.yaml" lines={lines} maxHeight={360} />
           </>
         )}
-      </div>
-    </div>
+    </PageContainer>
   )
 }

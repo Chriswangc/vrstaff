@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { App as AntApp, Button, Table } from 'antd'
+import { App as AntApp, Button } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import {
   ContractApiError,
@@ -24,20 +24,14 @@ import {
 } from '../../api/ontologyContract'
 import FetchNotice from '../FetchNotice'
 import PageEmpty from '../PageEmpty'
-import SemanticTag from '../SemanticTag'
 import { fetchPhase } from '../fetchState'
 import { useAuthStore } from '../../stores/auth'
+import { AppPageHeader, DataTable, PageContainer, Panel, StatusTag } from '../ui'
 
 const REVIEW_LABELS: Record<string, string> = {
   pending: '待复核',
   approved: '已批准',
   rejected: '已驳回',
-}
-
-const REVIEW_TONE: Record<string, string> = {
-  approved: 'var(--success)',
-  rejected: 'var(--danger)',
-  pending: 'var(--warning)',
 }
 
 function errText(e: unknown): string {
@@ -92,24 +86,15 @@ export default function AlignmentsPage() {
   const alignments = bundle?.contract.alignments ?? []
 
   return (
-    <div className="ops-page">
-      <div className="ops-page-inner">
-        <header className="ops-page-head">
-          <div>
-            <h2 className="ops-page-title">对齐复核</h2>
-            <p className="ops-page-subtitle">
-              同义 / 别名 / 转换 / 条件映射的置信度与人工复核。equivalent 仅在置信度 ≥ 0.95 且已批准时生效；口径冲突不得自动标等价。
-            </p>
-          </div>
-          <div className="contract-actions">
-            <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
-              刷新
-            </Button>
-          </div>
-        </header>
+    <PageContainer>
+      <AppPageHeader
+        title="对齐复核"
+        description="同义 / 别名 / 转换 / 条件映射的置信度与人工复核。equivalent 仅在置信度 ≥ 0.95 且已批准时生效；口径冲突不得自动标等价。"
+        actions={<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>}
+      />
 
         {bundle && (
-          <div className="ops-card">
+          <Panel>
             <div className="contract-meta">
               <span>
                 当前版本 <span className="contract-meta-value">{String(bundle.version).slice(0, 12)}</span>
@@ -117,16 +102,16 @@ export default function AlignmentsPage() {
               <span>共 {alignments.length} 条映射</span>
               {!canManage && <span>只读（需要 ontology:manage 才能复核）</span>}
             </div>
-          </div>
+          </Panel>
         )}
 
         {actionError && (
-          <div className="ops-card">
+          <Panel>
             <span className="contract-error-note">{actionError}</span>
-          </div>
+          </Panel>
         )}
 
-        <div className="ops-card">
+        <Panel>
           {phase !== 'ready' && phase !== 'loading' ? (
             <FetchNotice
               phase={phase}
@@ -137,15 +122,13 @@ export default function AlignmentsPage() {
           ) : loading && !bundle ? (
             <div className="app-skeleton-bar" />
           ) : (
-            <Table<ContractAlignment>
+            <DataTable<ContractAlignment>
               size="small"
               rowKey="id"
               pagination={false}
               dataSource={alignments}
               loading={loading}
-              locale={{
-                emptyText: <PageEmpty size="panel" description="当前契约没有对齐映射" />,
-              }}
+              emptyText="当前契约没有对齐映射"
               scroll={{ x: 'max-content' }}
               columns={[
                 {
@@ -168,9 +151,9 @@ export default function AlignmentsPage() {
                   dataIndex: 'type',
                   width: 110,
                   render: (v: string) => (
-                    <SemanticTag tone={v === 'equivalent' ? 'var(--brand-text)' : 'var(--text-tertiary)'} variant="dot">
+                    <StatusTag tone={v === 'equivalent' ? 'primary' : 'default'}>
                       {v}
-                    </SemanticTag>
+                    </StatusTag>
                   ),
                 },
                 {
@@ -195,9 +178,9 @@ export default function AlignmentsPage() {
                   render: (v: string | undefined) => {
                     const key = v ?? 'pending'
                     return (
-                      <SemanticTag tone={REVIEW_TONE[key] ?? 'var(--text-tertiary)'} variant="solid">
+                      <StatusTag tone={key === 'approved' ? 'success' : key === 'rejected' ? 'danger' : 'warning'}>
                         {REVIEW_LABELS[key] ?? key}
-                      </SemanticTag>
+                      </StatusTag>
                     )
                   },
                 },
@@ -244,8 +227,7 @@ export default function AlignmentsPage() {
               ]}
             />
           )}
-        </div>
-      </div>
-    </div>
+        </Panel>
+    </PageContainer>
   )
 }

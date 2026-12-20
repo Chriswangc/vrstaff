@@ -493,7 +493,7 @@ describe('后端降级信号 (不改表, 只在响应体加字段)', () => {
   })
 
   it('⭐⭐ 大盘: 图谱/FAQ 降级必须能被前端看见', () => {
-    const dash = readFileSync(join(BACKEND, 'app', 'api', 'dashboard.py'), 'utf-8')
+    const dash = readFileSync(join(BACKEND, 'app', 'modules', 'dashboard', 'router.py'), 'utf-8')
     expect(dash, 'dashboard 响应没有 graph_degraded').toMatch(/"graph_degraded":\s*bool\(/)
     expect(dash, 'dashboard 响应没有 faq_degraded').toMatch(/"faq_degraded":\s*not faq_ok/)
   })

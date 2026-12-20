@@ -32,7 +32,7 @@ test.describe('机理规则', () => {
 
     await page.goto('/')
     await gotoView(page, 'mechanism')
-    await expect(page.getByRole('heading', { name: '机理规则' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('ui-page-header').getByRole('heading', { name: '机理规则' })).toBeVisible({ timeout: 20_000 })
     await expect(
       page.getByRole('tab', { name: `阈值与公式 (${mech.mechanisms.length})` }),
     ).toBeVisible()
@@ -44,7 +44,7 @@ test.describe('AO 离线初稿导入', () => {
   test('不自动调用 AO；隔离后端未配置 AO ⇒ 点击后如实显示 503 错误', async ({ page }) => {
     await page.goto('/')
     await gotoView(page, 'draft-import')
-    await expect(page.getByRole('heading', { name: 'AO 离线初稿导入' })).toBeVisible({
+    await expect(page.getByTestId('ui-page-header').getByRole('heading', { name: 'AO 离线初稿导入' })).toBeVisible({
       timeout: 20_000,
     })
     await expect(page.getByText(/不会自动调用 AO/)).toBeVisible()

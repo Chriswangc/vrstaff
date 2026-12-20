@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Table, Tabs } from 'antd'
+import { Button, Tabs } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import {
   getMechanism,
@@ -22,16 +22,13 @@ import {
 } from '../../api/operations'
 import FetchNotice from '../FetchNotice'
 import PageEmpty from '../PageEmpty'
-import SemanticTag from '../SemanticTag'
 import { fetchPhase } from '../fetchState'
+import { AppPageHeader, DataTable, PageContainer, Panel, StatusTag, type StatusTone } from '../ui'
 
-const SEVERITY_TONE: Record<string, string> = {
-  stop: 'var(--danger)',
-  block_action: 'var(--warning)',
-  warn: 'var(--text-tertiary)',
-  critical: 'var(--danger)',
-  major: 'var(--warning)',
-  minor: 'var(--text-tertiary)',
+function severityTone(value: string): StatusTone {
+  if (value.includes('critical') || value.includes('stop')) return 'danger'
+  if (value.includes('major') || value.includes('block_action')) return 'warning'
+  return 'default'
 }
 
 function ruleExpression(rule: MechanismRule): string {
@@ -79,44 +76,35 @@ export default function MechanismPage() {
   const faultTrees = data?.fault_trees ?? []
 
   return (
-    <div className="ops-page">
-      <div className="ops-page-inner">
-        <header className="ops-page-head">
-          <div>
-            <h2 className="ops-page-title">机理规则</h2>
-            <p className="ops-page-subtitle">
-              确定性求值的阈值 / 公式与故障树（mechanism.yaml）。判定可复算、可回溯证据编号。
-            </p>
-          </div>
-          <div className="contract-actions">
-            <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
-              刷新
-            </Button>
-          </div>
-        </header>
+    <PageContainer>
+      <AppPageHeader
+        title="机理规则"
+        description="确定性求值的阈值 / 公式与故障树（mechanism.yaml）。判定可复算、可回溯证据编号。"
+        actions={<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>}
+      />
 
         {phase !== 'ready' && phase !== 'loading' ? (
-          <div className="ops-card">
+          <Panel>
             <FetchNotice
               phase={phase}
               error={error}
               onRetry={() => void load()}
               emptyText={<PageEmpty size="page" description="当前领域包未配置机理规则" />}
             />
-          </div>
+          </Panel>
         ) : null}
 
         {loading && !data && <div className="app-skeleton-bar" />}
 
         {data && !data.configured && (
-          <div className="ops-card">
+          <Panel>
             <PageEmpty size="page" description="当前领域包未配置机理规则（knowledge.mechanism 为空）" />
-          </div>
+          </Panel>
         )}
 
         {data && data.configured && (
           <>
-            <div className="ops-card">
+            <Panel>
               <div className="contract-meta">
                 <span>
                   版本 <span className="contract-meta-value">{data.version ?? '—'}</span>
@@ -128,9 +116,9 @@ export default function MechanismPage() {
                   机理 {mechanisms.length} 条 · 故障树 {faultTrees.length} 棵
                 </span>
               </div>
-            </div>
+            </Panel>
 
-            <div className="ops-card">
+            <Panel>
               <Tabs
                 items={[
                   {
@@ -140,12 +128,12 @@ export default function MechanismPage() {
                       mechanisms.length === 0 ? (
                         <PageEmpty size="panel" description="机理文件没有声明规则" />
                       ) : (
-                        <Table<MechanismRule>
+                        <DataTable<MechanismRule>
                           size="small"
                           rowKey="id"
                           pagination={false}
                           dataSource={mechanisms}
-                          locale={{ emptyText: '—' }}
+                          emptyText="—"
                           scroll={{ x: 'max-content' }}
                           columns={[
                             {
@@ -164,9 +152,9 @@ export default function MechanismPage() {
                               dataIndex: 'kind',
                               width: 90,
                               render: (v: string) => (
-                                <SemanticTag tone="var(--brand-text)" variant="dot">
+                                <StatusTag tone="primary">
                                   {v}
-                                </SemanticTag>
+                                </StatusTag>
                               ),
                             },
                             {
@@ -187,9 +175,9 @@ export default function MechanismPage() {
                                     ? row.severity
                                     : row.thresholds.map((t) => t.severity).join('/') || '—'
                                 return (
-                                  <SemanticTag tone={SEVERITY_TONE[sev] ?? 'var(--text-tertiary)'} variant="dot">
+                                  <StatusTag tone={severityTone(sev)}>
                                     {sev}
-                                  </SemanticTag>
+                                  </StatusTag>
                                 )
                               },
                             },
@@ -219,7 +207,7 @@ export default function MechanismPage() {
                       ) : (
                         <div className="device-series-list">
                           {faultTrees.map((tree: FaultTree) => (
-                            <div key={tree.id} className="ops-card">
+                            <Panel key={tree.id}>
                               <div className="contract-section-title">
                                 {tree.label}{' '}
                                 <span className="ops-muted ops-code">{tree.id}</span>
@@ -245,17 +233,16 @@ export default function MechanismPage() {
                               {tree.actions?.length ? (
                                 <p className="ops-muted">建议处置：{tree.actions.join('；')}</p>
                               ) : null}
-                            </div>
+                            </Panel>
                           ))}
                         </div>
                       ),
                   },
                 ]}
               />
-            </div>
+            </Panel>
           </>
         )}
-      </div>
-    </div>
+    </PageContainer>
   )
 }

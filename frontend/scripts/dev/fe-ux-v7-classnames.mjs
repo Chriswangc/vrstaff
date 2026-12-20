@@ -22,8 +22,10 @@
  *   ⭐ 下面的数字是**当前表里的实际条数** (`node -e` 导入本文件即可复核),
  *     不是历史申报值 —— 2026-12-09 视觉重构从 B4 摘掉了 17 条随死 UI 一起
  *     消失的类名 (见下方 B4 段注释), 顺带把这里的计数改成实测值。
- *   B1 app+admin 43 · B2 knowledge 33 · B3 chat① 38 · B4 chat② 23
- *   B5 workforce 53 · B6 employees① 45 · B7 employees② 44 = 279 条
+ *   2026-12-21 M10 页面模板化后，3 个只服务旧页头/旧工具条的语义类随 DOM 一并退役
+ *   (扩展页头 2 条、观测页工具条 1 条) ⇒ 当前 276 条。
+ *   B1 app+admin 41 · B2 knowledge 33 · B3 chat① 38 · B4 chat② 23
+ *   B5 workforce 52 · B6 employees① 45 · B7 employees② 44 = 276 条
  */
 
 /** 视图前缀 → 样式层文件 (用于"一个类名只住在一个视图文件"自查)。 */
@@ -50,10 +52,8 @@ export const RENAMES = [
   { b: 1, old: 'code-box-ws--ws-pre-wrap-mw-0', new: 'admin-code-line-text' },
   { b: 1, old: 'err-box-fs--fs-text-md-fw-600-c-danger-mb-space-2', new: 'admin-error-title' },
   { b: 1, old: 'err-box-fs-2--fs-sm-c-secondary-mb-space-3', new: 'admin-error-detail' },
-  { b: 1, old: 'ext-block-mb--mb-16-d-flex-jc-between-ai-center', new: 'admin-extension-section-head' },
   { b: 1, old: 'role-block--mb-16-d-flex-jc-between-ai-center', new: 'admin-role-section-head' },
   { b: 1, old: 'usrm-block--mb-16-d-flex-jc-between-ai-center', new: 'admin-user-section-head' },
-  { b: 1, old: 'ext-box--m-0-c-primary', new: 'admin-extension-title' },
   { b: 1, old: 'ext-box-c--c-muted-fs-sm-mt-4', new: 'admin-extension-subtitle' },
   { b: 1, old: 'ext-box-mb--mb-12-c-success', new: 'admin-extension-check-ok' },
   { b: 1, old: 'ext-box-mb-2--mb-12', new: 'admin-extension-tools-block' },
@@ -182,7 +182,6 @@ export const RENAMES = [
   { b: 5, old: 'obs-box-fs--fs-xs-c-muted-mb-4', new: 'workforce-metric-label' },
   { b: 5, old: 'stat-number--fs-text-stat-fw-600-c-primary', new: 'workforce-metric-value-stat' },
   { b: 5, old: 'obs-box-fs-2--fs-xs-c-muted-mt-2', new: 'workforce-metric-caption' },
-  { b: 5, old: 'obs-block-ai-2--d-flex-ai-center-g-10-mb-8', new: 'workforce-obs-section-head' },
   { b: 5, old: 'obs-block-ai-2--pb-space-2', new: 'workforce-obs-demo-slot' },
   { b: 5, old: 'orch-block-ai-2--pb-space-2', new: 'workforce-orch-description-slot' },
   { b: 5, old: 'obs-col-g--d-flex-fd-col-g-space-3', new: 'workforce-guards-panel' },

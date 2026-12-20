@@ -18,7 +18,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Segmented, Table, Tooltip } from 'antd'
+import { Button, Segmented, Tooltip } from 'antd'
 import { ReloadOutlined, AuditOutlined } from '@ant-design/icons'
 import WorkforceView from '../WorkforceView'
 import SemanticTag from '../SemanticTag'
@@ -31,6 +31,7 @@ import { fetchPhase } from '../fetchState'
 import FetchNotice from '../FetchNotice'
 import { viewPath } from '../../views'
 import type { TaskActionItem, TaskEventItem, TaskStatus } from '../../api/tasks'
+import { AppPageHeader, DataTable, PageContainer, PageToolbar, Panel } from '../ui'
 
 /**
  * ⭐ 2026-12-16 S5: 自定义工作流面板随 S4 退役（旧 WorkflowsPanel 已删）,
@@ -57,8 +58,21 @@ export default function OrchestrationPage({ initialTab = 'audit' }: Props) {
   const taskStatusCount = Object.keys(STATUS_LABELS).length
 
   return (
-    <div className="orch-block">
-      <div className="workforce-orch-toolbar">
+    <PageContainer className="orch-block">
+      <AppPageHeader
+        title="智能体任务"
+        description={
+          <span className="workforce-orch-description workforce-orch-description-slot" data-testid="orch-description">
+            {tab === 'audit' && '所有副作用的唯一收口点: 幂等键 sha256(task|step|tool|args) · 四档风险 · 双闸'}
+            {tab === 'tasks' && `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}
+          </span>
+        }
+      />
+
+      <Panel>
+      <PageToolbar
+        className="workforce-orch-toolbar"
+        filters={
         <Segmented
           value={tab}
           onChange={(v) => setTab(v as OrchestrationTab)}
@@ -67,26 +81,15 @@ export default function OrchestrationPage({ initialTab = 'audit' }: Props) {
             { value: 'tasks', label: '任务台' },
           ]}
         />
-        {/* ⭐⭐ 2026-11-19 批次 UX-v4 (设计 P1-11): **工具条只剩控件**。
-            说明文案此前与页签并排放在工具条里 ⇒ 工具条变成"标题条",
-            而这些字讲的是**下面那块内容**是什么 ⇒ 归位到内容区顶部。 */}
-      </div>
-
-      {/* 说明文案移进内容区: 它讲的是**下面这块**是什么, 不该占着工具条 */}
-      <div className="workforce-orch-description workforce-orch-description-slot" data-testid="orch-description">
-        {/* ⭐⭐ 2026-10-31 批次 8-U: 这行字里的"态数"此前是**写死**的
-            (「任务 9 态状态机」) —— 状态机一改, 界面就在说一件
-            **已经不成立**的事 ⇒ 改成**实时算**: 态数 = 状态标签表的条目数
-            (与后端状态机同一份取值)。 */}
-        {tab === 'audit' && '所有副作用的唯一收口点: 幂等键 sha256(task|step|tool|args) · 四档风险 · 双闸'}
-        {tab === 'tasks' && `任务 ${taskStatusCount} 态状态机 · 审批是独立资源`}
-      </div>
+        }
+      />
 
       <div className="workforce-orch-body">
         {tab === 'audit' && <ActionBusAuditPanel />}
         {tab === 'tasks' && <WorkforceView initialTab="tasks" />}
       </div>
-    </div>
+      </Panel>
+    </PageContainer>
   )
 }
 
@@ -259,25 +262,16 @@ function ActionBusAuditPanel() {
           </span>
         </div>
         <div className="workforce-orch-table-scroll">
-          <Table
-            size="small"
+          <DataTable<TaskActionItem>
             rowKey="id"
             columns={columns}
             dataSource={selectedActions}
             pagination={false}
             loading={loadingTaskDetail}
+            error={actionPhase === 'error' ? detailError : null}
+            onRetry={() => activeTaskId && void selectTask(activeTaskId)}
+            emptyText={<FetchNotice phase={actionPhase} error={detailError} emptyText="这个任务还没有执行任何动作。" />}
             rowClassName={(row) => (highRisk(row) ? 'audit-row-highrisk' : '')}
-            // ⭐ 批次 8-T: 动作明细取不到时不能显示成"没有动作" ——
-            //   这一页是「谁做了什么」的真相页, 最不该说谎。
-            locale={{
-              emptyText: (
-                <FetchNotice
-                  phase={actionPhase}
-                  error={detailError}
-                  emptyText="这个任务还没有执行任何动作。"
-                />
-              ),
-            }}
           />
         </div>
       </div>

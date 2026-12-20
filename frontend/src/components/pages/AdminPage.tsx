@@ -10,6 +10,7 @@ import UserManager from '../UserManager'
 import TeamManager from '../TeamManager'
 import RoleManager from '../RoleManager'
 import { ADMIN_TABS, viewPath, type AdminTab } from '../../views'
+import { AppPageHeader, PageContainer } from '../ui'
 
 function tabFromPath(pathname: string): AdminTab {
   const segment = pathname.split('/')[2]
@@ -22,7 +23,12 @@ export default function AdminPage() {
   const active = tabFromPath(location.pathname)
 
   return (
-    <Tabs
+    <PageContainer>
+      <AppPageHeader
+        title="用户与角色"
+        description="管理系统账号、团队组织、角色权限与数据范围。每个页签都有独立 URL，刷新后保持当前位置。"
+      />
+      <Tabs
       className="fe-tabs-page"
       activeKey={active}
       onChange={(key) => navigate(key === 'users' ? viewPath('admin') : `/admin/${key}`)}
@@ -31,6 +37,7 @@ export default function AdminPage() {
         { key: 'teams', label: '团队管理', children: <TeamManager /> },
         { key: 'roles', label: '角色权限', children: <RoleManager /> },
       ]}
-    />
+      />
+    </PageContainer>
   )
 }

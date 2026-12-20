@@ -25,7 +25,7 @@ const DocumentManager = lazy(() => import('../components/DocumentManager'))
 const DevicesPage = lazy(() => import('../components/pages/DevicesPage'))
 const AlarmsPage = lazy(() => import('../components/pages/OpsEquipmentPages').then((m) => ({ default: m.AlarmsPage })))
 const WorkOrdersPage = lazy(() => import('../components/pages/OpsEquipmentPages').then((m) => ({ default: m.WorkOrdersPage })))
-const GraphView = lazy(() => import('../components/GraphView'))
+const KnowledgeGraphPage = lazy(() => import('../components/pages/KnowledgeGraphPage'))
 const OntologyContractPage = lazy(() => import('../components/pages/OntologyContractPage'))
 const AlignmentsPage = lazy(() => import('../components/pages/AlignmentsPage'))
 const MechanismPage = lazy(() => import('../components/pages/MechanismPage'))
@@ -48,6 +48,7 @@ const CrmGraphPage = lazy(() => import('../components/pages/ExtraPages').then((m
 const SettingsPage = lazy(() => import('../components/SettingsPage'))
 const ExtensionManager = lazy(() => import('../components/ExtensionManager'))
 const AdminPage = lazy(() => import('../components/pages/AdminPage'))
+const RoleDetailPage = lazy(() => import('../components/pages/RoleDetailPage'))
 
 function Loading() {
   return (
@@ -102,7 +103,7 @@ export default function AppRoutes() {
         />
         <Route path={viewPath('ops-alarms')} element={<PermissionRoute view="ops-alarms"><AlarmsPage /></PermissionRoute>} />
         <Route path={viewPath('ops-work-orders')} element={<PermissionRoute view="ops-work-orders"><WorkOrdersPage /></PermissionRoute>} />
-        <Route path={viewPath('graph')} element={<GraphView />} />
+        <Route path={viewPath('graph')} element={<KnowledgeGraphPage />} />
         <Route
           path={viewPath('ontology')}
           element={
@@ -203,7 +204,7 @@ export default function AppRoutes() {
           path="/admin/roles/:id"
           element={
             <PermissionRoute view="admin">
-              <AdminPage />
+              <RoleDetailPage />
             </PermissionRoute>
           }
         />

@@ -125,7 +125,7 @@ describe('风险档列', () => {
 describe('前后端状态词汇表一致', () => {
   it('前端 EXTENSION_STATUS 的每一档都存在于后端 STATUS_*', () => {
     const backendSrc = readFileSync(
-      resolve(__dirname, '../../backend/app/api/extensions.py'),
+      resolve(__dirname, '../../backend/app/modules/extensions/router.py'),
       'utf-8',
     )
     const backendValues = new Set(
@@ -145,7 +145,7 @@ describe('前后端状态词汇表一致', () => {
 
   it('后端每一档 STATUS_* 都在前端有对应', () => {
     const backendSrc = readFileSync(
-      resolve(__dirname, '../../backend/app/api/extensions.py'),
+      resolve(__dirname, '../../backend/app/modules/extensions/router.py'),
       'utf-8',
     )
     const backendValues = [

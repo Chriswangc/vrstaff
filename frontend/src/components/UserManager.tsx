@@ -3,17 +3,16 @@
  * 对应后端 5 个端点: list/create/update/disable/reset-password
  */
 
-import { useState, useEffect } from 'react'
-import { Table, Button, Modal, Input, Select, Space, App as AntApp, Tooltip, Alert } from 'antd'
+import { useState, useEffect, useMemo } from 'react'
+import { Button, Input, Select, Space, App as AntApp, Tooltip, Alert } from 'antd'
 import { PlusOutlined, ReloadOutlined, StopOutlined, EditOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
-// ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
-import { fetchPhase } from './fetchState'
-import FetchNotice from './FetchNotice'
 import {
   listUsers, createUser, updateUser, disableUser, resetPassword,
   listRoles, listTeams, type AdminUser, type AdminRole, type AdminTeam,
 } from '../api/admin'
+import { DataTable, FormDialog, FormGrid, PageToolbar, Pagination, Panel, SearchInput } from './ui'
+import { fetchPhase } from './fetchState'
 
 export default function UserManager() {
   const { message, modal } = AntApp.useApp()
@@ -29,6 +28,10 @@ export default function UserManager() {
   //   一个用户都没有(后端永远有 admin) ⇒ 还会去重建用户/重置密码。
   const [rolesError, setRolesError] = useState<string | null>(null)
   const [teamsError, setTeamsError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [searchDraft, setSearchDraft] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
   // 创建用户 Modal
   const [createOpen, setCreateOpen] = useState(false)
@@ -76,7 +79,12 @@ export default function UserManager() {
 
   useEffect(() => { loadAll() }, [])
 
-  // ⭐ 批次 8-T: 「没有用户」与「用户取不到」是两件事。
+  const filteredUsers = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    if (!keyword) return users
+    return users.filter((u) => `${u.username} ${u.team_id ?? ''}`.toLowerCase().includes(keyword))
+  }, [query, users])
+  const visibleUsers = filteredUsers.slice((page - 1) * pageSize, page * pageSize)
   const userPhase = fetchPhase({ loading, error: loadError, count: users.length })
 
   const handleCreate = async () => {
@@ -213,30 +221,45 @@ export default function UserManager() {
           />
         </div>
       ) : null}
-      <Table
-        dataSource={users}
+      <Panel>
+      <PageToolbar
+        filters={
+          <SearchInput
+            value={searchDraft}
+            onChange={setSearchDraft}
+            onSearch={(value) => { setQuery(value); setPage(1) }}
+            placeholder="搜索用户名或团队"
+          />
+        }
+        actions={<span>共 {filteredUsers.length} 条</span>}
+      />
+      <DataTable
+        dataSource={visibleUsers}
         columns={columns}
         rowKey="id"
         loading={loading}
-        size="small"
-        pagination={{ pageSize: 20 }}
-        // ⭐⭐ 批次 8-T: **必须显式声明 emptyText** ——
-        //   不声明就落回 antd 默认的「暂无数据」, 于是"取不到"与"真的没有用户"同形。
-        locale={{
-          emptyText: (
-            <FetchNotice
-              phase={userPhase}
-              error={loadError}
-              emptyText="还没有用户。"
-              onRetry={() => void loadAll()}
-            />
-          ),
-        }}
+        error={userPhase === 'error' ? loadError : null}
+        onRetry={() => void loadAll()}
+        emptyText="还没有用户。"
       />
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={filteredUsers.length}
+        onChange={(nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) }}
+      />
+      </Panel>
 
-      {/* 创建用户 Modal */}
-      <Modal title="创建用户" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={handleCreate} confirmLoading={creating} okText="创建">
+      <FormDialog
+        title="创建用户"
+        open={createOpen}
+        onCancel={() => setCreateOpen(false)}
+        onOk={handleCreate}
+        busy={creating}
+        confirmText="创建"
+      >
         <div className="admin-user-form">
+          <FormGrid>
           <div>
             <div className="admin-user-form-label">用户名</div>
             <Input value={createForm.username} onChange={e => setCreateForm({ ...createForm, username: e.target.value })} placeholder="输入用户名" autoFocus />
@@ -253,12 +276,20 @@ export default function UserManager() {
               data-testid="user-create-team"
               options={teams.map(t => ({ value: t.id, label: t.name }))} placeholder="选择团队" allowClear />
           </div>
+          </FormGrid>
         </div>
-      </Modal>
+      </FormDialog>
 
-      {/* 编辑用户 Modal */}
-      <Modal title={editUser ? `编辑用户 — ${editUser.username}` : ''} open={!!editUser} onCancel={() => setEditUser(null)} onOk={handleSaveEdit} confirmLoading={saving} okText="保存">
+      <FormDialog
+        title={editUser ? `编辑用户 — ${editUser.username}` : ''}
+        open={!!editUser}
+        onCancel={() => setEditUser(null)}
+        onOk={handleSaveEdit}
+        busy={saving}
+        confirmText="保存"
+      >
         <div className="admin-user-form">
+          <FormGrid>
           <div>
             <div className="admin-user-form-label">角色</div>
             <Select mode="multiple" className="fe-control-full" value={editForm.roleIds} onChange={v => setEditForm({ ...editForm, roleIds: v })}
@@ -277,8 +308,9 @@ export default function UserManager() {
               data-testid="user-edit-status"
               options={[{ value: 'active', label: '正常' }, { value: 'disabled', label: '已禁用' }]} />
           </div>
+          </FormGrid>
         </div>
-      </Modal>
+      </FormDialog>
     </div>
   )
 }

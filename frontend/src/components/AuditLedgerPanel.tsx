@@ -13,8 +13,8 @@
  *   2. 动作结局用 actionTone, 风险档用 riskTone —— 语义色只出 theme/semantic.ts。
  */
 
-import { useCallback, useEffect, useState } from 'react'
-import { Button, Select, Table } from 'antd'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Button, Select } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import {
   listAuditActions,
@@ -22,11 +22,10 @@ import {
   type AuditActionRow,
   type VerificationRow,
 } from '../api/operations'
-import FetchNotice from './FetchNotice'
-import PageEmpty from './PageEmpty'
 import SemanticTag from './SemanticTag'
-import { fetchPhase } from './fetchState'
 import { actionTone, riskTone } from '../theme/semantic'
+import { DataTable, PageToolbar, Pagination, StatusTag, type StatusTone } from './ui'
+import { fetchPhase } from './fetchState'
 
 const ACTION_STATUSES = [
   'EXECUTED',
@@ -39,13 +38,13 @@ const ACTION_STATUSES = [
 
 const RISK_LEVELS = ['READ', 'WRITE', 'EXTERNAL', 'DESTRUCTIVE']
 
-const VERDICT_TONE: Record<string, string> = {
-  ok: 'var(--success)',
-  pass: 'var(--success)',
-  matched: 'var(--success)',
-  mismatch: 'var(--danger)',
-  failed: 'var(--danger)',
-  fail: 'var(--danger)',
+const VERDICT_TONE: Record<string, StatusTone> = {
+  ok: 'success',
+  pass: 'success',
+  matched: 'success',
+  mismatch: 'danger',
+  failed: 'danger',
+  fail: 'danger',
 }
 
 function fmtTime(iso: string | null | undefined): string {
@@ -70,6 +69,8 @@ export function ActionsLedgerPanel() {
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | undefined>(undefined)
   const [riskLevel, setRiskLevel] = useState<string | undefined>(undefined)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -89,11 +90,13 @@ export function ActionsLedgerPanel() {
     void load()
   }, [load])
 
+  const visibleRows = useMemo(() => rows.slice((page - 1) * pageSize, page * pageSize), [rows, page, pageSize])
   const phase = fetchPhase({ loading, error, count: rows.length })
 
   return (
     <div className="workforce-obs-column" data-testid="audit-ledger-panel">
-      <div className="contract-actions">
+      <PageToolbar
+        filters={<>
         <Select
           size="small"
           allowClear
@@ -114,26 +117,20 @@ export function ActionsLedgerPanel() {
           className="fe-select-cap"
           aria-label="按风险档筛选"
         />
-        <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
+        </>}
+        actions={<Button icon={<ReloadOutlined />} onClick={() => { setPage(1); void load() }}>
           刷新
-        </Button>
-      </div>
+        </Button>}
+      />
 
-      {phase !== 'ready' && phase !== 'loading' ? (
-        <FetchNotice
-          phase={phase}
-          error={error}
-          onRetry={() => void load()}
-          emptyText={<PageEmpty size="panel" description="还没有动作账本记录" />}
-        />
-      ) : (
-        <Table<AuditActionRow>
-          size="small"
+      <DataTable<AuditActionRow>
           rowKey="id"
           loading={loading}
-          dataSource={rows}
-          pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
-          locale={{ emptyText: '—' }}
+          dataSource={visibleRows}
+          pagination={false}
+          error={phase === 'error' ? error : null}
+          onRetry={() => void load()}
+          emptyText="还没有动作账本记录"
           scroll={{ x: 'max-content' }}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 60 },
@@ -195,8 +192,8 @@ export function ActionsLedgerPanel() {
               ),
             },
           ]}
-        />
-      )}
+      />
+      <Pagination page={page} pageSize={pageSize} total={rows.length} onChange={(next, size) => { setPage(next); setPageSize(size) }} />
     </div>
   )
 }
@@ -206,6 +203,8 @@ export function VerificationsPanel() {
   const [rows, setRows] = useState<VerificationRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -225,31 +224,26 @@ export function VerificationsPanel() {
     void load()
   }, [load])
 
+  const visibleRows = useMemo(() => rows.slice((page - 1) * pageSize, page * pageSize), [rows, page, pageSize])
   const phase = fetchPhase({ loading, error, count: rows.length })
 
   return (
     <div className="workforce-obs-column" data-testid="audit-verifications-panel">
-      <div className="contract-actions">
-        <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
+      <PageToolbar
+        actions={<Button icon={<ReloadOutlined />} onClick={() => { setPage(1); void load() }}>
           刷新
-        </Button>
-      </div>
+        </Button>}
+        filters={<span>共 {rows.length} 条</span>}
+      />
 
-      {phase !== 'ready' && phase !== 'loading' ? (
-        <FetchNotice
-          phase={phase}
-          error={error}
-          onRetry={() => void load()}
-          emptyText={<PageEmpty size="panel" description="还没有执行后复核事件" />}
-        />
-      ) : (
-        <Table<VerificationRow>
-          size="small"
+      <DataTable<VerificationRow>
           rowKey="id"
           loading={loading}
-          dataSource={rows}
-          pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
-          locale={{ emptyText: '—' }}
+          dataSource={visibleRows}
+          pagination={false}
+          error={phase === 'error' ? error : null}
+          onRetry={() => void load()}
+          emptyText="还没有执行后复核事件"
           scroll={{ x: 'max-content' }}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 60 },
@@ -270,12 +264,9 @@ export function VerificationsPanel() {
               dataIndex: 'verdict',
               width: 120,
               render: (v: string) => (
-                <SemanticTag
-                  tone={VERDICT_TONE[String(v).toLowerCase()] ?? 'var(--warning)'}
-                  variant="solid"
-                >
+                <StatusTag tone={VERDICT_TONE[String(v).toLowerCase()] ?? 'warning'}>
                   {v}
-                </SemanticTag>
+                </StatusTag>
               ),
             },
             {
@@ -301,8 +292,8 @@ export function VerificationsPanel() {
               render: (v: string) => fmtTime(v),
             },
           ]}
-        />
-      )}
+      />
+      <Pagination page={page} pageSize={pageSize} total={rows.length} onChange={(next, size) => { setPage(next); setPageSize(size) }} />
     </div>
   )
 }
