@@ -28,6 +28,7 @@ import pytest
 # 纯函数层: 定价策略
 # ============================================================
 
+
 def test_unconfigured_price_is_not_priced():
     """未配单价 → priced=False (前端据此显示"未配置单价")"""
     from app.observability.cost import PriceConfig
@@ -45,8 +46,12 @@ def test_half_configured_price_is_not_priced():
     """
     from app.observability.cost import PriceConfig
 
-    only_in = PriceConfig(currency="CNY", input_price_per_million=10.0, output_price_per_million=0.0)
-    only_out = PriceConfig(currency="CNY", input_price_per_million=0.0, output_price_per_million=10.0)
+    only_in = PriceConfig(
+        currency="CNY", input_price_per_million=10.0, output_price_per_million=0.0
+    )
+    only_out = PriceConfig(
+        currency="CNY", input_price_per_million=0.0, output_price_per_million=10.0
+    )
     assert only_in.priced is False
     assert only_out.priced is False
 
@@ -181,9 +186,16 @@ def test_aggregate_llm_cost_excludes_non_llm_spans(trace_db):
     """node/tool span 不进成本账目"""
     from app.observability.tracer import aggregate_llm_cost, record_span
 
-    record_span(run_id="r1", thread_id="t", kind="node", name="knowledge_agent",
-                duration_ms=10.0, tokens_in=999, tokens_out=999,
-                token_source="usage")
+    record_span(
+        run_id="r1",
+        thread_id="t",
+        kind="node",
+        name="knowledge_agent",
+        duration_ms=10.0,
+        tokens_in=999,
+        tokens_out=999,
+        token_source="usage",
+    )
     _seed("knowledge_agent", 10, 5)
 
     agg = aggregate_llm_cost(days=30)
@@ -199,7 +211,11 @@ def test_aggregate_llm_cost_on_empty_db_returns_zeroed_shape(trace_db):
     agg = aggregate_llm_cost(days=30)
     assert agg["rows"] == []
     assert set(agg["totals"]) == {
-        "calls", "tokens_in", "tokens_out", "duration_ms", "estimated_cost"
+        "calls",
+        "tokens_in",
+        "tokens_out",
+        "duration_ms",
+        "estimated_cost",
     }
 
 
@@ -224,6 +240,7 @@ def test_aggregate_llm_cost_row_shape_matches_frontend_contract(trace_db):
 # ============================================================
 # summary 层: 成本块随聚合一起给
 # ============================================================
+
 
 def test_aggregate_traces_carries_cost_block(trace_db):
     """summary 必须自带 cost 块 —— 前端不必再发一次请求, 也不会前后不一致"""
@@ -267,13 +284,14 @@ def test_aggregate_traces_cost_block_reflects_tokens(trace_db):
 # API 层: 路由与顺序
 # ============================================================
 
+
 def test_cost_route_registered_before_run_id():
     """⚠️ "/cost" 必须排在 "/{run_id}" **之前**。
 
     FastAPI 按注册顺序匹配路径参数 —— 顺序反了, "cost" 会被当成
     run_id 吃掉, 返回 200 + 空列表, **看不出任何异常**。
     """
-    from app.api.traces import router
+    from app.modules.traces.router import router
 
     paths = [r.path for r in router.routes]
     assert "/api/traces/cost" in paths, f"cost 端点没注册: {paths}"
@@ -299,7 +317,7 @@ def test_cost_endpoint_is_not_captured_by_run_id():
        ⚠️ Match 是普通 Enum (不是 str-Enum), 所以不能拿 == "full" 比 ——
        那个比较恒为 False, 断言会变成"永远匹配不上"的假绿。
     """
-    from app.api.traces import router
+    from app.modules.traces.router import router
     from starlette.routing import Match
 
     scope = {
@@ -317,14 +335,13 @@ def test_cost_endpoint_is_not_captured_by_run_id():
             first_full = route
             break
     assert first_full is not None, "/api/traces/cost 没有匹配到任何路由"
-    assert first_full.path == "/api/traces/cost", (
-        f"/api/traces/cost 被 {first_full.path} 吃掉了"
-    )
+    assert first_full.path == "/api/traces/cost", f"/api/traces/cost 被 {first_full.path} 吃掉了"
 
 
 # ============================================================
 # 数据库健壮性
 # ============================================================
+
 
 def test_aggregate_llm_cost_tolerates_missing_table(trace_db, monkeypatch):
     """账本读不出来 → 返回零值形状而不是抛异常。

@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -24,11 +24,10 @@ PACK_SRC = REPO_ROOT / "packs" / "equipment_ops"
 
 
 def _build(perms=("equipment:read", "audit:read")):
+    from app.api import deps
+    from app.modules.ops import legacy_router as api
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-
-    from app.api import deps
-    from app.api import operations as api
 
     app = FastAPI()
     app.include_router(api.router)
@@ -42,7 +41,7 @@ def _build(perms=("equipment:read", "audit:read")):
 def seeded():
     from scripts.seed_equipment_ops import seed_equipment_ops
 
-    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
     seed_equipment_ops(now=now, days=2)
     return now
 

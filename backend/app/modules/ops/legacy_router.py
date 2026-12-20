@@ -29,7 +29,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +50,7 @@ def _iso(value: Any) -> Any:
     """datetime → ISO 字符串（UTC）；其余原样。"""
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
+            value = value.replace(tzinfo=UTC)
         return value.isoformat()
     return value
 
@@ -116,9 +116,7 @@ def get_device(
             rows = db.query_readings(point["point_code"], limit=limit)
         except db.ReadQueryError:
             rows = []
-        series[point["point_code"]] = [
-            {"ts": _iso(r["ts"]), "value": r["value"]} for r in rows
-        ]
+        series[point["point_code"]] = [{"ts": _iso(r["ts"]), "value": r["value"]} for r in rows]
 
     try:
         all_devices = db.list_equipment(limit=500)
@@ -139,9 +137,7 @@ def get_device(
         "latest_values": db.latest_equipment_values(asset_no),
         "series": series,
         "alarms": [_jsonable(r) for r in db.list_alarms(asset_or_point=asset_no, limit=20)],
-        "work_orders": [
-            _jsonable(r) for r in db.list_work_orders(asset_no=asset_no, limit=20)
-        ],
+        "work_orders": [_jsonable(r) for r in db.list_work_orders(asset_no=asset_no, limit=20)],
         "inspections": [
             _jsonable(r) for r in db.list_inspection_records(asset_no=asset_no, limit=10)
         ],
@@ -218,7 +214,9 @@ def list_audit_actions(
     from app.agent.tasks import repo
 
     limit = max(1, min(int(limit), 200))
-    rows = repo.list_recent_actions(status=status or None, risk_level=risk_level or None, limit=limit)
+    rows = repo.list_recent_actions(
+        status=status or None, risk_level=risk_level or None, limit=limit
+    )
     return {"actions": rows, "total": len(rows)}
 
 

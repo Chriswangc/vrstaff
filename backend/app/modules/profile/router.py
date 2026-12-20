@@ -55,9 +55,7 @@ def get_domain_view(_: UserContext = Depends(get_current_user)):
         # ⭐ 推荐词由**包**声明（welcome.suggested_questions）——
         #   旧实现是"每个有 subagent 承接的意图各出一条引导问题"，
         #   那个派生规则随意图机制一起退役。
-        "suggestions": [
-            {"key": q, "intent": "", "label": q} for q in pack.suggested_questions
-        ],
+        "suggestions": [{"key": q, "intent": "", "label": q} for q in pack.suggested_questions],
         # ---- 决策 79 的其余字段 ----
         "pack": {
             "id": pack.id,
@@ -68,8 +66,6 @@ def get_domain_view(_: UserContext = Depends(get_current_user)):
         "transfer": {
             "hotline": transfer.hotline,
             "hours": transfer.hours,
-            "groups": [
-                {"id": g.id, "name": g.name, "when": g.when} for g in transfer.groups
-            ],
+            "groups": [{"id": g.id, "name": g.name, "when": g.when} for g in transfer.groups],
         },
     }

@@ -42,7 +42,7 @@ def _clean_switches(tmp_db_path):
 @pytest.fixture
 def client(tmp_db_path):
     from app.api import auth as auth_api
-    from app.api import settings as settings_api
+    from app.modules.settings import router as settings_api
 
     app = FastAPI()
     app.include_router(auth_api.router)
@@ -117,9 +117,7 @@ def test_cache_holds_value_within_ttl():
 
     conn = dbx.connect()
     try:
-        conn.execute(
-            "UPDATE app_settings SET value='false' WHERE key='super_agent.context_budget'"
-        )
+        conn.execute("UPDATE app_settings SET value='false' WHERE key='super_agent.context_budget'")
         conn.commit()
     finally:
         conn.close()
@@ -182,8 +180,8 @@ def test_api_roundtrip(client, admin_headers):
 
 # ---------------------------------------------------------------- S6 清单同源
 def test_switch_keys_and_descriptions_are_in_sync():
-    from app.api.settings import SWITCH_DESCRIPTIONS
     from app.config import settings as cfg
+    from app.modules.settings.router import SWITCH_DESCRIPTIONS
 
     assert set(SWITCH_DESCRIPTIONS) == set(cfg.SUPER_AGENT_SWITCH_KEYS)
     assert set(cfg.SUPER_AGENT_SWITCH_DEFAULTS) == set(cfg.SUPER_AGENT_SWITCH_KEYS)

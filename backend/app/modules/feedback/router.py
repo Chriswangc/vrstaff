@@ -25,6 +25,7 @@ router = APIRouter(prefix="/api/feedback", tags=["feedback"])
 
 class FeedbackRequest(BaseModel):
     """反馈请求"""
+
     message_id: str
     rating: str  # "up" 或 "down"
     comment: str = ""
@@ -49,7 +50,10 @@ async def submit_feedback(req: FeedbackRequest, user: UserContext = Depends(get_
     #   print 不受日志级别控制也不被任何采集器收到, 等于把反馈扔掉
     logging.getLogger(__name__).info(
         "[Feedback] user=%s, message_id=%s, rating=%s, comment=%s",
-        user.username, req.message_id, req.rating, req.comment,
+        user.username,
+        req.message_id,
+        req.rating,
+        req.comment,
     )
 
     return {"received": True}

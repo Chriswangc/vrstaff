@@ -88,9 +88,7 @@ def recent_traces(limit: int = 20, user: UserContext = Depends(get_current_user)
     ⭐ thread_id 只对有 user:read:any 的调用者可见 (redact_thread_ids)。
     """
     snapshot = recent_traces_snapshot(limit=max(1, min(limit, 100)))
-    snapshot["traces"] = redact_thread_ids(
-        snapshot["traces"], may_see_thread_ids(user)
-    )
+    snapshot["traces"] = redact_thread_ids(snapshot["traces"], may_see_thread_ids(user))
     return snapshot
 
 

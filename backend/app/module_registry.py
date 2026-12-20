@@ -9,12 +9,17 @@ from app.modules.approvals.router import router as approvals_router
 from app.modules.crm.ai_router import router as crm_ai_router
 from app.modules.crm.router import router as crm_router
 from app.modules.customer_ops.router import router as customer_ops_router
+from app.modules.feedback.router import router as feedback_router
 from app.modules.finance.router import router as finance_router
 from app.modules.graph.router import router as graph_router
 from app.modules.logging.router import router as audit_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.ops.legacy_router import router as operations_router
 from app.modules.ops.router import router as ops_router
+from app.modules.profile.router import router as profile_router
 from app.modules.rbac.router import router as data_scope_router
+from app.modules.settings.router import router as settings_router
+from app.modules.traces.router import router as traces_router
 from app.modules.workspace.router import router as workspace_router
 
 
@@ -31,6 +36,11 @@ def module_routers() -> list:
         finance_router,
         customer_ops_router,
         ops_router,
+        operations_router,
         graph_router,
         analytics_router,
+        settings_router,
+        profile_router,
+        feedback_router,
+        traces_router,
     ]

@@ -85,9 +85,7 @@ def test_r1_started_at_is_the_first_span(trace_db):
 
     row = query_recent_traces()[0]
     assert row["started_at"] == _T0, f"started_at 不对: {row}"
-    assert row["created_at"] == _T5, (
-        f"created_at 的语义被改了 (它一直是 MAX): {row}"
-    )
+    assert row["created_at"] == _T5, f"created_at 的语义被改了 (它一直是 MAX): {row}"
 
 
 def test_r2_duration_is_the_wall_clock_span(trace_db):
@@ -138,7 +136,7 @@ def test_r5_created_at_semantics_unchanged(trace_db):
 
 def test_r6_endpoint_shape_unchanged(trace_db):
     """R6: GET /api/traces/recent 的返回形状仍是 {"traces": [...]} (+ degraded)。"""
-    from app.api import traces as traces_api
+    from app.modules.traces import router as traces_api
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -171,7 +169,7 @@ def test_r6b_snapshot_reports_degraded_instead_of_silent_empty(trace_db, monkeyp
 
 def test_r6c_limit_floor_blocks_unbounded_query(monkeypatch):
     """R6c: limit 负数会变成 `LIMIT -1` = **不限制** ⇒ 必须夹到下限 1。"""
-    from app.api import traces as traces_api
+    from app.modules.traces import router as traces_api
     from app.api.deps import UserContext
 
     seen: list[int] = []
@@ -199,15 +197,21 @@ def test_r8_plain_user_does_not_see_thread_ids(monkeypatch):
     thread_id 就是 conversation_id —— 它原先对所有登录用户原样下发, 等于一个
     「枚举别人会话 id」的接口 (拿到 id 就能去续写别人的会话)。
     """
-    from app.api import traces as traces_api
+    from app.modules.traces import router as traces_api
 
     row = {
-        "run_id": "run-1", "thread_id": "conv_secret_of_other_user",
-        "started_at": "2026-12-05 10:00:00", "created_at": "2026-12-05 10:00:03",
-        "duration_ms": 3000, "span_count": 4, "errors": 0, "status": "ok",
+        "run_id": "run-1",
+        "thread_id": "conv_secret_of_other_user",
+        "started_at": "2026-12-05 10:00:00",
+        "created_at": "2026-12-05 10:00:03",
+        "duration_ms": 3000,
+        "span_count": 4,
+        "errors": 0,
+        "status": "ok",
     }
     monkeypatch.setattr(
-        traces_api, "recent_traces_snapshot",
+        traces_api,
+        "recent_traces_snapshot",
         lambda limit=20: {"traces": [dict(row)], "degraded": False},
     )
 
@@ -222,11 +226,12 @@ def test_r8_plain_user_does_not_see_thread_ids(monkeypatch):
 
 def test_r8b_user_with_read_any_still_sees_thread_ids(monkeypatch):
     """R8b: 有 user:read:any (查看所有用户对话) 的调用者照常看到 thread_id。"""
-    from app.api import traces as traces_api
+    from app.modules.traces import router as traces_api
 
     row = {"run_id": "run-1", "thread_id": "conv_abc", "status": "ok"}
     monkeypatch.setattr(
-        traces_api, "recent_traces_snapshot",
+        traces_api,
+        "recent_traces_snapshot",
         lambda limit=20: {"traces": [dict(row)], "degraded": False},
     )
 

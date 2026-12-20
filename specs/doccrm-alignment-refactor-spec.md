@@ -989,7 +989,7 @@ skip 不等于通过；数字必须是实测产物。
 | M17 `graph-sync` | S8 | 已实现（事务 outbox/立即排空/重试/重建/对账） | — |
 | M18 `analytics` | S8 | 已实现（统一看板/漏斗/视角收窄/CRM 指标） | — |
 | M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
-| M20 `legacy-migration` | S9 | 未开始 | — |
+| M20 `legacy-migration` | S9 | 实现中（settings/profile/feedback/operations/traces 已迁） | — |
 | M21 `finish` | S10 | 未开始 | — |
 
 ### 13.2 逐轮进度
@@ -1174,6 +1174,15 @@ skip 不等于通过；数字必须是实测产物。
   OpenAPI 导出器改 `write_bytes`、变异矩阵冻结台账重生成、观测快照改用 35 页真实守卫标题。
 - 8 项对应守卫 + M08 手动作用域共 39 条定向回归全绿；生成物、预算、738 条锚点均通过。
   修复后尚未再次整体重跑 3880+ 全量（避免把定向证据冒充全量复跑）。
+
+**轮次 15 · M20 首批存量路由迁移（2026-12-21）**
+
+- 已将 `settings / profile / feedback` 迁入 `modules/{settings,profile,feedback}/router.py`，
+  `operations` 迁入 `modules/ops/legacy_router.py`，`traces` 迁入 `modules/traces/router.py`；
+  `main.py` 不再 import/include 这五个旧 `app.api` 模块，统一由 `module_registry` 挂载。
+- 相关测试 import 同步迁到新路径；settings/profile/operations/traces 与分层/OpenAPI 守卫定向回归通过。
+  M20 仍为「实现中」：admin/auth/chat/conversation/dashboard/documents/extensions/graph/
+  ontology_contract/tasks 十个旧模块尚待迁。
 
 ---
 

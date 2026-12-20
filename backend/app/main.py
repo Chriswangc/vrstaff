@@ -197,6 +197,7 @@ def _start_background_warmup() -> threading.Thread | None:
     def _run():
         try:
             from app.utils.embedding_client import warmup_models
+
             warmup_models()
         except Exception as e:
             print(f"[VRstaff] 模型预热意外失败 (非致命): {type(e).__name__}: {e}")
@@ -222,6 +223,7 @@ def _start_background_warmup() -> threading.Thread | None:
 #   deepagents 不在本次重构范围内（规约「不在范围内」一节），而它预热的
 #   是 `app/agents/deep_employee.py` —— 那个模块随旧编排一起删除。
 #   ⇒ 留着预热就是预热一个**不存在的模块**（每次启动白等一次导入）。
+
 
 def _start_entity_provenance_backfill() -> threading.Thread | None:
     """启动后台线程回填**存量实体**的来源 (2026-12-05 评审修复 P0)。
@@ -491,6 +493,7 @@ async def lifespan(app: FastAPI):
     #   - 防止生产环境用默认 dev 密钥 → 攻击者可伪造任意 admin token
     try:
         from app.auth.jwt_handler import _get_secret_key
+
         secret = _get_secret_key()
         print(f"[VRstaff] JWT SECRET_KEY 校验通过 (长度={len(secret)})")
     except RuntimeError as e:
@@ -514,8 +517,10 @@ async def lifespan(app: FastAPI):
     _shown_port = _uv_port or settings.PORT
     print(f"[VRstaff] 服务启动 -> http://{settings.HOST}:{_shown_port}")
     if _uv_port and _uv_port != settings.PORT:
-        print(f"[VRstaff] ⚠️ 实际端口 {_uv_port} 与 settings.PORT "
-              f"({settings.PORT}) 不一致 —— 前端代理连的是 settings.PORT, 会连不上")
+        print(
+            f"[VRstaff] ⚠️ 实际端口 {_uv_port} 与 settings.PORT "
+            f"({settings.PORT}) 不一致 —— 前端代理连的是 settings.PORT, 会连不上"
+        )
     print(f"[VRstaff] Neo4j -> {settings.NEO4J_URI}")
     # ⭐ 切片 5.5：Milvus 退役 ⇒ 向量库并进 PostgreSQL（pgvector）。
     #   ⚠️ 不打印 DSN —— 里面带凭据（打印即抄进日志，见 _announce_seeded_admin 同款理由）。
@@ -526,6 +531,7 @@ async def lifespan(app: FastAPI):
     # ⭐ 启动时自动初始化角色/权限/管理员账号
     try:
         from app.api.admin import seed_initial_admin
+
         initial_pwd = seed_initial_admin()
         if initial_pwd:
             _announce_seeded_admin(initial_pwd)
@@ -537,6 +543,7 @@ async def lifespan(app: FastAPI):
     # 启动时确保 documents 表存在，避免 dashboard/stats 在空库时 500
     try:
         from app.knowledge.ingestion.ingest import _ensure_documents_table
+
         _ensure_documents_table()
         print("[VRstaff] documents 表已就绪")
     except Exception as e:
@@ -546,6 +553,7 @@ async def lifespan(app: FastAPI):
     # 记录会永远卡在"排队中/导入中"且界面删不掉 (409) — 启动时统一标记失败
     try:
         from app.knowledge.ingestion.ingest import sweep_stale_processing
+
         swept = sweep_stale_processing()
         if swept:
             print(f"[VRstaff] 已清扫 {swept} 条中断的导入记录 (标记为失败, 可在界面删除)")
@@ -570,13 +578,14 @@ async def lifespan(app: FastAPI):
     #   用户行已删但会话该留"的合法场景。清理是显式动作(purge_orphan_conversations)。
     try:
         from app.api.conversation import count_orphan_conversations
+
         orphans = count_orphan_conversations()
         if orphans:
             print(
                 f"[VRstaff] ⚠️ 发现 {orphans} 条孤儿会话 (user_id 不在 users 表)。"
                 " 这会让会话列表混入无归属记录。可执行 "
-                " python -c \"from app.api.conversation import purge_orphan_conversations as p; "
-                "print(p(dry_run=True))\" 先预览, 确认后再清理。"
+                ' python -c "from app.api.conversation import purge_orphan_conversations as p; '
+                'print(p(dry_run=True))" 先预览, 确认后再清理。'
             )
     except Exception as e:
         print(f"[VRstaff] 孤儿会话巡检失败 (非致命): {e}")
@@ -733,14 +742,14 @@ app.add_middleware(
     # SPEC 4.7: 从 ["*"] 收紧为白名单, 避免任何来源都能调 API
     # 生产环境按前端部署域名配置 (环境变量 CORS_ALLOWED_ORIGINS, 逗号分隔)
     allow_origins=[
-        "http://localhost:5173",   # Vite dev 默认端口
-        "http://localhost:3000",   # 兼容旧开发端口（3000 在 Windows 排除区间内，默认已改 3100）
-        "http://localhost:3100",   # 当前开发端口（与 frontend/vite.config.ts 默认一致）
+        "http://localhost:5173",  # Vite dev 默认端口
+        "http://localhost:3000",  # 兼容旧开发端口（3000 在 Windows 排除区间内，默认已改 3100）
+        "http://localhost:3100",  # 当前开发端口（与 frontend/vite.config.ts 默认一致）
         "http://127.0.0.1:5173",
         "http://127.0.0.1:3000",
         "http://127.0.0.1:3100",
     ],
-    allow_credentials=False,        # JWT 走 Authorization header, 无需 cookie
+    allow_credentials=False,  # JWT 走 Authorization header, 无需 cookie
     allow_methods=["*"],
     allow_headers=["*"],
     # ⭐ 让浏览器 JS 能读到 X-Trace-ID (否则排障时前端拿不到这次请求的 id)
@@ -757,6 +766,7 @@ app.add_middleware(TraceIdMiddleware)
 # ============================================================
 # 路由注册
 # ============================================================
+
 
 # 健康检查
 @app.get("/api/health")
@@ -858,16 +868,12 @@ async def health_check(response: Response):
         from app.utils.embedding_client import preload_state
 
         _model_state = preload_state()
-        models_status = (
-            f"embedder:{_model_state['embedder']}, reranker:{_model_state['reranker']}"
-        )
+        models_status = f"embedder:{_model_state['embedder']}, reranker:{_model_state['reranker']}"
     except Exception as e:  # noqa: BLE001 - 状态读取失败不该让健康检查 500
         models_status = f"error: {type(e).__name__}"
 
     overall = (
-        "healthy"
-        if neo4j_status == "connected" and vector_status == "connected"
-        else "degraded"
+        "healthy" if neo4j_status == "connected" and vector_status == "connected" else "degraded"
     )
 
     body = {
@@ -910,19 +916,14 @@ async def health_live():
 # 对话 API（延迟导入，避免循环依赖）
 from app.api import admin as admin_api
 from app.api import auth as auth_api
-from app.api import chat, conversation, documents, feedback, graph
+from app.api import chat, conversation, documents, graph
 from app.api import dashboard as dashboard_api
 from app.api import extensions as extensions_api
 from app.api import ontology_contract as ontology_contract_api
-from app.api import operations as operations_api
-from app.api import profile as profile_api
-from app.api import settings as settings_api
 from app.api import tasks as tasks_api
-from app.api import traces as traces_api
 
 app.include_router(chat.router)
 app.include_router(conversation.router)
-app.include_router(feedback.router)
 app.include_router(documents.router)
 app.include_router(graph.router)
 # ⚠️ `weknora` 路由已随切片 1.8-c 删除（规约切片 1 删除表：
@@ -931,18 +932,14 @@ app.include_router(auth_api.router)
 app.include_router(admin_api.router)
 app.include_router(extensions_api.router)
 app.include_router(dashboard_api.router)
-app.include_router(traces_api.router)
 # 数字员工任务域 (Slice 6): 任务 CRUD + 动作审计 + 审批中心
 app.include_router(tasks_api.router)
 # ⭐ L2 本体契约（运行时真相源）：读取 / 修订 / 对齐复核 / AO 离线初稿导入
 app.include_router(ontology_contract_api.router)
 # ⭐ 运维工作台只读数据面：设备台账/详情 / 机理规则 / 审计账本与复核事件
-app.include_router(operations_api.router)
 # 空态展示文案（欢迎语 + 快捷推荐词）—— 领域文案由 DomainProfile 下发,
 # 前端不再持有 IT 专用措辞。放在最后注册, 与业务 router 无耦合。
-app.include_router(profile_api.router)
 # Super-agent 运行时开关 (specs/super-agent-alignment-spec.md §2)
-app.include_router(settings_api.router)
 
 # DocCRM 对齐后的业务模块（M03 起由注册表统一挂载）
 from app.module_registry import module_routers
@@ -957,6 +954,7 @@ for _module_router in module_routers():
 
 if __name__ == "__main__":
     import uvicorn
+
     # reload 走独立开关 settings.RELOAD, 不再挂在 DEBUG 上 ——
     # 两个 ~2GB 模型是进程内加载的, 每次 reload 都重载一遍内存会翻倍,
     # 曾把 Docker 里的 Neo4j 一起拖死 (见 config.RELOAD 注释)。
