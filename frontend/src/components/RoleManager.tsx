@@ -3,13 +3,13 @@
  */
 
 import { useState, useEffect, useMemo } from 'react'
-import { Table, Button, Modal, Input, Checkbox, App as AntApp, Tooltip, Space, Divider, Alert } from 'antd'
+import { Table, Button, Modal, Input, Checkbox, App as AntApp, Tooltip, Space, Divider, Alert, Select } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 // ⭐ 批次 8-T: 「取不到」与「没有」是两件事 —— 判定收在共享层 (规则只写一处)。
 import { fetchPhase } from './fetchState'
 import FetchNotice from './FetchNotice'
 import SemanticTag from './SemanticTag'
-import { listRoles, createRole, updateRole, deleteRole, listPermissions, type AdminRole, type AdminPermission } from '../api/admin'
+import { listRoles, createRole, updateRole, deleteRole, listPermissions, getRoleDataScopes, updateRoleDataScopes, type AdminRole, type AdminPermission, type RoleDataScope } from '../api/admin'
 
 const CheckboxGroup = Checkbox.Group
 
@@ -36,6 +36,42 @@ export default function RoleManager() {
   const [editRole, setEditRole] = useState<AdminRole | null>(null)
   const [editForm, setEditForm] = useState({ name: '', description: '', permissionIds: [] as string[] })
   const [saving, setSaving] = useState(false)
+  const [scopeRole, setScopeRole] = useState<AdminRole | null>(null)
+  const [scopeValues, setScopeValues] = useState<Record<string, 'ALL' | 'TEAM' | 'SELF'>>({})
+  const [scopeSaving, setScopeSaving] = useState(false)
+
+  const scopeResources = ['crm.customer', 'crm.lead', 'crm.contact', 'crm.activity', 'crm.opportunity', 'crm.task', 'crm.quote', 'crm.contract', 'crm.payment', 'ops.ticket', 'ops.delivery', 'ops.success']
+
+  const openScopes = async (role: AdminRole) => {
+    setScopeRole(role)
+    try {
+      const result = await getRoleDataScopes(role.id)
+      const values: Record<string, 'ALL' | 'TEAM' | 'SELF'> = {}
+      for (const item of result.scopes) values[`${item.resource}:${item.action}`] = item.scope_type
+      setScopeValues(values)
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : String(e))
+      setScopeValues({})
+    }
+  }
+
+  const saveScopes = async () => {
+    if (!scopeRole) return
+    setScopeSaving(true)
+    const scopes: RoleDataScope[] = Object.entries(scopeValues).map(([key, scope_type]) => {
+      const [resource, action] = key.split(':')
+      return { resource, action: action as 'read' | 'write', scope_type }
+    })
+    try {
+      await updateRoleDataScopes(scopeRole.id, scopes)
+      message.success('数据范围已保存')
+      setScopeRole(null)
+    } catch (e: unknown) {
+      message.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      setScopeSaving(false)
+    }
+  }
 
   // 按 category 分组权限
   const permissionGroups = useMemo(() => {
@@ -117,12 +153,13 @@ export default function RoleManager() {
     { title: '描述', dataIndex: 'description', key: 'description' },
     { title: '权限数', key: 'permCount', render: (_: any, r: AdminRole) => r.permissions.length },
     {
-      title: '操作', key: 'action', width: 120,
+      title: '操作', key: 'action', width: 190,
       render: (_: any, r: AdminRole) => (
         <Space size={4}>
           {/* ⚠️ aria-label 必填: Tooltip 的 title 只在悬停时进 DOM, 不是
               按钮的可访问名。少了它读屏器只会念"按钮", 浏览器测试也定位不到。 */}
           <Tooltip title="编辑"><Button type="text" size="small" aria-label={`编辑角色 ${r.name}`} icon={<EditOutlined />} onClick={() => handleEdit(r)} /></Tooltip>
+          <Button type="text" size="small" onClick={() => void openScopes(r)}>数据范围</Button>
           <Tooltip title="删除"><Button type="text" size="small" danger aria-label={`删除角色 ${r.name}`} icon={<DeleteOutlined />} onClick={() => handleDelete(r)} disabled={r.is_system} /></Tooltip>
         </Space>
       ),
@@ -200,6 +237,21 @@ export default function RoleManager() {
           <Divider className="fe-divider-tight" />
           {renderPermissionMatrix(createForm.permissionIds, ids => setCreateForm({ ...createForm, permissionIds: ids }))}
         </div>
+      </Modal>
+
+      <Modal title={scopeRole ? `数据范围 — ${scopeRole.name}` : ''} open={!!scopeRole} onCancel={() => setScopeRole(null)} onOk={() => void saveScopes()} confirmLoading={scopeSaving} okText="保存" width={640}>
+        <Alert type="info" showIcon message="读写范围可分别配置为全部 / 本团队 / 本人；admin 角色始终拥有全部范围。" />
+        {scopeResources.map((resource) => (
+          <div key={resource} className="admin-role-form">
+            <div className="admin-role-form-label">{resource}</div>
+            <Space>
+              <span>读</span>
+              <Select className="fe-select-cap" placeholder="默认" value={scopeValues[`${resource}:read`]} onChange={(value) => setScopeValues((old) => ({ ...old, [`${resource}:read`]: value }))} options={['ALL', 'TEAM', 'SELF'].map((value) => ({ label: value, value }))} />
+              <span>写</span>
+              <Select className="fe-select-cap" placeholder="默认" value={scopeValues[`${resource}:write`]} onChange={(value) => setScopeValues((old) => ({ ...old, [`${resource}:write`]: value }))} options={['ALL', 'TEAM', 'SELF'].map((value) => ({ label: value, value }))} />
+            </Space>
+          </div>
+        ))}
       </Modal>
 
       {/* 编辑角色 Modal */}

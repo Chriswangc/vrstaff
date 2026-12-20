@@ -82,6 +82,23 @@ export async function listPermissions() {
   return request<{ permissions: AdminPermission[] }>('/admin/permissions')
 }
 
+export interface RoleDataScope {
+  resource: string
+  action: 'read' | 'write'
+  scope_type: 'ALL' | 'TEAM' | 'SELF'
+}
+
+export async function getRoleDataScopes(roleId: string) {
+  return request<{ role_id: string; scopes: RoleDataScope[] }>(`/admin/roles/${encodeURIComponent(roleId)}/data-scopes`)
+}
+
+export async function updateRoleDataScopes(roleId: string, scopes: RoleDataScope[]) {
+  return request<{ role_id: string; scopes: RoleDataScope[] }>(`/admin/roles/${encodeURIComponent(roleId)}/data-scopes`, {
+    method: 'PUT',
+    body: JSON.stringify({ scopes }),
+  })
+}
+
 // Teams
 export async function listTeams() {
   return request<{ teams: AdminTeam[] }>('/admin/teams')
