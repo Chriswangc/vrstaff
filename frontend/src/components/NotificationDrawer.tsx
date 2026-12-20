@@ -21,7 +21,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Alert, Empty, Space } from 'antd'
+import { Alert, Button, Empty, Space } from 'antd'
 import { AuditOutlined, MessageOutlined, TeamOutlined } from '@ant-design/icons'
 import SemanticTag from './SemanticTag'
 import { UnknownCountBadge } from './CountBadge'
@@ -30,6 +30,7 @@ import { UnknownCountBadge } from './CountBadge'
 import FetchNotice from './FetchNotice'
 import { fetchPhase } from './fetchState'
 import { useChatStore } from '../stores/chat'
+import { listNotifications, markAllNotificationsRead, markNotificationRead, type NotificationItem } from '../api/notifications'
 import {
   useWorkforceStore,
   APPROVAL_LABELS,
@@ -54,10 +55,12 @@ export default function NotificationDrawer() {
   const loadRoster = useWorkforceStore((s) => s.loadRoster)
 
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [messages, setMessages] = useState<NotificationItem[]>([])
 
   // 展开时拉一次待审批 —— 收起态不轮询, 不给审批端点加常态压力
   useEffect(() => {
     void loadApprovals()
+    void listNotifications().then((res) => setMessages(res.items)).catch(() => setMessages([]))
   }, [loadApprovals])
 
   const pending = approvals.filter((a) => a.status === 'pending')
@@ -93,6 +96,18 @@ export default function NotificationDrawer() {
         ) : (
           <div className="chat-notification-empty">没有正在生成的回答。</div>
         )}
+      </section>
+
+      {/* ---------- 站内消息 (M12) ---------- */}
+      <section data-testid="notification-messages">
+        <SectionTitle icon={<MessageOutlined />} title="站内消息" count={messages.filter((m) => !m.read_at).length} />
+        <Button size="small" disabled={messages.length === 0} onClick={async () => { await markAllNotificationsRead(); setMessages((items) => items.map((m) => ({ ...m, read_at: m.read_at || new Date().toISOString() }))) }}>全部已读</Button>
+        {messages.length === 0 ? <div className="chat-notification-empty">暂无站内消息。</div> : messages.map((item) => (
+          <button key={item.id} type="button" className="notification-item" onClick={async () => { await markNotificationRead(item.id); setMessages((items) => items.map((m) => m.id === item.id ? { ...m, read_at: new Date().toISOString() } : m)); if (item.link) window.location.assign(item.link) }}>
+            <span className="notification-item-title">{item.read_at ? '' : '● '}{item.title}</span>
+            <span className="notification-item-desc">{item.body || new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</span>
+          </button>
+        ))}
       </section>
 
       {/* ---------- 待我审批 ---------- */}

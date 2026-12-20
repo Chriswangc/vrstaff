@@ -971,7 +971,7 @@ skip 不等于通过；数字必须是实测产物。
 |---|---|---|---|
 | S0 准备 | S0 | CI 绿（本地等价） | 未开（缺令牌） |
 | M01 `design-tokens` | S1 | 已实现（`63455f2`） | 随 S1 |
-| M02 `api-contracts` | S5 | 未开始 | — |
+| M02 `api-contracts` | S5 | 已实现（OpenAPI 快照 + TS 生成 + 双守卫） | — |
 | M03 `module-skeleton` | S3 | 实现中（骨架/注册表/common 已落） | — |
 | M04 `ui-templates` | S1 | 已实现（`c82fa2c`） | 随 S1 |
 | M05 `app-shell` | S1 | 已实现（`8a7ca6c`） | 随 S1 |
@@ -1094,6 +1094,16 @@ skip 不等于通过；数字必须是实测产物。
   财务详情抽屉与修订 UI、AI 假 LLM e2e、图谱 Neo4j 故障闭环、角色数据范围 UI、M20 存量路由搬迁、
   M21 design-taste/文档收口；全量后端 pytest 与全量 Playwright 尚未重跑。
 - 下一步：按上列未完成项逐模块收口；当前状态一律以「实现中」为准，不能当切片已完成或 CI 绿。
+
+**轮次 5 · M02 与部分收口项（2026-12-21）**
+
+- 完成 M02：`scripts/dev/export_openapi.py` 导出 `frontend/openapi.json`；`openapi-typescript@7.13`
+  生成 `src/api/types.gen.ts`；前后端两条同步守卫通过（后端验证导出快照 == `app.openapi()`，
+  前端重新生成到临时目录逐字比较）。
+- 补 CRM 幂等种子 `scripts/seed_crm.py`（4 客户 / 6 线索 / 6 商机 / 跟进 / 任务 / 报价合同回款 /
+  EQ-0001..0012 客户设备关联；连续运行两次结果一致）；通知抽屉补站内消息列表与全部已读。
+- 仍未完成：M10 模板重做、M11 详情页签/商机看板、M12 全事件源、M14 详情修订 UI、M15 假 LLM e2e、
+  M17 Neo4j 故障闭环、M20 路由搬迁、M21 收口。
 
 ---
 
