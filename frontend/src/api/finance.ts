@@ -22,3 +22,9 @@ export async function listContractItems(id: string) {
 export async function addContractItem(id: string, assetNo: string) {
   return request(`/finance/contracts/${encodeURIComponent(id)}/items`, { method: 'POST', body: JSON.stringify({ asset_no: assetNo }) })
 }
+export async function removeContractItem(contractId: string, itemId: string) {
+  return request(`/finance/contracts/${encodeURIComponent(contractId)}/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
+}
+export async function listFinanceRevisions(kind: 'quotes' | 'contracts', id: string) {
+  return request<{ items: Array<{ id: number; revision: number; snapshot: Record<string, unknown>; created_by: string; created_at: string }> }>(`/finance/${kind}/${encodeURIComponent(id)}/revisions`)
+}

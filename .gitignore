@@ -233,3 +233,5 @@ backend/scripts/dev/_probe_*.py
 #   是**核验产物**(看渲染对不对), 不是源码; 进 git 只是给仓库塞二进制。
 #   要重新生成: $env:SHOT_PASS="<密码>"; node frontend/scripts/shoot-views.mjs
 frontend/.theme-shots/
+# design-taste 的 Chrome 用户目录约 46MB（缓存/历史/凭据面），只留本地供复跑。
+frontend/.taste-skill/chrome-check/
