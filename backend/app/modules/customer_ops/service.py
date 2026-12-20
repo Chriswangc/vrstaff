@@ -172,9 +172,19 @@ def create_ticket_work_order(ticket_id: str, user: UserContext) -> dict[str, Any
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    from app.config import settings
+
+    module._dsn = lambda: settings.PG_DSN
     create_work_order = module.create_work_order
 
-    bus = ActionBus(executor=lambda _tool, args: create_work_order(**args))
+    def executor(_tool: str, args: dict[str, Any]) -> str:
+        text = create_work_order(**args)
+        parsed = json.loads(text)
+        if isinstance(parsed, dict) and parsed.get("error"):
+            raise RuntimeError(str(parsed["error"]))
+        return text
+
+    bus = ActionBus(executor=executor)
     outcome = bus.invoke(
         ActionRequest(
             task_id=f"service:{ticket_id}",

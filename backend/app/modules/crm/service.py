@@ -74,6 +74,16 @@ def _enqueue(conn, resource: str, record_id: str, op: str = "upsert") -> None:
         enqueue_graph_event(conn, aggregate, record_id, op)
 
 
+def _drain_graph() -> None:
+    """事务提交后尽力排空 outbox；Neo4j 失败保留 PENDING，由同步页重试。"""
+    try:
+        from app.modules.graph.sync import drain_outbox
+
+        drain_outbox(limit=20)
+    except Exception:  # noqa: BLE001 - 图谱同步不可用不能回滚已提交的业务写入
+        pass
+
+
 def list_records(
     resource: str,
     user: UserContext,
@@ -181,6 +191,7 @@ def create_record(resource: str, user: UserContext, raw: dict[str, Any]) -> dict
             row["id"],
             "SUCCESS",
         )
+        _drain_graph()
         return row
     except dbx.IntegrityError as exc:
         conn.rollback()
@@ -227,6 +238,7 @@ def update_record(
             record_id,
             "SUCCESS",
         )
+        _drain_graph()
         assert row is not None
         return row
     except dbx.IntegrityError as exc:
@@ -256,6 +268,7 @@ def delete_record(resource: str, user: UserContext, record_id: str) -> dict[str,
             record_id,
             "SUCCESS",
         )
+        _drain_graph()
         return {"ok": True, "id": record_id}
     finally:
         conn.close()
@@ -366,6 +379,7 @@ def release_to_pool(
                 body=f"释放原因：{reason}",
                 link="/crm/lifecycle",
             )
+        _drain_graph()
         assert row is not None
         return row
     finally:
@@ -404,6 +418,7 @@ def claim_from_pool(resource: str, user: UserContext, record_id: str) -> dict[st
             record_id,
             "SUCCESS",
         )
+        _drain_graph()
         assert row is not None
         return row
     finally:

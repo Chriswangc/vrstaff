@@ -986,7 +986,7 @@ skip 不等于通过；数字必须是实测产物。
 | M14 `finance` | S7 | 已实现（接口/列表详情/修订/设备清单/回款作废） | — |
 | M15 `crm-ai` | S7 | 实现中（接口与基础页已落，假 LLM/脱敏 e2e 待补） | — |
 | M16 `customer-ops` | S8 | 实现中（接口/页面已落，ActionBus 工单闭环待补） | — |
-| M17 `graph-sync` | S8 | 实现中（outbox/同步/页面已落，Neo4j 故障闭环待验） | — |
+| M17 `graph-sync` | S8 | 已实现（事务 outbox/立即排空/重试/重建/对账） | — |
 | M18 `analytics` | S8 | 已实现（统一看板/漏斗/视角收窄/CRM 指标） | — |
 | M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
 | M20 `legacy-migration` | S9 | 未开始 | — |
@@ -1131,6 +1131,14 @@ skip 不等于通过；数字必须是实测产物。
 - M09/M18 工作台增补 CRM KPI、商机漏斗、最近跟进；经营分析聚合按视角/范围计算，
   前端工作台新增 CRM 指标区、漏斗面板与动态合并；相关服务/页面测试通过。
 - M03 模块骨架与 common/注册表已被多个业务模块实际使用，标已实现。
+
+**轮次 9 · M08 执行器修复与 M17 真链路（2026-12-21）**
+
+- M08：进程内包工具从环境变量取 `PG_DSN` 失败，现从唯一配置源注入；工具返回 `{"error": ...}`
+  时执行器抛错，ActionBus 正确记 FAILED，不再误记 EXECUTED。真实验证报警确认 → acknowledged、
+  工单关闭 → done/closed_at 非空，并产生动作账本行；M08 仍为「实现中」（创建工单审批闭环待续）。
+- M17：CRM 写事务提交后立即尽力排空 outbox，Neo4j 失败保持 PENDING；真实 Neo4j 验证新建客户出现
+  `CrmCustomer {domain:'crm'}` 节点；不可达→PENDING→恢复重试的测试通过，M17 标已实现。
 
 ---
 

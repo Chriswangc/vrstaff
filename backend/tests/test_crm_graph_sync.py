@@ -42,6 +42,7 @@ def test_crm_write_enqueues_and_unavailable_neoc4j_keeps_pending_then_retry(monk
     from app.storage import dbx
 
     user = UserContext(id="u_graph", username="admin", roles=["admin"], permissions=set())
+    monkeypatch.setattr(service, "_drain_graph", lambda: None)
     customer = service.create_record(
         "customers", user, {"name": f"图谱客户 {uuid.uuid4().hex[:8]}"}
     )

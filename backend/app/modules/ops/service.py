@@ -36,7 +36,21 @@ def invoke_tool(
     permission: str = "equipment:operate",
 ) -> dict[str, Any]:
     module = _tool_module()
-    executor = lambda _name, payload: getattr(module, tool_name)(**payload)  # noqa: E731
+    from app.config import settings
+
+    # 包工具按设计只读环境变量；进程内复用时把唯一配置源 settings 注入进去。
+    module._dsn = lambda: settings.PG_DSN
+
+    def executor(_name: str, payload: dict[str, Any]) -> str:
+        text = getattr(module, tool_name)(**payload)
+        try:
+            parsed = json.loads(text)
+        except (TypeError, ValueError):
+            return text
+        if isinstance(parsed, dict) and parsed.get("error"):
+            raise RuntimeError(str(parsed["error"]))
+        return text
+
     bus = ActionBus(executor=executor)
     outcome = bus.invoke(
         ActionRequest(
