@@ -30,8 +30,8 @@
     "task_action_repo": 14
   },
   "frontend_e2e": {
-    "files": 16,
-    "lines": 2789
+    "files": 17,
+    "lines": 2828
   },
   "frontend_unit": {
     "files": 108,
