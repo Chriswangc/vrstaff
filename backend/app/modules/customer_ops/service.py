@@ -167,7 +167,15 @@ def create_ticket_work_order(ticket_id: str, user: UserContext) -> dict[str, Any
     from app.agent.actions.bus import ActionBus, ActionRequest
     from app.packs.runtime import get_active_pack
 
-    tool_path = Path(get_active_pack().root) / "tools" / "work_order_ops_server.py"
+    pack = get_active_pack()
+    server = next(
+        (item for item in pack.mcp_servers if "create_work_order" in item.tool_map),
+        None,
+    )
+    if server is None:
+        raise ApiError(503, "ops.tool.unavailable", "当前包未声明检修工单工具")
+    script = next((arg for arg in server.args if arg.endswith(".py")), "")
+    tool_path = Path(pack.root) / script
     spec = importlib.util.spec_from_file_location("vrstaff_work_order_ops", tool_path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -195,7 +203,7 @@ def create_ticket_work_order(ticket_id: str, user: UserContext) -> dict[str, Any
                 "priority": ticket["priority"],
                 "description": ticket["title"],
             },
-            server_id="work_order_ops",
+            server_id=server.id,
             declared_risk="EXTERNAL",
             requested_by=user.id,
             approved_by="policy:manual_ui",

@@ -15,15 +15,20 @@ from app.modules.common.errors import ApiError
 from app.packs.runtime import get_active_pack
 
 
-@lru_cache(maxsize=1)
-def _tool_module():
-    path = Path(get_active_pack().root) / "tools" / "work_order_ops_server.py"
+@lru_cache(maxsize=8)
+def _tool_module(tool_name: str):
+    pack = get_active_pack()
+    server = next((item for item in pack.mcp_servers if tool_name in item.tool_map), None)
+    if server is None:
+        raise RuntimeError(f"当前包未声明工具 {tool_name} 的 MCP server")
+    script = next((arg for arg in server.args if arg.endswith(".py")), "")
+    path = Path(pack.root) / script
     spec = importlib.util.spec_from_file_location("vrstaff_ops_write_tools", path)
     if spec is None or spec.loader is None:
-        raise RuntimeError("无法加载 work_order_ops 工具")
+        raise RuntimeError(f"无法加载工具 {tool_name}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module
+    return module, server.id
 
 
 def invoke_tool(
@@ -35,7 +40,7 @@ def invoke_tool(
     risk: str,
     permission: str = "equipment:operate",
 ) -> dict[str, Any]:
-    module = _tool_module()
+    module, server_id = _tool_module(tool_name)
     from app.config import settings
 
     # 包工具按设计只读环境变量；进程内复用时把唯一配置源 settings 注入进去。
@@ -57,7 +62,7 @@ def invoke_tool(
             task_id=f"human:{uuid.uuid4()}",
             tool_name=tool_name,
             args=args,
-            server_id="work_order_ops",
+            server_id=server_id,
             declared_risk=risk,
             requested_by=user.id,
             # 人工界面作用域：调用者已通过 equipment:operate 权限闸；EXTERNAL 动作由策略主体

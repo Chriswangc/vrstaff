@@ -58,6 +58,7 @@ IMPORT_TO_DISTRIBUTION = {
     #   归一成 "psycopg-pool"，与声明里的 "psycopg" **不相等** ⇒ 误报。
     #   ⇒ 在这里登记别名，让它映射回真正的发行名。
     "psycopg_pool": "psycopg",
+    "argon2": "argon2-cffi",
 }
 
 #: 本仓自有的顶层包(不是第三方)
@@ -120,9 +121,7 @@ def _third_party_imports() -> dict[str, list[str]]:
                         continue
                     if raw in LOCAL_MODULES or raw in stdlib:
                         continue
-                    found.setdefault(raw, []).append(
-                        path.relative_to(BACKEND_ROOT).as_posix()
-                    )
+                    found.setdefault(raw, []).append(path.relative_to(BACKEND_ROOT).as_posix())
     return found
 
 
@@ -153,6 +152,7 @@ def _retired_import_hits() -> list[str]:
 # 守卫 1: requirements.txt 必须保持纯 ASCII
 # ============================================================
 
+
 def test_requirements_file_is_pure_ascii():
     """⚠️ 该文件自己的文件头就写着"keep this file pure ASCII"。
 
@@ -166,9 +166,7 @@ def test_requirements_file_is_pure_ascii():
     except UnicodeDecodeError as exc:
         bad = raw.decode("utf-8", errors="replace").splitlines()
         offenders = [
-            f"{i}: {line}"
-            for i, line in enumerate(bad, 1)
-            if any(ord(ch) > 127 for ch in line)
+            f"{i}: {line}" for i, line in enumerate(bad, 1) if any(ord(ch) > 127 for ch in line)
         ]
         raise AssertionError(
             "backend/requirements.txt 含非 ASCII 字符(会让中文 Windows 上的 pip "
@@ -179,6 +177,7 @@ def test_requirements_file_is_pure_ascii():
 # ============================================================
 # 守卫 2: 已退役的依赖不许复活 (切片 5.5)
 # ============================================================
+
 
 def test_retired_vector_store_dependencies_are_gone():
     """⭐ `pymilvus` / `chromadb` / `langgraph-checkpoint-sqlite` / `aiosqlite` 不得再出现。
@@ -205,7 +204,8 @@ def test_retired_vector_store_dependencies_are_not_imported():
     hits = _retired_import_hits()
 
     assert not hits, (
-        "代码还在 import 已退役的存储层客户端:\n  " + "\n  ".join(hits)
+        "代码还在 import 已退役的存储层客户端:\n  "
+        + "\n  ".join(hits)
         + "\n\n修法: 向量路改成新端口 app/knowledge/retrieval/vector_store.py 的 get_vector_store()；"
         "checkpointer 改成 app/agent/kernel/checkpointer.py 的 AsyncPostgresSaver。"
     )
@@ -214,6 +214,7 @@ def test_retired_vector_store_dependencies_are_not_imported():
 # ============================================================
 # 守卫 3: 代码 import 的第三方模块都必须在 requirements 里声明 (E-4)
 # ============================================================
+
 
 def test_every_third_party_import_is_declared():
     """⭐ 本条守的是"靠传递依赖侥幸可用"这一族。

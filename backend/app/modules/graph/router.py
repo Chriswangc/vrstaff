@@ -27,7 +27,7 @@ def graph_crm(
             f"MATCH p=(n)-[*1..{int(depth)}]-(m) WHERE m.domain = 'crm' "
             "RETURN m.id AS id, labels(m) AS labels, m.name AS name",
             id=center_id,
-        ).fetchall()
+        ).data()
     return {
         "nodes": [
             {"id": row["id"], "labels": list(row["labels"]), "name": row["name"]} for row in rows

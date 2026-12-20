@@ -9,21 +9,12 @@
     "cases": 3894,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
     "files": 368,
-    "lines": 87981
+    "lines": 87982
   },
   "domain_literals": {
-    "details": [
-      {
-        "file": "app/modules/customer_ops/service.py",
-        "literal": "work_order_ops"
-      },
-      {
-        "file": "app/modules/ops/service.py",
-        "literal": "work_order_ops"
-      }
-    ],
-    "files": 2,
-    "hits": 2
+    "details": [],
+    "files": 0,
+    "hits": 0
   },
   "eval_suites": {
     "answer_text_pack": 14,

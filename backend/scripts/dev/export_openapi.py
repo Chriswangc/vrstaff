@@ -19,7 +19,7 @@ def render() -> str:
 
 
 def main() -> int:
-    OUTPUT.write_text(render(), encoding="utf-8")
+    OUTPUT.write_bytes(render().encode("utf-8"))
     print(f"已写出 {OUTPUT}")
     return 0
 
