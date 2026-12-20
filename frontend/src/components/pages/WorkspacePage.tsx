@@ -92,6 +92,21 @@ export default function WorkspacePage() {
               ))}
             </Row>
 
+            {data.crm?.metrics && Object.keys(data.crm.metrics).length > 0 && (
+              <Row gutter={[16, 16]} data-testid="workspace-crm-kpis">
+                {[
+                  ['客户资产', data.crm.metrics.customers],
+                  ['待跟进线索', data.crm.metrics.leads_pending],
+                  ['进行中商机金额', data.crm.metrics.opportunity_amount],
+                  ['已成交金额', data.crm.metrics.won_amount],
+                ].map(([label, value]) => (
+                  <Col xs={24} sm={12} lg={6} key={String(label)}>
+                    <Card size="small"><Statistic title={label} value={Number(value ?? 0)} precision={String(label).includes('金额') ? 2 : 0} /></Card>
+                  </Col>
+                ))}
+              </Row>
+            )}
+
             <Row gutter={[16, 16]}>
               <Col xs={24} lg={12}>
                 <Card size="small" title="设备与工单" data-testid="workspace-equipment-panel">
@@ -130,13 +145,24 @@ export default function WorkspacePage() {
               <Col xs={24} lg={12}>
                 <Card size="small" title="最近动态" data-testid="workspace-activity-panel">
                   {!sourceOk('tasks') ? <SourceError error={data.sources.tasks.error} /> :
-                    (data.tasks.recent || []).length === 0 ? <Empty description="暂无动态" /> : (
+                    ((data.tasks.recent || []).length === 0 && (data.crm?.recent_activities || []).length === 0) ? <Empty description="暂无动态" /> : (
                       <ul className="workspace-status-list">
                         {(data.tasks.recent || []).map((item) => (
                           <li key={item.task_id}><span>{item.title}</span><strong>{item.status}</strong></li>
                         ))}
+                        {(data.crm?.recent_activities || []).map((item) => (
+                          <li key={item.id}><span>{item.subject}</span><strong>{item.type}</strong></li>
+                        ))}
                       </ul>
                     )}
+                </Card>
+              </Col>
+              <Col xs={24} lg={12}>
+                <Card size="small" title="商机漏斗" data-testid="workspace-funnel-panel">
+                  {Object.entries(data.crm?.funnel || {}).map(([stage, item]) => (
+                    <Progress key={stage} percent={Math.min(100, item.count * 20)} format={() => `${stage} · ${item.count} 单 / ${item.amount.toFixed(2)}`} />
+                  ))}
+                  {Object.keys(data.crm?.funnel || {}).length === 0 && <Empty description="暂无商机数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
                 </Card>
               </Col>
             </Row>

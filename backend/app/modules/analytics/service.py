@@ -142,10 +142,22 @@ def overview(user: UserContext, perspective: str = "all") -> dict[str, Any]:
             {"id": r[0], "subject": r[1], "type": r[2], "occurred_at": r[3], "customer_id": r[4]}
             for r in rows
         ]
+        opp_scopes, _ = _effective_scopes(user, "crm.opportunity", perspective)
+        opp_scope_sql, opp_params = apply_scope("x", opp_scopes, user)
+        funnel_rows = conn.execute(
+            "SELECT x.stage, COUNT(*), COALESCE(SUM(x.amount), 0) FROM crm.opportunities x "
+            f"WHERE x.deleted_at IS NULL AND ({opp_scope_sql}) GROUP BY x.stage",  # noqa: S608
+            opp_params,
+        ).fetchall()
+        funnel = {
+            str(stage): {"count": int(count), "amount": float(amount or 0)}
+            for stage, count, amount in funnel_rows
+        }
         return {
             "perspective": perspective,
             "metrics": metrics,
             "recent_activities": recent,
+            "funnel": funnel,
             "perspective_narrowed": narrowed_any,
         }
     finally:

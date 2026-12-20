@@ -44,6 +44,12 @@ export interface WorkspaceData {
     recent?: TaskBrief[]
   }
   approvals: { pending?: number; recent?: ApprovalBrief[] }
+  crm?: {
+    metrics?: Record<string, number>
+    recent_activities?: Array<{ id: string; subject: string; type: string }>
+    funnel?: Record<string, { count: number; amount: number }>
+    perspective_narrowed?: boolean
+  }
   sources: Record<'equipment' | 'tasks' | 'approvals', WorkspaceSourceState>
   crm_ready: boolean
 }

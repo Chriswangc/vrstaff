@@ -34,6 +34,7 @@ def notify(user_id: str, *, type: str, title: str, body: str = "", link: str | N
 
 
 def list_messages(user_id: str, *, unread_only: bool = False, limit: int = 50) -> list[dict]:
+    sweep_due_task_notifications()
     conn = dbx.connect()
     try:
         extra = " AND read_at IS NULL" if unread_only else ""
@@ -59,6 +60,7 @@ def list_messages(user_id: str, *, unread_only: bool = False, limit: int = 50) -
 
 
 def unread_count(user_id: str) -> int:
+    sweep_due_task_notifications()
     conn = dbx.connect()
     try:
         return int(
@@ -98,5 +100,36 @@ def mark_all_read(user_id: str) -> dict:
         )
         conn.commit()
         return {"ok": True, "updated": int(getattr(cur, "rowcount", 0) or 0)}
+    finally:
+        conn.close()
+
+
+def sweep_due_task_notifications(limit: int = 200) -> int:
+    """为已到期且仍 open 的 CRM 任务写一次提醒；重复执行幂等。"""
+    now = datetime.now(UTC)
+    conn = dbx.connect()
+    created = 0
+    try:
+        rows = conn.execute(
+            "SELECT id, title, owner_user_id FROM crm.tasks "
+            "WHERE deleted_at IS NULL AND status = 'open' AND due_at IS NOT NULL AND due_at <= ? "
+            "AND owner_user_id IS NOT NULL LIMIT ?",
+            (now, limit),
+        ).fetchall()
+        for task_id, title, owner in rows:
+            marker = f"任务 ID: {task_id}"
+            exists = conn.execute(
+                "SELECT 1 FROM notifications WHERE user_id = ? AND type = 'crm_task_due' AND body = ? LIMIT 1",
+                (owner, marker),
+            ).fetchone()
+            if exists is not None:
+                continue
+            conn.execute(
+                "INSERT INTO notifications (id, user_id, type, title, body, link, created_at) VALUES (?, ?, 'crm_task_due', ?, ?, '/crm/tasks', ?)",
+                (str(uuid.uuid4()), owner, f"任务到期：{title}", marker, now),
+            )
+            created += 1
+        conn.commit()
+        return created
     finally:
         conn.close()

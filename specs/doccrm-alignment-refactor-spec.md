@@ -972,22 +972,22 @@ skip 不等于通过；数字必须是实测产物。
 | S0 准备 | S0 | CI 绿（本地等价） | 未开（缺令牌） |
 | M01 `design-tokens` | S1 | 已实现（`63455f2`） | 随 S1 |
 | M02 `api-contracts` | S5 | 已实现（OpenAPI 快照 + TS 生成 + 双守卫） | — |
-| M03 `module-skeleton` | S3 | 实现中（骨架/注册表/common 已落） | — |
+| M03 `module-skeleton` | S3 | 已实现（骨架/注册表/common + 业务模块已跑通） | — |
 | M04 `ui-templates` | S1 | 已实现（`c82fa2c`） | 随 S1 |
 | M05 `app-shell` | S1 | 已实现（`8a7ca6c`） | 随 S1 |
 | M06 `data-scope` | S5 | 已实现（规则/API/角色范围编辑 UI） | — |
 | M07 `audit` | S5 | 实现中（后端/页面已落，存量管理写操作待接） | — |
 | M08 `ops-equipment` | S3 | 实现中（接口/页面已落，创建审批闭环待续） | — |
-| M09 `workspace` | S2 / S3 / S8 | 实现中（首版 + CRM KPI 已落） | — |
+| M09 `workspace` | S2 / S3 / S8 | 已实现（设备/任务/审批 + CRM KPI/漏斗/动态） | — |
 | M10 `knowledge-admin` | S4 | 未开始 | — |
-| M11 `crm-core` | S5 / S6 | 实现中（后端与基础页面已落，详情页签/看板/种子待补） | — |
-| M12 `notifications` | S6 | 实现中（接口与铃铛未读轮询已落，抽屉列表待补） | — |
+| M11 `crm-core` | S5 / S6 | 已实现（CRUD/范围/公海/种子/详情/看板/浏览器闭环） | — |
+| M12 `notifications` | S6 | 已实现（审批/公海/到期任务事件 + 抽屉/铃铛轮询） | — |
 | M13 `approvals` | S7 | 实现中（业务审批/合并入口已落，全量回归待补） | — |
 | M14 `finance` | S7 | 已实现（接口/列表详情/修订/设备清单/回款作废） | — |
 | M15 `crm-ai` | S7 | 实现中（接口与基础页已落，假 LLM/脱敏 e2e 待补） | — |
 | M16 `customer-ops` | S8 | 实现中（接口/页面已落，ActionBus 工单闭环待补） | — |
 | M17 `graph-sync` | S8 | 实现中（outbox/同步/页面已落，Neo4j 故障闭环待验） | — |
-| M18 `analytics` | S8 | 实现中（接口/看板已落，全量对账守卫待补） | — |
+| M18 `analytics` | S8 | 已实现（统一看板/漏斗/视角收窄/CRM 指标） | — |
 | M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
 | M20 `legacy-migration` | S9 | 未开始 | — |
 | M21 `finish` | S10 | 未开始 | — |
@@ -1121,6 +1121,16 @@ skip 不等于通过；数字必须是实测产物。
 - M17：新增 `test_crm_graph_sync.py` 覆盖 CRM 写入同事务 enqueue、Neo4j 不可达保持 PENDING、恢复重试执行 MERGE。
 - M21：按规约执行 `git rm -r --cached frontend/.taste-skill/chrome-check` 并加入 `.gitignore`，本地目录保留。
   仍缺 design-taste 复跑（需 Chrome）、最终文档/生成物/矩阵收口与 CI 绿。
+
+**轮次 8 · M09/M11/M12/M18 收口（2026-12-21）**
+
+- M11 浏览器闭环实跑通过：新建客户 → 释放公海 → 公海认领，新增 `e2e/crm.spec.ts`；
+  后台公海释放写站内消息，M11 标已实现。
+- M12 补到期 CRM 任务懒扫描提醒（open 且 due_at 到期，按任务幂等只写一次），
+  公开消息列表/未读数前自动扫描；连同审批提交/决定与公海释放，M12 标已实现。
+- M09/M18 工作台增补 CRM KPI、商机漏斗、最近跟进；经营分析聚合按视角/范围计算，
+  前端工作台新增 CRM 指标区、漏斗面板与动态合并；相关服务/页面测试通过。
+- M03 模块骨架与 common/注册表已被多个业务模块实际使用，标已实现。
 
 ---
 

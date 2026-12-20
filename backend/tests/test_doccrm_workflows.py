@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC
 
 import pytest
 from app.api.deps import UserContext
@@ -28,6 +29,29 @@ def test_notifications_are_user_scoped_and_readable():
     service.mark_read(uid, msg["id"])
     assert service.unread_count(uid) == 0
     assert service.unread_count(uid + "_other") == 0
+
+
+def test_due_crm_task_creates_notification_once():
+    from datetime import datetime, timedelta
+
+    from app.modules.crm import service as crm
+    from app.modules.notifications import service
+
+    user_id = f"due_{uuid.uuid4().hex[:8]}"
+    user = _u(user_id)
+    task = crm.create_record(
+        "tasks",
+        user,
+        {
+            "title": "到期回访",
+            "due_at": datetime.now(UTC) - timedelta(minutes=1),
+        },
+    )
+    first = service.sweep_due_task_notifications()
+    second = service.sweep_due_task_notifications()
+    messages = [m for m in service.list_messages(user_id) if m["type"] == "crm_task_due"]
+    assert first >= 1 and second == 0
+    assert len(messages) == 1 and task["id"] in messages[0]["body"]
 
 
 def test_quote_submit_approval_payment_gate_and_void_keeps_record():
@@ -83,3 +107,16 @@ def test_customer_ops_create_and_list():
     assert ticket["status"] == "open" and ticket["ticket_no"].startswith("ST-")
     page = service.list_records("service_tickets", user, 1, 20)
     assert any(item["id"] == ticket["id"] for item in page.items)
+
+
+def test_business_overview_has_funnel_and_perspective_narrows():
+    from app.modules.analytics import service
+
+    admin = _u("analytics_admin")
+    all_view = service.overview(admin, "all")
+    self_view = service.overview(admin, "self")
+    assert {"customers", "leads_pending", "opportunity_amount", "won_amount"} <= set(
+        all_view["metrics"]
+    )
+    assert isinstance(all_view["funnel"], dict)
+    assert self_view["metrics"]["customers"] <= all_view["metrics"]["customers"]

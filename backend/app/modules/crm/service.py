@@ -354,6 +354,18 @@ def release_to_pool(
             "SUCCESS",
             reason,
         )
+        from app.modules.notifications.service import notify
+
+        for admin_row in conn.execute(
+            "SELECT DISTINCT user_id FROM user_roles WHERE role_id = 'role_admin'",
+        ).fetchall():
+            notify(
+                str(admin_row[0]),
+                type="crm_pool",
+                title=f"公海新增：{current.get('name') or record_id}",
+                body=f"释放原因：{reason}",
+                link="/crm/lifecycle",
+            )
         assert row is not None
         return row
     finally:

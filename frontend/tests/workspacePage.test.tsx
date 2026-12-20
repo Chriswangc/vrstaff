@@ -73,4 +73,16 @@ describe('WorkspacePage', () => {
     expect(await screen.findByText('设备库不可用')).toBeTruthy()
     expect(screen.getByTestId('workspace-equipment-panel').textContent).toContain('这份数据取不到')
   })
+
+  it('展示 CRM KPI、最近跟进与商机漏斗', async () => {
+    api.getWorkspace.mockResolvedValue(payload({ crm: {
+      metrics: { customers: 4, leads_pending: 3, opportunity_amount: 120000, won_amount: 320000 },
+      recent_activities: [{ id: 'a1', subject: '客户回访', type: 'call' }],
+      funnel: { PROPOSAL: { count: 2, amount: 20000 } },
+    } }))
+    render(<AntApp><WorkspacePage /></AntApp>)
+    expect(await screen.findByTestId('workspace-crm-kpis')).toBeTruthy()
+    expect(screen.getByTestId('workspace-funnel-panel').textContent).toContain('PROPOSAL · 2')
+    expect(screen.getByTestId('workspace-activity-panel').textContent).toContain('客户回访')
+  })
 })
