@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App as AntApp } from 'antd'
+import { MemoryRouter } from 'react-router-dom'
 
 const api = vi.hoisted(() => ({ getWorkspace: vi.fn() }))
 vi.mock('../src/api/workspace', () => api)
@@ -43,7 +44,7 @@ afterEach(() => cleanup())
 
 describe('WorkspacePage', () => {
   it('首屏以 all 视角请求并渲染 KPI 与四个面板', async () => {
-    render(<AntApp><WorkspacePage /></AntApp>)
+    render(<MemoryRouter><AntApp><WorkspacePage /></AntApp></MemoryRouter>)
     await waitFor(() => expect(api.getWorkspace).toHaveBeenCalledWith('all'))
     expect(await screen.findByTestId('workspace-kpis')).toBeTruthy()
     expect(screen.getByTestId('workspace-equipment-panel')).toBeTruthy()
@@ -54,7 +55,7 @@ describe('WorkspacePage', () => {
 
   it('切换视角会把 self 发给后端', async () => {
     api.getWorkspace.mockResolvedValue(payload({ perspective: 'self' }))
-    render(<AntApp><WorkspacePage /></AntApp>)
+    render(<MemoryRouter><AntApp><WorkspacePage /></AntApp></MemoryRouter>)
     await screen.findByTestId('workspace-kpis')
     fireEvent.click(screen.getByText('本人'))
     await waitFor(() => expect(api.getWorkspace).toHaveBeenLastCalledWith('self'))
@@ -71,7 +72,7 @@ describe('WorkspacePage', () => {
         crm: { status: 'ok' },
       },
     }))
-    render(<AntApp><WorkspacePage /></AntApp>)
+    render(<MemoryRouter><AntApp><WorkspacePage /></AntApp></MemoryRouter>)
     expect(await screen.findByText('设备库不可用')).toBeTruthy()
     expect(screen.getByTestId('workspace-equipment-panel').textContent).toContain('这份数据取不到')
   })
@@ -87,7 +88,7 @@ describe('WorkspacePage', () => {
         crm: { status: 'error', error: 'CRM 聚合失败' },
       },
     }))
-    render(<AntApp><WorkspacePage /></AntApp>)
+    render(<MemoryRouter><AntApp><WorkspacePage /></AntApp></MemoryRouter>)
     expect(await screen.findByTestId('workspace-funnel-panel')).toBeTruthy()
     const funnel = screen.getByTestId('workspace-funnel-panel').textContent || ''
     expect(funnel).toContain('这份数据取不到')
@@ -100,7 +101,7 @@ describe('WorkspacePage', () => {
       recent_activities: [{ id: 'a1', subject: '客户回访', type: 'call' }],
       funnel: { PROPOSAL: { count: 2, amount: 20000 } },
     } }))
-    render(<AntApp><WorkspacePage /></AntApp>)
+    render(<MemoryRouter><AntApp><WorkspacePage /></AntApp></MemoryRouter>)
     expect(await screen.findByTestId('workspace-crm-kpis')).toBeTruthy()
     expect(screen.getByTestId('workspace-funnel-panel').textContent).toContain('PROPOSAL · 2')
     expect(screen.getByTestId('workspace-activity-panel').textContent).toContain('客户回访')

@@ -222,21 +222,110 @@
   background: var(--bg-app);
 }
 
-/* 页面壳按检查器 SR-6/SR-1: main > section (> .admin-login-wrap); section 正好一屏高 */
 .admin-login-section
 {
   flex: 1;
+  width: 100%;
   min-height: 100dvh;
   display: flex;
   align-items: center;
+  justify-content: center;
+  padding: var(--space-10) var(--space-8);
 }
 
 .admin-login-wrap
 {
   width: 100%;
-  max-width: 1232px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 0 48px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.admin-login-intro
+{
+  min-width: 0;
+  max-width: 540px;
+}
+
+.admin-login-brand-row
+{
+  display: flex;
+  align-items: center;
+}
+
+.admin-login-eyebrow
+{
+  margin: var(--space-10) 0 var(--space-4);
+  color: var(--brand-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.admin-login-title
+{
+  max-width: 520px;
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-display);
+  letter-spacing: 0;
+  line-height: var(--leading-display);
+  text-wrap: balance;
+}
+
+.admin-login-lead
+{
+  max-width: 500px;
+  margin: var(--space-5) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+}
+
+.admin-login-principles
+{
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-10) 0 0;
+  padding: var(--space-5) 0 0;
+  border-top: 1px solid var(--border-default);
+  list-style: none;
+}
+
+.admin-login-principles li
+{
+  display: grid;
+  grid-template-columns: 28px minmax(64px, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.admin-login-principles span
+{
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.admin-login-principles strong
+{
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.admin-login-principles small
+{
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
 }
 
 /* SR-6 容器口径：section 的直接子块必须是唯一 .wrap；SPA 仍需保留自己的宽度规则。 */
@@ -245,28 +334,127 @@
   box-sizing: border-box;
 }
 
-@media (max-width: 768px)
+.admin-login-card
 {
-  .admin-login-wrap
-  {
-    padding: 0 20px;
-  }
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: var(--space-10);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
-/* 焦点环: 键盘焦点必须有肉眼可见的强变化 (检查器 focus-visible ≥ 3:1)。
-   design-taste 聚焦实际 input 节点，因此焦点环必须落在 input 自身；wrapper 只负责
-   隐去 AntD 内描边，避免再叠一圈 outline。 */
-.admin-login-card .ant-input-affix-wrapper:focus-within
+.admin-login-card-head
 {
-  border-color: transparent;
+  margin-bottom: var(--space-7);
+}
+
+.hero-text
+{
+  min-width: 0;
+}
+
+.admin-login-card-kicker
+{
+  display: block;
+  margin-bottom: var(--space-2);
+  color: var(--brand-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.admin-login-field
+{
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.admin-login-label
+{
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: var(--weight-display);
+  line-height: var(--leading-body);
+}
+
+.admin-login-card .ant-input-affix-wrapper
+{
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   box-shadow: none;
 }
 
+.admin-login-card .ant-input-affix-wrapper:hover
+{
+  background: var(--bg-canvas);
+  border-color: var(--brand);
+}
+
+.admin-login-card .ant-input-affix-wrapper:focus-within
+{
+  background: var(--bg-canvas);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+
+.admin-login-card .ant-input-affix-wrapper input.ant-input
+{
+  height: auto;
+  padding: 0;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.admin-login-card .ant-input-affix-wrapper input.ant-input:focus,
 .admin-login-card .ant-input-affix-wrapper input.ant-input:focus-visible
 {
-  outline: 2px solid var(--brand);
-  outline-offset: 1px;
-  border-radius: var(--radius-sm);
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.admin-login-card .ant-input-affix-wrapper .ant-input-prefix
+{
+  margin-inline-end: var(--space-3);
+  color: var(--text-tertiary);
+  font-size: var(--text-md);
+}
+
+.admin-login-card .ant-input-affix-wrapper .ant-input-suffix
+{
+  margin-inline-start: var(--space-2);
+  color: var(--text-tertiary);
+}
+
+.admin-login-card .ant-btn-primary
+{
+  height: 48px;
+  font-size: var(--text-md);
+  font-weight: var(--weight-display);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-login-card .ant-btn-primary:hover
+{
+  background: var(--brand-active);
+}
+
+.admin-login-card .ant-btn-primary:active
+{
+  background: var(--brand-pressed);
 }
 
 .admin-login-card .ant-btn:focus-visible
@@ -275,53 +463,50 @@
   outline-offset: 2px;
 }
 
-/* LoginPage.tsx —— 登录卡（F1: 补 max-width 防溢出 —— 固定 380px 在
-   <412px 视口(手机竖屏/分屏)会横向顶出画布） */
-.admin-login-card
-{
-  /* ⚠️ 宽度必须 width:100% + max-width: 卡片在窄屏能收缩, 否则 390/320 会横向溢出 */
-  width: 100%;
-  max-width: 380px;
-  padding: 40px 28px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-}
-
-/* SR-6：hero 区块的主文案容器；只补最小宽度，不叠加第二层盒模型。 */
-.hero-text
-{
-  min-width: 0;
-}
-
-/* LoginPage.tsx */
-.admin-login-brand-row
-{
-  display: flex;
-  justify-content: flex-start;
-  margin-bottom: 16px;
-}
-
-/* ⭐ S5 design-taste: 每个输入框有**可见 label** (placeholder 不算标签)。 */
-.admin-login-field
-{
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.admin-login-label
-{
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  line-height: var(--leading-body);
-}
-
 .admin-login-status
 {
-  min-height: var(--space-5);
+  min-height: var(--space-4);
   color: var(--text-secondary);
   font-size: var(--text-xs);
+}
+
+@media (max-width: 768px)
+{
+  .admin-login-wrap
+  {
+    max-width: 480px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-10);
+  }
+
+  .admin-login-intro
+  {
+    max-width: none;
+  }
+
+  .admin-login-eyebrow
+  {
+    margin-top: var(--space-6);
+  }
+
+  .admin-login-principles
+  {
+    display: none;
+  }
+
+  .admin-login-section
+  {
+    align-items: flex-start;
+    padding: var(--space-7) var(--space-4);
+  }
+}
+
+@media (max-width: 480px)
+{
+  .admin-login-card
+  {
+    padding: var(--space-7) var(--space-5);
+  }
 }
 
 /* RoleManager.tsx */

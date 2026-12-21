@@ -36,7 +36,7 @@ afterEach(() => {
 })
 
 describe('AppSidebar', () => {
-  it('桌面侧栏显示已授权分组、路径对应条目和当前页高亮', () => {
+  it('桌面侧栏显示已授权业务域、当前域高亮并进入域内首页', () => {
     const onNavigate = vi.fn()
     render(
       <AppSidebar
@@ -49,11 +49,10 @@ describe('AppSidebar', () => {
         onMobileClose={() => {}}
       />,
     )
-    expect(screen.getByTestId('nav-group-ops')).toBeTruthy()
-    expect(screen.getByTestId('nav-devices').getAttribute('aria-current')).toBe('page')
-    expect(screen.queryByTestId('nav-approvals')).toBeNull()
+    expect(screen.getByTestId('nav-domain-equipment').getAttribute('aria-current')).toBe('page')
+    expect(screen.queryByTestId('nav-domain-finance')).toBeNull()
 
-    fireEvent.click(screen.getByTestId('nav-tasks'))
+    fireEvent.click(screen.getByTestId('nav-domain-governance'))
     expect(onNavigate).toHaveBeenCalledWith('tasks')
   })
 
@@ -69,9 +68,9 @@ describe('AppSidebar', () => {
         onMobileClose={() => {}}
       />,
     )
-    const devices = screen.getByTestId('nav-devices')
-    expect(devices.getAttribute('aria-label')).toBe('设备台账')
-    expect(devices.textContent).not.toContain('设备台账')
+    const automation = screen.getByTestId('nav-domain-automation')
+    expect(automation.getAttribute('aria-label')).toBe('知识与自动化')
+    expect(automation.textContent).not.toContain('知识与自动化')
   })
 })
 
@@ -92,7 +91,7 @@ describe('AppLayout', () => {
     fireEvent.click(screen.getByTestId('sidebar-toggle'))
     expect(screen.getByTestId('sidebar-toggle').getAttribute('aria-label')).toBe('展开侧栏')
 
-    fireEvent.click(screen.getByTestId('nav-devices'))
+    fireEvent.click(screen.getByTestId('nav-domain-equipment'))
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/ops/devices'))
     expect(screen.getByTestId('app-header-title').textContent).toBe('设备台账')
   })
@@ -114,7 +113,7 @@ describe('AppLayout', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
 
-    fireEvent.click(screen.getByTestId('nav-tasks'))
+    fireEvent.click(screen.getByTestId('nav-domain-governance'))
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/system/agent-tasks'))
     await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('false'))
     expect(screen.getByTestId('app-header-title').textContent).toBe('智能体任务')

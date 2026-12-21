@@ -38,6 +38,14 @@ const STATE_TONE: Record<string, string> = {
   decommissioned: 'var(--text-tertiary)',
 }
 
+const STATE_LABEL: Record<string, string> = {
+  running: '运行中',
+  fault: '故障',
+  maintenance: '检修中',
+  standby: '待机',
+  decommissioned: '已停用',
+}
+
 export default function DevicesPage() {
   const openDrawer = useDrawerStore((s) => s.open)
   const [rows, setRows] = useState<DeviceRow[]>([])
@@ -195,7 +203,7 @@ export default function DevicesPage() {
                       tone={STATE_TONE[row.state.state] ?? 'var(--text-tertiary)'}
                       variant="dot"
                     >
-                      {row.state.state}
+                      {STATE_LABEL[row.state.state] ?? row.state.state}
                     </SemanticTag>
                   ) : (
                     <span className="ops-muted">无状态记录</span>

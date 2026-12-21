@@ -63,6 +63,12 @@ def test_workspace_aggregates_existing_sources_and_perspective(monkeypatch):
     assert result["equipment"]["by_state"] == {"running": 1, "fault": 1}
     assert [row["task_id"] for row in result["tasks"]["recent"]] == ["t1"]
     assert all(source["status"] == "ok" for source in result["sources"].values())
+    assert result["available_perspectives"] == ["all", "team", "self"]
+    assert result["default_perspective"] == "all"
+    assert result["priorities"][0]["id"] == "alarm:1"
+    assert result["priorities"][0]["target_view"] == "ops-alarms"
+    assert result["domains"]["equipment"]["primary_view"] == "devices"
+    assert all(source["as_of"] for source in result["sources"].values())
 
 
 def test_one_source_failure_does_not_turn_into_zero_or_break_other_panels(monkeypatch):
@@ -91,6 +97,8 @@ def test_one_source_failure_does_not_turn_into_zero_or_break_other_panels(monkey
 
     assert result["sources"]["equipment"]["status"] == "error"
     assert "equipment unavailable" in result["sources"]["equipment"]["error"]
+    assert result["sources"]["equipment"]["error_code"] == "source_unavailable"
+    assert result["sources"]["equipment"]["as_of"]
     assert result["kpis"]["equipment_total"] is None
     assert result["kpis"]["active_tasks"] == 1
     assert result["sources"]["tasks"]["status"] == "ok"

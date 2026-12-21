@@ -12,7 +12,7 @@
 import { useState, FormEvent } from 'react'
 import { Input, Button, Typography, Alert, Space } from 'antd'
 import { LockOutlined, UserOutlined } from '@ant-design/icons'
-import { BrandGlyph } from './BrandMark'
+import { BrandLockup } from './BrandMark'
 import { useAuthStore } from '../stores/auth'
 
 const { Title, Text } = Typography
@@ -64,20 +64,31 @@ export default function LoginPage() {
     <main className="admin-login-page">
       <section className="admin-login-section" aria-label="登录">
         <div className="wrap admin-login-wrap">
+          <div className="admin-login-intro">
+            <div className="admin-login-brand-row">
+              <BrandLockup subtitle="企业运营智能体平台" />
+            </div>
+            <p className="admin-login-eyebrow">工业设备运维 · 客户经营</p>
+            <h1 className="admin-login-title">把运营工作推进到可核验的结果</h1>
+            <p className="admin-login-lead">
+              VRstaff 将设备、客户、审批与审计放在同一套工作台里。每条建议保留依据，每个写动作经过权限、审批与执行复核。
+            </p>
+            <ol className="admin-login-principles">
+              <li><span>01</span><strong>读得到</strong><small>设备、客户与经营数据按权限汇总</small></li>
+              <li><span>02</span><strong>说得清</strong><small>结论附带规则、文档或实时数据来源</small></li>
+              <li><span>03</span><strong>做得到</strong><small>写操作进入审批、执行与结果核对</small></li>
+            </ol>
+          </div>
           <div className="admin-login-card hero-text">
-        <div className="admin-login-brand-row">
-          {/* V 字品牌标记 (放大版) — 唯一出处 BrandMark.tsx。暗色吸光黑体系
-             下保持纯描边, 与 LeftNav 品牌标同源。 */}
-          <BrandGlyph size={52} />
-        </div>
-        <Title level={1} className="fe-typo-login-title">
-          设备运维工作台
-        </Title>
-        <Text className="fe-typo-login-text">
-          {mustChangePassword
-            ? '首次登录 — 请修改密码'
-            : 'VRstaff · 4 层工业 AI 架构，查台账、判机理、走审批开检修工单'}
-        </Text>
+            <div className="admin-login-card-head">
+              <span className="admin-login-card-kicker">组织账号</span>
+              <Title level={2} className="fe-typo-login-title">登录工作台</Title>
+              <Text className="fe-typo-login-text">
+                {mustChangePassword
+                  ? '首次登录，请先设置自己的密码。'
+                  : '登录后查看授权范围内的设备、客户、任务与审批。'}
+              </Text>
+            </div>
 
         {(error || localError) && (
           <Alert
@@ -131,8 +142,9 @@ export default function LoginPage() {
                 loading={submitting || loading}
                 size="large"
                 block
+                autoInsertSpace={false}
               >
-                登录
+                登录工作台
               </Button>
               <div role="status" aria-live="polite" className="admin-login-status">
                 {submitting || loading ? '正在登录…' : ''}
@@ -177,6 +189,7 @@ export default function LoginPage() {
                 loading={submitting}
                 size="large"
                 block
+                autoInsertSpace={false}
               >
                 修改密码并登录
               </Button>
@@ -188,7 +201,7 @@ export default function LoginPage() {
         )}
 
             <Text className="fe-typo-login-note">
-              首次登录请使用系统初始化的管理员账号
+              首次登录请使用管理员提供的初始账号
             </Text>
           </div>
         </div>

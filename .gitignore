@@ -235,3 +235,4 @@ backend/scripts/dev/_probe_*.py
 frontend/.theme-shots/
 # design-taste 的 Chrome 用户目录约 46MB（缓存/历史/凭据面），只留本地供复跑。
 frontend/.taste-skill/chrome-check/
+site/.taste-skill/

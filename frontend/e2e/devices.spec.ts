@@ -25,11 +25,11 @@ test.describe('设备台账', () => {
     await gotoView(page, 'devices')
     await expect(page.getByRole('main').getByRole('heading', { name: '设备台账' })).toBeVisible({ timeout: 20_000 })
 
-    // 种子里的 1 号主循环泵出现在台账里，当前状态 running（来自 ops.device_state）
+    // 种子里的 1 号主循环泵出现在台账里，当前状态显示为中文“运行中”（来自 ops.device_state）
     const row = page.locator('tr').filter({ hasText: 'EQ-0001' }).first()
     await expect(row, '设备台账里没有 EQ-0001 —— 种子没进隔离库?').toBeVisible({ timeout: 20_000 })
     await expect(row).toContainText('1号主循环泵')
-    await expect(row).toContainText('running')
+    await expect(row).toContainText('运行中')
 
     // 点行 → 设备详情抽屉
     await row.click()

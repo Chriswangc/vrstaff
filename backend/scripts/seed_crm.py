@@ -91,16 +91,28 @@ def seed_crm() -> dict[str, int]:
                     now,
                 ),
             )
-        for index in range(1, 9):
+        activity_subjects = [
+            "确认循环泵年度检修窗口",
+            "核对换热器备件报价",
+            "回访空压机运行情况",
+            "沟通年度维保合同续签",
+            "安排冷却塔巡检",
+            "确认首期回款到账",
+            "检查服务工单关闭情况",
+            "准备循环水阀检修方案",
+        ]
+        for index, subject in enumerate(activity_subjects, start=1):
             conn.execute(
                 "INSERT INTO crm.activities (id,customer_id,type,subject,content,occurred_at,owner_user_id,team_id,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                "VALUES (?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT (id) DO UPDATE SET subject = EXCLUDED.subject, "
+                "content = EXCLUDED.content, occurred_at = EXCLUDED.occurred_at",
                 (
                     f"crm_seed_activity_{index}",
                     f"crm_seed_customer_{(index - 1) % 4 + 1}",
                     "call",
-                    f"种子跟进 {index}",
-                    "已沟通设备维保计划",
+                    subject,
+                    "演示记录：已与客户沟通设备维保计划与下一步负责人。",
                     now - timedelta(days=index),
                     owner_id,
                     team_id,

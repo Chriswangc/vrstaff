@@ -1,0 +1,25 @@
+{
+  "captured_at": "2026-12-22",
+  "base_commit": "7ad379f",
+  "source": "working-tree product UI with local synthetic demo data",
+  "capture_script": "frontend/scripts/capture-open-source-screens.mjs",
+  "viewport": { "width": 1440, "height": 900, "device_scale_factor": 1 },
+  "data_command": "cd backend && python scripts/seed_demo.py",
+  "screens": [
+    {
+      "file": "overview.png",
+      "route": "/workspace",
+      "sha256": "f07f2a4f418ec732f25121565153cbc87fcbdac19ce437e39c0c6a3718d7616f"
+    },
+    {
+      "file": "equipment.png",
+      "route": "/ops/devices",
+      "sha256": "c09a0230f30cca5cbfe9f88ebca771c5ad2ec2cc363ab7cb80941d08ae8e2385"
+    },
+    {
+      "file": "customer.png",
+      "route": "/business-overview",
+      "sha256": "d0751c69a4301e95b5427ffeccc32512e68935cbef9335950ce5b6bc48d78fe3"
+    }
+  ]
+}

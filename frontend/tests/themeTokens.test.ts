@@ -200,18 +200,18 @@ describe('强调色身份', () => {
   // ⭐ 2026-12-21 DocCRM 对齐: 主色 = DocCRM brand #1769E0; 动作按钮的 hover/active
   //   取**加深**的 #1458C0 / #104793 (DocCRM 的 --crm-brand-action-*), 不是调色板里
   //   浅一档的 --brand-hover —— 它上面放白字只有 3.5:1。
-  it('tokens.css 主色是 DocCRM 的 #1769E0', () => {
-    expect(tokenIn(ROOT_BLOCK, 'brand')).toMatch(/^#1769E0$/i)
+  it('tokens.css 主色是冷灰工作台的克制蓝 #1F5FCC', () => {
+    expect(tokenIn(ROOT_BLOCK, 'brand')).toMatch(/^#1F5FCC$/i)
   })
 
   it('主色三档: hover 浅一档 (只作图形) / active·pressed 加深 (动作面)', () => {
-    expect(tokenIn(ROOT_BLOCK, 'brand-hover')).toMatch(/^#168CE6$/i)
-    expect(tokenIn(ROOT_BLOCK, 'brand-active')).toMatch(/^#1458C0$/i)
-    expect(tokenIn(ROOT_BLOCK, 'brand-pressed')).toMatch(/^#104793$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-hover')).toMatch(/^#2B78E4$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-active')).toMatch(/^#194EA8$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-pressed')).toMatch(/^#143F87$/i)
     // 链接文字 = 加深档 (DocCRM 的 --td-text-color-link 同款)
-    expect(tokenIn(ROOT_BLOCK, 'brand-text')).toMatch(/^#1458C0$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-text')).toMatch(/^#194EA8$/i)
     // 品牌浅底 (浅底标签 / 选中行 / 菜单激活项): 文字档在它上面 ≥ 5.8:1
-    expect(tokenIn(ROOT_BLOCK, 'brand-light')).toMatch(/^#EDF4FF$/i)
+    expect(tokenIn(ROOT_BLOCK, 'brand-light')).toMatch(/^#EAF1FB$/i)
   })
 
   it('antdTheme 的 colorPrimary 从 token 表派生(单一真相源)', () => {
@@ -240,9 +240,10 @@ describe('强调色身份', () => {
     expect(tokenIn(ROOT_BLOCK, 'danger')).toBe(tokenIn(ROOT_BLOCK, 'risk-warn-text'))
   })
 
-  it('VRstaff 自有强调色不随 DocCRM 对齐改动: Agent 紫 / 检索青', () => {
-    expect(tokenIn(ROOT_BLOCK, 'agent-accent')).toMatch(/^#635B99$/i)
-    expect(tokenIn(ROOT_BLOCK, 'brand-secondary')).toMatch(/^#379392$/i)
+  it('紫色退出主要界面: Agent 与兼容别名统一为检索青', () => {
+    expect(tokenIn(ROOT_BLOCK, 'agent-accent')).toMatch(/^#246B75$/i)
+    expect(tokenIn(ROOT_BLOCK, 'accent-violet')).toBe(tokenIn(ROOT_BLOCK, 'agent-accent'))
+    expect(tokenIn(ROOT_BLOCK, 'brand-secondary')).toMatch(/^#2F8791$/i)
     expect(tokenIn(ROOT_BLOCK, 'accent-cyan')).toBeTruthy()
     // 文字档必须与图形档是**两个值** —— 同值就意味着有人把图形色当文字色用了
     expect(tokenIn(ROOT_BLOCK, 'accent-cyan')).not.toBe(tokenIn(ROOT_BLOCK, 'brand-secondary'))
@@ -308,11 +309,11 @@ describe('单主题四纪律 (tokens.css 文件头声明的)', () => {
     }
   })
 
-  it('纪律 4: 圆角三档 = 标签 5 / 控件 9 / 卡片·面板·弹窗 16 (DocCRM), 没有 xl 档', () => {
-    expect(tokenIn(ROOT_BLOCK, 'radius-xs')).toBe('5px')
-    expect(tokenIn(ROOT_BLOCK, 'radius-sm')).toBe('5px')
-    expect(tokenIn(ROOT_BLOCK, 'radius-md')).toBe('9px')
-    expect(tokenIn(ROOT_BLOCK, 'radius-lg')).toBe('16px')
+  it('纪律 4: 圆角三档 = 标签 4 / 控件 6–8 / 卡片 12, 没有 xl 档', () => {
+    expect(tokenIn(ROOT_BLOCK, 'radius-xs')).toBe('4px')
+    expect(tokenIn(ROOT_BLOCK, 'radius-sm')).toBe('6px')
+    expect(tokenIn(ROOT_BLOCK, 'radius-md')).toBe('8px')
+    expect(tokenIn(ROOT_BLOCK, 'radius-lg')).toBe('12px')
     // 三档就是全部: 谁再加一档 xl, 这条立刻红。
     expect(tokenIn(ROOT_BLOCK, 'radius-xl')).toBeUndefined()
   })

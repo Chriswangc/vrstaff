@@ -7,7 +7,7 @@
 
 import { test, expect, type Page, type ConsoleMessage } from '@playwright/test'
 import { AUTH_STATE_PATH } from './authState'
-import { gotoView, sidebarGroup, type NavView } from './nav'
+import { gotoView, type NavView } from './nav'
 
 test.use({ storageState: AUTH_STATE_PATH })
 
@@ -60,7 +60,7 @@ const ROUTES: Array<{ view: NavView; path: string; title: string }> = [
 ]
 
 test.describe('一致化后的应用外壳', () => {
-  test('五组当前菜单、顶栏与旧外壳清退', async ({ page }) => {
+  test('六域主导航、当前域高亮与旧外壳清退', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveURL(/\/workspace$/)
     await expect(page.getByTestId('workspace-page')).toBeVisible({ timeout: 20_000 })
@@ -68,18 +68,16 @@ test.describe('一致化后的应用外壳', () => {
     await expect(page.getByTestId('app-header-title')).toHaveText('工作台')
 
     for (const [id, title] of [
-      ['home', '工作台'],
-      ['contracts', '合同与回款'],
-      ['knowledge-ai', '文档与智能'],
-      ['ops', '设备运维'],
-      ['semantics', '知识与语义'],
-      ['system', '系统管理'],
+      ['overview', '统一概览'],
+      ['equipment', '设备运维'],
+      ['customer', '客户经营'],
+      ['finance', '合同与回款'],
+      ['automation', '知识与自动化'],
+      ['governance', '治理与系统'],
     ]) {
-      await expect(sidebarGroup(page, id)).toContainText(title)
+      await expect(page.getByTestId('nav-domain-' + id)).toContainText(title)
     }
-    for (const route of ROUTES) {
-      await expect(page.getByTestId(`nav-${route.view}`)).toBeVisible()
-    }
+    await expect(page.getByTestId('nav-domain-overview')).toHaveAttribute('aria-current', 'page')
     await expect(page.getByTestId('notification-bell')).toBeVisible()
     await expect(page.getByRole('button', { name: /账号：/ })).toBeVisible()
 
@@ -98,12 +96,13 @@ test.describe('一致化后的应用外壳', () => {
       await gotoView(page, route.view)
       await expect(page).toHaveURL((url) => url.pathname === route.path)
       await expect(page.getByTestId('app-header-title')).toHaveText(route.title)
-      await expect(page.getByTestId(`nav-${route.view}`)).toHaveAttribute('aria-current', 'page')
+      const active = route.view === 'workspace' ? 'nav-domain-overview' : 'nav-' + route.view
+      await expect(page.getByTestId(active)).toHaveAttribute('aria-current', 'page')
 
       await page.reload()
       await expect(page.getByTestId('app-header-title')).toHaveText(route.title, { timeout: 20_000 })
       await expect(page).toHaveURL((url) => url.pathname === route.path)
-      await expect(page.getByTestId(`nav-${route.view}`)).toHaveAttribute('aria-current', 'page')
+      await expect(page.getByTestId(active)).toHaveAttribute('aria-current', 'page')
     }
 
     expect(faultReport(faults)).toBe('')

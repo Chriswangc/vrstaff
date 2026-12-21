@@ -9,7 +9,7 @@ import { Layout } from 'antd'
 import { useLocation, useNavigate } from 'react-router-dom'
 import AppDrawer from '../components/AppDrawer'
 import AppHeader from '../components/layout/AppHeader'
-import AppSidebar from '../components/layout/AppSidebar'
+import AppSidebar, { AppContextNav } from '../components/layout/AppSidebar'
 import { useNarrowViewport } from '../hooks/useNarrowViewport'
 import { useAuthStore } from '../stores/auth'
 import { useDrawerStore } from '../stores/drawer'
@@ -66,6 +66,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           onMobileClose={() => setMobileOpen(false)}
         />
         <Layout className="fe-layout-fill">
+          <AppContextNav
+            currentView={currentView}
+            permissions={permissions}
+            onNavigate={goToView}
+          />
           <Content
             key={currentView ?? location.pathname}
             className="view-enter fe-content-fill"

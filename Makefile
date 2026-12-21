@@ -49,6 +49,14 @@ logs: ## 跟踪后端日志(参数: logs-frontend / logs-neo4j)
 seed: ## 强制重建知识图谱 + 向量数据 + BM25 索引
 	@bash start.sh seed
 
+.PHONY: demo-seed
+demo-seed: ## 写入幂等的设备运维与客户经营合成演示数据
+	@cd $(BACKEND_DIR) && $(PYTHON) scripts/seed_demo.py
+
+.PHONY: site-build
+site-build: ## 构建不依赖后端的开源站点到 site/dist
+	@node site/build.mjs
+
 # ============================================================
 # 后端开发
 # ============================================================

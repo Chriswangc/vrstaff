@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software" data-site-kind="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="theme-color" content="#f3f5f7">
+  <title>VRstaff — 企业运营智能体平台</title>
+  <meta name="description" content="VRstaff 把工业设备运维与客户经营接入同一套工作台，让读操作保留来源，让写操作经过权限、审批与执行复核。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="VRstaff — 企业运营智能体平台">
+  <meta property="og:description" content="设备运维与客户经营共用一套可审计的智能体执行底座。">
+  <meta property="og:image" content="{{PUBLIC_URL}}/assets/screens/overview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/brand-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/fonts/noto-sans-sc.css">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#product" aria-label="VRstaff 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28"><path d="M4.5 7.5H8.2C11.4 7.5 13.4 10 16 14.1V16M4.5 24.5H8.2C11.4 24.5 13.4 22 16 17.9V16M16 16H21.4"/><circle cx="24.5" cy="16" r="3.1"/><path class="brand-check" d="M23.1 16.1L24.2 17.2L26.1 14.8"/></svg>
+        </span>
+        <span><strong>VRstaff</strong><small>企业运营智能体平台</small></span>
+      </a>
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#surfaces">产品</a>
+        <a href="#evidence">执行证据</a>
+        <a href="#architecture">架构</a>
+        <a href="#run">运行</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="language-link" href="en/index.html" lang="en">EN</a>
+        <a class="source-link" href="{{GITEE_URL}}" target="_blank" rel="noreferrer">Gitee 源码</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="section hero" id="product" data-enter>
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span>开源软件</span> 两条业务主线 · 三处确定性校验</p>
+          <h1>让设备处置与客户经营，落到可核验的动作</h1>
+          <p class="hero-lead">VRstaff 把设备、报警、客户、合同与审批放进同一套工作台。每一条结论保留依据，每一个写操作经过权限、审批与执行复核。</p>
+          <div class="actions">
+            <a class="button button-primary" href="#run">运行本地演示</a>
+            <a class="button button-secondary" href="{{DOCS_URL}}" target="_blank" rel="noreferrer">阅读技术文档</a>
+          </div>
+          <p class="hero-fact"><strong>读操作有来源</strong><span>模型输出、规则判定与业务写操作分别受确定性校验约束。</span></p>
+        </div>
+        <figure class="product-frame" aria-label="VRstaff 统一概览真实界面">
+          <div class="frame-bar" aria-hidden="true">
+            <span class="frame-dots"><i></i><i></i><i></i></span>
+            <span>VRstaff / 统一概览 / 本地演示数据</span>
+            <span>1440 × 900</span>
+          </div>
+          <div class="frame-viewport">
+            <img src="assets/screens/overview.png" width="1440" height="900" alt="VRstaff 统一概览：待处理事项、设备与客户经营指标、任务状态和业务动态" fetchpriority="high">
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section surfaces" id="surfaces">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <div>
+            <p class="section-label">01 / 两条业务主线</p>
+            <h2>同一套工作台，两种运营现场</h2>
+          </div>
+          <p>设备运维与客户经营共享身份、权限、任务、审批和审计。首页只汇总当前账号看得到的数据，取数失败与没有记录分别呈现。</p>
+        </div>
+        <div class="surface-grid">
+          <article class="surface surface-equipment">
+            <figure class="surface-frame">
+              <img src="assets/screens/equipment.png" width="1440" height="900" loading="lazy" alt="设备运维页面：设备台账、运行状态、实时报警与检修入口">
+            </figure>
+            <div class="surface-copy">
+              <p class="surface-index">A / 设备运维</p>
+              <h3>从异常信号到检修闭环</h3>
+              <p>查看设备台账、测点与报警，按本体约束和安全联锁检查动作，再进入工单、审批与执行结果核对。</p>
+              <a href="{{DOCS_URL}}" target="_blank" rel="noreferrer">查看设备与动作设计 <span aria-hidden="true">→</span></a>
+            </div>
+          </article>
+          <article class="surface surface-customer">
+            <figure class="surface-frame">
+              <img src="assets/screens/customer.png" width="1440" height="900" loading="lazy" alt="客户经营经营概览：客户指标、业务进展、商机与回款数据">
+            </figure>
+            <div class="surface-copy">
+              <p class="surface-index">B / 客户经营</p>
+              <h3>把客户进展放回业务上下文</h3>
+              <p>客户、联系人、线索、商机、合同回款与服务交付使用同一套业务记录。AI 工作台引用已有资料，写操作继续走业务审批。</p>
+              <a href="{{DOCS_URL}}" target="_blank" rel="noreferrer">查看客户经营能力 <span aria-hidden="true">→</span></a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section evidence" id="evidence">
+      <div class="wrap evidence-grid">
+        <div class="evidence-copy">
+          <p class="section-label">02 / 执行证据</p>
+          <h2>一次动作，沿着六道记录前进</h2>
+          <p>模型负责理解与提出下一步，领域规则、安全联锁、审批和复核始终在主路径上。选择一个阶段，查看它在系统里留下什么。</p>
+          <div class="stage-list" role="tablist" aria-label="动作执行阶段">
+            <button type="button" role="tab" aria-selected="true" data-stage="signal"><span>01</span><strong>信号</strong></button>
+            <button type="button" role="tab" aria-selected="false" data-stage="ground"><span>02</span><strong>依据</strong></button>
+            <button type="button" role="tab" aria-selected="false" data-stage="guard"><span>03</span><strong>约束</strong></button>
+            <button type="button" role="tab" aria-selected="false" data-stage="approval"><span>04</span><strong>审批</strong></button>
+            <button type="button" role="tab" aria-selected="false" data-stage="execute"><span>05</span><strong>执行</strong></button>
+            <button type="button" role="tab" aria-selected="false" data-stage="verify"><span>06</span><strong>复核</strong></button>
+          </div>
+        </div>
+        <div class="evidence-panel" aria-live="polite">
+          <div class="evidence-panel-head"><span id="evidence-code">01 / signal</span><span class="evidence-state">领域记录</span></div>
+          <p class="evidence-number" id="evidence-number" aria-hidden="true">01</p>
+          <h3 id="evidence-title">先读取现场事实</h3>
+          <p id="evidence-body">设备状态、报警与读数来自工业数据层。界面保留数据时间和来源状态，缺值显示为未知，不写成零。</p>
+          <dl class="evidence-record">
+            <div><dt>记录位置</dt><dd id="evidence-store">eam / scada / ops</dd></div>
+            <div><dt>责任边界</dt><dd id="evidence-owner">事实采集与数据目录</dd></div>
+            <div><dt>可核对结果</dt><dd id="evidence-result">数据来源、更新时间、缺失状态</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="section architecture" id="architecture">
+      <div class="wrap architecture-grid">
+        <div class="architecture-copy">
+          <p class="section-label">03 / 架构边界</p>
+          <h2>能力有边界，改动才有落点</h2>
+          <p>四层依赖只向下。领域包描述对象、约束、机理与工具，产品代码保持领域无关。新增垂直场景时，可以沿同一组接口替换包，而不把术语写进平台层。</p>
+          <a class="text-link" href="{{DOCS_URL}}" target="_blank" rel="noreferrer">阅读架构说明 <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="architecture-map" aria-label="VRstaff 四层架构">
+          <div class="layer-row layer-l4">
+            <span class="layer-code">L4</span>
+            <div><strong>智能体平台</strong><p>内核 · 编排 · ActionBus · 任务与校验</p></div>
+            <span class="layer-tag">决策与执行</span>
+          </div>
+          <div class="layer-arrow" aria-hidden="true"><span>↓ 只依赖下层接口</span></div>
+          <div class="layer-row layer-l3">
+            <span class="layer-code">L3</span>
+            <div><strong>工业知识</strong><p>混合检索 · 知识图谱 · 机理求值</p></div>
+            <span class="layer-tag">解释与引用</span>
+          </div>
+          <div class="layer-arrow" aria-hidden="true"><span>↓</span></div>
+          <div class="layer-row layer-l2">
+            <span class="layer-code">L2</span>
+            <div><strong>工业本体</strong><p>对象 · 约束 · 对齐 · 动作语义</p></div>
+            <span class="layer-tag">语义与规则</span>
+          </div>
+          <div class="layer-arrow" aria-hidden="true"><span>↓</span></div>
+          <div class="layer-row layer-l1">
+            <span class="layer-code">L1</span>
+            <div><strong>工业数据</strong><p>台账 · 状态 · 数据目录 · 安全联锁</p></div>
+            <span class="layer-tag">事实与控制</span>
+          </div>
+          <p class="architecture-rule"><span>唯一出口</span> 答案走 safety，副作用走 ActionBus，任务走状态机，联锁走控制层。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section run" id="run">
+      <div class="wrap">
+        <div class="section-heading split-heading">
+          <div>
+            <p class="section-label">04 / 本地运行</p>
+            <h2>从克隆仓库到看见真实数据</h2>
+          </div>
+          <p>完整演示需要 Python 3.11、Node.js 20、Docker 与模型文件。数据库和前端服务先在本地启动，模型密钥只影响真实对话与部分检索能力。</p>
+        </div>
+        <div class="run-grid">
+          <div class="terminal" aria-label="本地启动命令">
+            <div class="terminal-head"><span>终端</span><span>bash / zsh</span></div>
+            <pre><code><span class="prompt">$</span> git clone {{GITEE_URL}}.git
+<span class="prompt">$</span> cd vrstaff
+<span class="prompt">$</span> cp backend/.env.example backend/.env
+<span class="comment"># 填写 LLM_API_KEY 与 JWT_SECRET_KEY</span>
+<span class="prompt">$</span> bash start.sh
+<span class="result">前端  http://localhost:3100</span>
+<span class="result">API   http://localhost:18000/docs</span></code></pre>
+          </div>
+          <div class="capability-table" role="table" aria-label="能力验证状态">
+            <div class="capability-row capability-head" role="row"><span role="columnheader">能力</span><span role="columnheader">当前条件</span></div>
+            <div class="capability-row" role="row"><span role="cell">确定性动作守门</span><strong role="cell" class="status-ready">已运行</strong></div>
+            <div class="capability-row" role="row"><span role="cell">离线黄金集与机理评测</span><strong role="cell" class="status-ready">已运行</strong></div>
+            <div class="capability-row" role="row"><span role="cell">真实模型评测</span><strong role="cell" class="status-config">需要额外配置</strong></div>
+            <div class="capability-row" role="row"><span role="cell">本地向量检索</span><strong role="cell" class="status-config">需要额外配置</strong></div>
+            <div class="capability-row" role="row"><span role="cell">线上模型档效果</span><strong role="cell" class="status-unverified">尚未验证</strong></div>
+          </div>
+        </div>
+        <div class="run-links">
+          <a class="button button-primary" href="{{DOCS_URL}}" target="_blank" rel="noreferrer">打开运行与验证文档</a>
+          <a class="button button-quiet" href="{{GITEE_URL}}" target="_blank" rel="noreferrer">在 Gitee 查看源码</a>
+          {{GITHUB_RUN_LINK}}
+          <a class="button button-quiet" href="en/index.html" lang="en">English overview</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="closing">
+    <div class="wrap closing-inner">
+      <div>
+        <strong>VRstaff</strong>
+        <p>让企业运营中的判断与动作，都有可以回看的依据。</p>
+      </div>
+      <div class="closing-links">
+        <a href="{{GITEE_URL}}" target="_blank" rel="noreferrer">Gitee</a>
+        {{GITHUB_FOOTER_LINK}}
+        <a href="{{DOCS_URL}}" target="_blank" rel="noreferrer">文档</a>
+        <a href="#main-content">贡献与安全</a>
+      </div>
+      <p class="closing-legal">MIT License · 产品界面来自本地种子数据</p>
+    </div>
+  </footer>
+</body>
+</html>

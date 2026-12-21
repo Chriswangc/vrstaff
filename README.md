@@ -1,217 +1,131 @@
 <div align="center">
 
+<img src="site/assets/brand-mark.svg" width="56" height="56" alt="VRstaff">
+
 # VRstaff
 
-**工业设备运维智能体** · 四层地基（工业数据库 / 工业本体 / 工业知识库 / 工业智能体平台）+ 声明式领域包
+**企业运营智能体平台** · 工业设备运维与客户经营共用一套可核验的执行底座
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![LangGraph 1.x](https://img.shields.io/badge/langgraph-1.x-00C4B3.svg)](https://github.com/langchain-ai/langgraph)
-[![Backend Tests](https://img.shields.io/badge/backend-3920%20passed-success)](./backend/tests)
-[![Frontend Tests](https://img.shields.io/badge/frontend-885%20passed-success)](./frontend/tests)
-[![L0~L5](https://img.shields.io/badge/levels-L0~L5-blueviolet)](./LEARN.md)
-[![TDD](https://img.shields.io/badge/methodology-TDD-red)](./CONTRIBUTING.md)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB.svg)](https://www.python.org/)
+[![React 18](https://img.shields.io/badge/React-18-149ECA.svg)](https://react.dev/)
+[![License MIT](https://img.shields.io/badge/license-MIT-2F6F4E.svg)](LICENSE)
+[![Backend Tests](https://img.shields.io/badge/backend-3920%20passed-2F6F4E.svg)](backend/tests)
+[![Frontend Tests](https://img.shields.io/badge/frontend-885%20passed-2F6F4E.svg)](frontend/tests)
 
-[项目简介](#-项目简介) · [四层地基](#-四层地基) · [快速开始](#-快速开始) · [评测](#-评测) · [架构](#-架构) · [设计系统](#-前端设计系统)
+[源码与议题](https://gitee.com/chris-wanganta/vrstaff) · [English](README.en.md) · [产品概览](#产品概览) · [快速开始](#快速开始) · [验证边界](#验证与边界) · [架构](#架构)
 
 </div>
 
----
+![VRstaff 统一概览：设备运行、客户经营与待处理事项](site/assets/screens/overview.png)
 
-## 📖 项目简介
+## 产品概览
 
-VRstaff 是一个面向**工业设备运维与故障处置**的智能体系统。它把「查台账、看读数、判机理、走审批开检修工单」做成可运行、可验证的闭环，并把架构收敛为**四层地基**：
+VRstaff 面向需要把判断落实到业务动作的团队。设备运维与客户经营是两个并列的业务域，共享身份、权限、任务、审批和审计；业务结论可以引用规则、文档或实时数据，写操作要经过领域规则、安全联锁、审批和执行后复核。
 
-| 层 | 目录 | 职责 |
+| 业务域 | 已有工作台 | 关键闭环 |
 |---|---|---|
-| **L1 工业数据库** | `backend/app/data/` | 模拟多源（`eam` / `scada` / `work_order` / `ops` 四个 PG schema）、数据目录与血缘、设备状态、安全联锁 |
-| **L2 工业本体** | `backend/app/ontology/` | 契约 `ontology.yaml`（对象/关系/约束/动作/状态/对齐/联锁）、纯函数规则引擎、对齐置信与复核、快照与 AO 离线初稿导入 |
-| **L3 工业知识库** | `backend/app/knowledge/` | 文档/图谱/BM25/pgvector 混合检索 + 机理规则（阈值/公式/故障树）+ 本体语义增强 |
-| **L4 工业智能体平台** | `backend/app/agent/` | 3 节点单 agent 内核 + 中心型多智能体（主管 + 专家）+ 动作总线 + 任务 harness + 三处确定性校验 |
+| 工业设备运维 | 设备台账、实时报警、检修工单、本体契约、机理规则 | 现场信号 → 机理与规则依据 → 动作前校验 → 审批 → 执行 → 复核 |
+| 客户经营 | 客户、联系人、线索、商机、跟进、合同回款、交付与服务 | 客户记录 → AI 工作台检索与建议 → 审批 → 业务动作 → 审计 |
 
-- **单一声明式领域包**：`packs/equipment_ops/`（`pack.yaml` + `ontology.yaml` + `mechanism.yaml` + `data/catalog.yaml` + `knowledge/` + `eval/` + `tools/`）。换垂类只改包，零产品代码改动（领域字面量守卫零容忍）。
-- **四层之间依赖方向单向向下**（L4 → L3 → L2 → L1），由 `tests/test_layer_dependency_guard.py` 守着。
-- **`backend` 后端**测试共 后端 3920 条（L0 工业基线 3701 + L1~L5 教学 219），**前端**测试 前端 885 条（数字由 `scripts/dev/readme_test_counts.py` 生成，不手写）。
+平台层保持领域无关。设备对象、约束、机理、知识和工具由声明式领域包提供；当前包是 [equipment_ops](packs/equipment_ops/)，领域字面量由测试禁止写入产品代码。
 
-### 核心能力
+## 一次动作如何保持可核验
 
-- ✅ **确定性判定**：动作前领域闸（契约约束 + 控制层联锁，独立于审批）、答案出口确定性校验、执行后复核（`ops.verification_events`）——「刹车不在模型手里」。
-- ✅ **客户经营闭环**：CRM 七资源主干 + 数据范围/公海、报价合同回款、通用业务审批、客户运营、图谱出箱与统一经营看板；写操作统一审计。
-- ✅ **后台式工作台**：模块化 FastAPI（`app/modules/<domain>/`）+ 页面模板原语 + OpenAPI→TypeScript 生成；知识、系统管理与 CRM 页面统一交互与权限门。
-- ✅ **中心型多智能体**：主管 `ops_lead` 委派诊断 / 检修 / 验收专家（深度上限 1、预算触顶即收敛），每个 agent 复用 3 节点内核与自己的 safety。
-- ✅ **动作总线**：四档风险（READ/WRITE/EXTERNAL/DESTRUCTIVE，缺省最严）+ 幂等键 + 双闸（风险/审批 + 自审批拦截）+ 审计流水；联锁独立于契约与审批。
-- ✅ **任务 harness**：初始化器出计划 → 工作者每步全新上下文 → 验收按标准判定；状态落库可续跑；审批拒绝分叉唯一真相源 `approval_transition`。
-- ✅ **口径冲突显式化**：K vs ℃（`K - 273.15`）与 `M-*` vs `EQ-*`（经 `eam.device_key_map`）两处冲突由对齐映射处理，未复核映射不得画等号（置信度 0.92 × 0.8 = 0.736）。
-- ✅ **混合检索 + 机理**：pgvector + BM25 + Neo4j（RRF → 重排）+ 受控表达式机理求值 + 本体语义增强（扩展词只进 BM25）。
-- ✅ **可观测**：自建 trace（节点/LLM/工具 span 入 PG）、SSE 真流式、`agent` 专家轨迹事件、sources 引用溯源。
-- ✅ **教学线**：L1~L5 渐进课程（`backend/app/learn/`，33 个 vertical slice demos，TDD 实施）。
+| 阶段 | 负责的部分 | 留下的记录 |
+|---|---|---|
+| 读取现场 | L1 工业数据与数据目录 | 数据来源、时间、缺失状态 |
+| 给出依据 | L3 机理规则、混合检索、知识图谱 | 规则编号、引用与证据 |
+| 检查约束 | L2 本体规则、L1 安全联锁 | DENIED / INTERLOCKED 与原因 |
+| 放行副作用 | ActionBus、风险档、幂等键、审批 | 权限、审批与动作审计 |
+| 执行工具 | 随包 MCP 工具与领域动作 | 参数、调用结果、任务动作 |
+| 核对结果 | 执行后确定性校验 | ops.verification_events |
 
----
+模型负责理解与提出下一步。答案只从 safety 出口返回，副作用只从 ActionBus 进入业务系统，任务状态只由状态机推进，安全联锁独立于契约和审批。
 
-## 🧱 四层地基
+## 快速开始
 
-```
-前端 React（工业运维工作台 · 单模块 IA）
-  └─ API（FastAPI 模块）：workspace · crm · approvals · finance · ops/notifications · chat SSE · ontology · documents · graph · admin · traces
-       └─ L4 app/agent：kernel(3 节点: agent → tools → safety) · tools · actions(ActionBus) · tasks(harness) · orchestration · validation(三处)
-       └─ L3 app/knowledge：retrieval(pgvector+BM25+Neo4j) · mechanism(受控表达式/故障树) · ontology_link(本体语义增强)
-       └─ L2 app/ontology：contract/loader(sha256 版本) · rules(纯函数) · alignment(等价闸门) · service(修订+快照) · draft_import(AO 离线初稿)
-       └─ L1 app/data：eam / scada / work_order / ops（单 PostgreSQL 17 的四个 schema）· catalog · state · control(安全联锁)
-```
+前置要求：Python 3.11+、Node.js 20+、Docker。完整本地演示还需要 PostgreSQL 17 + pgvector；Neo4j 用于图谱查询，AO 仅用于离线导入初稿，不随默认服务启动。
 
-**三个「唯一出口」不许混淆**：答案只从 `safety` 出；副作用只从 ActionBus 出；任务状态只从纯函数状态机出；联锁只从 `app/data/control.py` 出。
-
----
-
-## 🚀 快速开始
-
-### 前置要求
-
-- Python 3.11+、Node.js 20+、Docker（PostgreSQL 17 + pgvector、Neo4j 5.x）
-- 浏览器（浏览器级 e2e 用 Playwright）
-
-### 一键启动
-
-```bash
-# 1. 克隆仓库
-git clone <repo> && cd VRstaff
-
-# 2. 配置环境（必须）
+~~~bash
+git clone https://gitee.com/chris-wanganta/vrstaff.git
+cd vrstaff
 cp backend/.env.example backend/.env
-# 至少填写:
-#   LLM_API_KEY=sk-xxx                       # 模型 key（provider 无关，默认 MiniMax-M3）
-#   JWT_SECRET_KEY=<python -c "import secrets;print(secrets.token_urlsafe(32))">
-#   PG_DSN=postgresql://vrstaff:vrstaff@localhost:15432/vrstaff
-#   VRSTAFF_DOMAIN_PACK=packs/equipment_ops
+# 至少设置 JWT_SECRET_KEY；真实模型对话需要 LLM_API_KEY
+bash start.sh
+~~~
 
-# 3. 启动全部（Neo4j + PostgreSQL → 模型下载(首次，约 4.5GB) → 迁移 → seed → 后端 + 前端）
-./start.sh
-#    只灌设备种子（幂等）: cd backend && python scripts/seed_equipment_ops.py
+启动完成后访问：
 
-# 4. 访问
-#    前端: http://localhost:3100
-#    后端 API: http://localhost:18000/docs
-```
+- 工作台：<http://localhost:3100>
+- API 文档：<http://localhost:18000/docs>
 
-> ⚠️ 后端端口是 **18000**（不是 8000）；改完后端代码必须重启 dev 后端（新接口 404 vs 老接口 401 = 旧进程）。
-> `./start.sh ontology` 才启动旁路部署的 AO（Auto Ontology，离线可选）；运行时**只读契约文件，不连 AO**。
+已有数据库上可单独刷新两条主线的合成演示数据：
 
-### 常用命令
+~~~bash
+cd backend
+python scripts/seed_demo.py
+~~~
 
-```bash
-./start.sh stop / status / logs backend
+演示脚本幂等，只用于本地或隔离测试环境。首次启动会创建管理员；生产环境应显式配置初始密码并及时修改。
 
-cd backend && python -m app.main            # 手动后端
-cd frontend && npm run dev                  # 手动前端
-cd frontend && npm run build                # tsc + vite build
+## 验证与边界
 
-cd backend && python -m app.evaluation.runner --suite task     # 动作守门黄金集（14 条）
-cd backend && python scripts/dev/run_pack_golden.py --mode offline   # 包黄金集离线档
-cd backend && python scripts/dev/run_ontology_ablation.py --mode offline  # 本体增强对照（24 题 × 三档）
+能力状态使用三个口径：**已运行**、**需要额外配置**、**尚未验证**。
 
-make test                                   # 后端全量 pytest（tests/）
-make test-e2e-offline                       # E2E 假 LLM 档
-make test-browser-e2e                       # 浏览器级回归（Playwright）
-cd frontend && npm test                     # 前端 vitest 全量
-cd backend && python -m alembic upgrade head  # 迁移（schema 唯一真相源）
-```
-
----
-
-## 📊 评测
-
-| 套件 | 内容 | 入口 |
+| 能力 | 当前状态 | 如何核对 |
 |---|---|---|
-| **包黄金集** | `packs/equipment_ops/eval/golden.yaml` 14 条（含证据编号 / 脱敏 / 转人工落点） | `python scripts/dev/run_pack_golden.py --mode offline` |
-| **动作守门黄金集** | `specs/task-action-golden-set.json` 14 条（G1–G6 闸门，含 `expected_denials`） | `python -m app.evaluation.runner --suite task` |
-| **本体增强对照实验** | 24 题 × 三档（T0 裸表结构 / T1 +字段说明 / T2 +本体语义），确定性评分 | `python scripts/dev/run_ontology_ablation.py --mode offline` |
+| 确定性动作守门、审批拒绝、联锁与执行后复核 | 已运行 | cd backend && python -m app.evaluation.runner --suite task |
+| 包黄金集离线档、机理与本体离线评测 | 已运行 | cd backend && python scripts/dev/run_pack_golden.py --mode offline |
+| 前后端单元、守卫与浏览器回归 | 已运行 | make test-safe、cd frontend && npm test、make test-browser-e2e-safe |
+| 真实模型黄金集与本体对照 | 需要额外配置 | 配置 LLM_API_KEY 后运行真实模型档脚本 |
+| 向量检索与重排 | 需要额外配置 | 下载约 4.5GB 的 BGE-M3 与 reranker 模型；缺失时保留 BM25 并显式降级 |
+| 模型相关指标在真实供应商上的效果 | 尚未验证 | 不以离线桩分数代替模型能力结论；以实际运行报告为准 |
 
-- 报告：`docs/baseline/ontology-ablation.md`（离线档 T0 4/24 → T1 8/24 → T2 24/24，是「上下文门控桩」口径，**不是模型能力结论**；真模型档需 `LLM_API_KEY`，本机未运行 = 未验证）。
-- 守卫与自证红探针总账：`docs/baseline/guard-ledger.md`；实施台账：`docs/baseline/slice1-implementation-status.md`。
+详细入口见 [评测与验证](docs/README.md) 和 [实施台账](docs/baseline/slice1-implementation-status.md)。测试数是生成快照：后端 3920 条（L0 工业基线 3701 + L1~L5 教学 219），前端 885 条。精确值由 scripts.dev.readme_test_counts --write 刷新，不手改。
 
----
+## 架构
 
-## 🏗️ 架构
+~~~text
+前端 React 工作台
+  └─ API（FastAPI 模块化路由）
+       └─ L4 app/agent         内核 3 节点 · 多智能体编排 · ActionBus · 任务 · 三处校验
+       └─ L3 app/knowledge     BM25 + pgvector + 图谱 · 机理求值 · 本体语义增强
+       └─ L2 app/ontology      契约 · 规则 · 对齐 · 快照 · AO 离线初稿导入
+       └─ L1 app/data          设备 / 报警 / 工单 / 状态 · 数据目录 · 安全联锁
+            PostgreSQL 17 + pgvector · Neo4j（可选图谱查询）
+~~~
 
-- 详细架构与为什么 → `docs/architecture.md`
-- 接手指南（不变量 / 命令 / 排查）→ `AGENTS.md`
-- 历史架构 → `docs/archive/`；沉淀的判据与工艺 → `docs/lessons/`
-
-**领域包 `packs/equipment_ops`**：`pack.yaml`（人设 / 欢迎语 / 安规 / `agents:` / `tools.mcp_servers[]` / `ontology.contract` / `mechanism` / `eval`）· `ontology.yaml`（约束 / 动作 / 状态 / 对齐 / 联锁）· `mechanism.yaml`（阈值 / 公式 / 故障树）· `data/catalog.yaml`（目录 + 血缘 + 冲突）· `data/interlocks.yaml` · `knowledge/`（6 篇带证据编号的文档）· `kg/`（图谱种子）· `tools/`（4 个随包 MCP server）。
-
----
+依赖方向只向下，由 [层级依赖守卫](backend/tests/test_layer_dependency_guard.py) 校验。完整设计见 [架构说明](docs/architecture.md) 与 [设计决策](docs/adr/)。
 
 ### 前端设计系统
 
-> ⚠️ 本小节的每一个色值/刻度都与 `frontend/src/styles/tokens.css` **逐字一致**（PRD F-04-a）。
-> 改了 token 忘了改这里 ⇒ `backend/tests/test_readme_frontend_truth_guard.py` 会红。
-
-- **单主题（浅色）**：`tokens.css` 是唯一真相源，`themeTokens.test.ts` 扫描禁值；改色只改 `tokens.css` 再 `npm run gen:tokens`（守卫 `tokensGenSync`）
-- **淡蓝白纸面 + 品牌蓝（DocCRM 对齐）**：页面底 `#F3F7FF` / 容器与卡片 `#FFFFFF` / 凹陷·悬停面 `#EDF2FA` / 发丝边 `#E8EEF8` / 品牌主色 `#1769E0`（动作按钮 hover/active 加深为 `#1458C0` / `#104793`；字体 Noto Sans SC）
-- **圆角三档** `5px / 5px / 9px / 16px`（标签 5 / 控件 9 / 卡片·弹窗 16）；页面留白 `24px 28px`
-- **字号阶梯** `12px / 14px / 16px / 24px / 28px`（KPI 数字 `--text-stat` 是 28px 的角色别名）；行高 1.5（正文）/ 1.3（标题）；动效刻度 `150ms / 200ms / 250ms`
-- **语义色 = TDesign 默认调色板**：图形档 `#2BA471` / `#E37318` / `#D54941`，文字档（`--success` / `--warning` / `--danger`）`#006C45` / `#954500` / `#AD352F`；Agent 紫 `#635B99` / 辅助青 `#379392` 是 VRstaff 自有强调色
-- **URL 路由工作台**：`src/views.ts` 登记页面与权限，`config/navigation.ts` 声明菜单分组，`router/routes.tsx` 懒加载并守卫路由；`AppLayout` 提供 64px 顶栏与 232/64px 侧栏（窄屏 Drawer），顶栏含通知铃铛与用户菜单；`AppDrawer.tsx` 保留非模态详情；演示数据 `DemoBadge` 角标
-- **断点只允许 1350 / 900 / 768 / 480**；间距字面量只落刻度（4 / 8 / 12 / 16 / 20 / 24 / 28 / 36 / 40 / 48 / 60 / 64）或登记例外；类名必须有规则且被用上（`breakpoints` / `uxv6SpacingGuard` / `orphanClassGuard` / `deadCssClassGuard` 守卫）
+- 单一浅色工作台：画布 #F4F6F8、内容面 #FFFFFF、凹陷与悬停面 #EEF2F6、发丝边 #DCE3EA。
+- 品牌蓝 #1F5FCC、动作加深档 #194EA8；绿色、琥珀色与红色只表达状态，Agent 与检索使用青色强调。
+- 页面留白 24px 28px；圆角 4px / 6px / 8px / 12px；字号 12px / 14px / 16px / 24px / 28px，--text-stat 是 28px 指标数字的角色别名。
+- 动效刻度 150ms / 200ms / 250ms；代码、日志与轨迹使用深色阅读面。语义 token 的唯一来源是 [tokens.css](frontend/src/styles/tokens.css)，Ant Design、图表与图谱主题由生成管线消费。
+- 侧栏入口是统一概览、设备运维、客户经营、合同与回款、知识与自动化、治理与系统六个业务域，具体页面由 [navigation.ts](frontend/src/config/navigation.ts) 声明并继续按权限码过滤。
 
 ### 项目结构
 
-```
-VRstaff/
-├── backend/
-│   ├── app/
-│   │   ├── data/                  # ⭐ L1: db / catalog / state / control(安全联锁)
-│   │   ├── ontology/              # ⭐ L2: contract / loader / rules / alignment / service / snapshots / draft_import / client
-│   │   ├── knowledge/             # ⭐ L3: chunking / ingestion / kg / retrieval + mechanism + ontology_link
-│   │   ├── agent/                 # ⭐ L4: kernel(3 节点) / tools / actions / tasks / orchestration / validation
-│   │   ├── packs/                 # 领域包运行时: models / loader / runtime / redaction / storage / docindex
-│   │   ├── api/                   # chat(SSE) / tasks / ontology_contract / operations / documents / graph / extensions / admin / traces
-│   │   ├── storage/               # PG 存储层: pool / tx / ports / dbx / errors / loop
-│   │   ├── observability/         # 自建 trace（节点/LLM/工具 span → agent_traces）
-│   │   ├── evaluation/            # runner / action_guards(G1–G6) / pack_golden / task_metrics
-│   │   ├── learn/                 # L1-L5 教学模块（33 demos）
-│   │   └── utils/                 # LLM 封装 / 嵌入 / 重排 / 限流熔断
-│   ├── alembic/                   # ⭐ schema 唯一真相源（0004_equipment_ops.py）
-│   ├── scripts/dev/               # 探针 / 跑批脚本（run_pack_golden / run_ontology_ablation / probes）
-│   ├── scripts/seed_equipment_ops.py
-│   ├── tests/                     # 3920 tests(L0 3701 + learn_l1..l5 219)
-│   └── tests_e2e/                 # 真实进程 E2E
-├── frontend/
-│   ├── src/                       # React 18 + Ant Design 5 + Zustand + TS + Vite
-│   │   ├── views.ts               # ⭐ 页面路径 / 标题 / 权限登记表
-│   │   ├── config/navigation.ts   # 菜单分组与顺序
-│   │   ├── router/                # 路由绑定 / 权限守卫 / 回跳规则
-│   │   ├── layouts/AppLayout.tsx  # 顶栏 + 侧栏 + 内容 + 全局抽屉
-│   │   ├── components/pages/      # 8 个工作台页面
-│   │   └── styles/tokens.css      # ⭐ 设计系统（唯一真相源）
-│   ├── e2e/                       # ⭐ 浏览器级回归（Playwright + 隔离后端 + 假 LLM）
-│   └── tests/                     # vitest 单测 + 守卫
-├── packs/equipment_ops/           # ⭐ 声明式领域包（pack / ontology / mechanism / data / knowledge / kg / eval / tools）
-├── specs/ design/ docs/           # 规约 / 设计 / 架构与台账文档
-├── docker/ · Makefile · start.sh · start.bat
-```
+~~~text
+backend/
+  app/                   四层平台、业务模块、可观测、评估与教学
+  alembic/               数据库 schema 唯一真相源
+  scripts/seed_demo.py   两条主线的幂等合成演示数据
+  tests/                 # 3920 tests(L0 3701 + learn_l1..l5 219)
+frontend/
+  src/                   React 工作台、统一页面模板与设计 token
+  tests/                 Vitest 单测与样式/权限守卫
+  e2e/                   Playwright 浏览器回归
+packs/equipment_ops/     本体、机理、知识、图谱、评测与 MCP 工具
+site/                    独立开源站点与真实产品截图
+docs/                    架构、ADRs、评测、实施台账与设计记录
+~~~
 
----
+## 参与项目
 
-## 🛠️ 技术栈
-
-| 层级 | 技术 |
-|---|---|
-| LLM | provider 无关（minimax / deepseek / openai / anthropic）；默认 MiniMax-M3 |
-| Embedding / Rerank | BGE-M3 + BGE-reranker-v2-m3（进程内本地推理） |
-| 检索 | pgvector + BM25（rank_bm25 + jieba）+ Neo4j 5.x 图谱（RRF → 重排）+ 机理确定性求值 |
-| Agent 编排 | LangGraph 1.x（3 节点单 agent 内核 + 中心型多智能体委派） |
-| 数据库 | PostgreSQL 17 + pgvector（业务表 + 向量表 + checkpointer + L1 四 schema） |
-| 后端 | Python 3.11 + FastAPI ｜ 前端 | React 18 + Ant Design 5 + Zustand + TS + Vite |
-| 评测 | 包黄金集 + 动作守门黄金集 + 本体增强对照实验 |
-
-## 📚 学习路线
-
-L1–L5 渐进课程见 `LEARN.md`（`backend/app/learn/l{1..5}_*/`），每个 demo 独立可运行：`python -m app.learn.lN_xx_xxx`。
-
-## 🤝 贡献
-
-见 `CONTRIBUTING.md`；改动前请读 `AGENTS.md` 与 `docs/lessons/`（守卫必须配自证红探针）。
-
-## 📜 许可证
-
-MIT License（见 `LICENSE`）。
+- 开发环境、命令与提交要求见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 漏洞与敏感信息请按 [SECURITY.md](SECURITY.md) 私下报告。
+- 使用问题、环境差异和功能建议见 [SUPPORT.md](SUPPORT.md)。
+- 所有参与者遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+- 项目以 [MIT License](LICENSE) 发布；第三方依赖和字体保留各自许可。

@@ -1,13 +1,7 @@
-/**
- * e2e/nav.ts — 浏览器级测试的 URL 导航 helper
- *
- * M05 起菜单由 config/navigation.ts 声明并由 AppSidebar 渲染：条目是 `nav-<view>`，
- * 窄屏从顶栏 `sidebar-toggle` 唤出导航抽屉。
- */
+/** 浏览器回归导航 helper：先进入业务域，再点击域内页面。 */
 
 import { expect, type Page } from '@playwright/test'
 
-/** 与 useNarrowViewport.ts 同值。 */
 export const NARROW_BREAKPOINT = 768
 
 const NAV_VIEWS = [
@@ -29,15 +23,32 @@ const NAV_VIEWS = [
 ] as const
 
 export type NavView = (typeof NAV_VIEWS)[number] | 'retrieval-config'
+type DomainId = 'overview' | 'equipment' | 'customer' | 'finance' | 'automation' | 'governance'
+
+const DOMAIN_BY_VIEW: Record<Exclude<NavView, 'retrieval-config'>, DomainId> = {
+  workspace: 'overview',
+  devices: 'equipment',
+  approvals: 'finance',
+  chat: 'automation',
+  docs: 'automation',
+  graph: 'automation',
+  ontology: 'automation',
+  alignments: 'automation',
+  mechanism: 'automation',
+  'draft-import': 'automation',
+  tasks: 'governance',
+  observability: 'governance',
+  settings: 'governance',
+  extensions: 'governance',
+  admin: 'governance',
+}
 
 async function ensureSidebarOpen(page: Page): Promise<boolean> {
   const viewport = page.viewportSize()
   if (!viewport || viewport.width > NARROW_BREAKPOINT) return false
-
   const toggle = page.getByTestId('sidebar-toggle')
   if (!(await toggle.isVisible().catch(() => false))) return false
   if (await page.getByTestId('app-sidebar').isVisible().catch(() => false)) return true
-
   await toggle.click()
   await page.getByTestId('app-sidebar').waitFor({ state: 'visible', timeout: 10_000 })
   return true
@@ -56,13 +67,29 @@ async function clickWhenReady(page: Page, testId: string, timeout = 30_000): Pro
   await target.click()
 }
 
+async function openView(page: Page, view: Exclude<NavView, 'retrieval-config'>): Promise<void> {
+  if (view === 'workspace') {
+    await clickWhenReady(page, 'nav-domain-overview')
+    return
+  }
+  const item = page.getByTestId('nav-' + view)
+  if (await item.isVisible().catch(() => false)) {
+    await item.click()
+    return
+  }
+  const domain = DOMAIN_BY_VIEW[view]
+  await clickWhenReady(page, 'nav-domain-' + domain)
+  await item.waitFor({ state: 'visible', timeout: 30_000 })
+  await item.click()
+}
+
 export async function openSettings(page: Page): Promise<void> {
-  await clickWhenReady(page, 'nav-settings')
+  await openView(page, 'settings')
   await page.getByTestId('settings-page').waitFor({ state: 'visible', timeout: 30_000 })
 }
 
 export async function gotoChat(page: Page): Promise<void> {
-  await clickWhenReady(page, 'nav-chat')
+  await openView(page, 'chat')
   await page.getByPlaceholder('输入您的问题...').first().waitFor({ state: 'visible', timeout: 30_000 })
 }
 
@@ -73,13 +100,13 @@ export async function gotoView(page: Page, view: NavView): Promise<void> {
     return
   }
   if (!(NAV_VIEWS as readonly string[]).includes(view)) {
-    throw new Error(`gotoView: 未知视图 ${String(view)}`)
+    throw new Error('gotoView: 未知视图 ' + String(view))
   }
-  await clickWhenReady(page, `nav-${view}`)
+  await openView(page, view)
 }
 
 export function sidebarGroup(page: Page, id: string) {
-  return page.getByTestId(`nav-group-${id}`)
+  return page.getByTestId('nav-group-' + id)
 }
 
 export async function expectActiveUrl(page: Page, path: string): Promise<void> {

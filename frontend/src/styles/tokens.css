@@ -50,36 +50,36 @@
      --brand-hover (#168CE6) 是调色板里**浅一档**, 白底只有 3.5:1 ⇒ 只作图形
      (边框 / 图标 / 滑轨的悬停); 带文字的动作面 hover / active 走**加深**的
      --brand-active / --brand-pressed (对应 DocCRM 的 --crm-brand-action-*)。 */
-  --brand: #1769E0;
-  --brand-hover: #168CE6;
-  --brand-active: #1458C0;
-  --brand-pressed: #104793;
-  --brand-soft: rgba(23, 105, 224, 0.08);
-  --brand-soft-hover: rgba(23, 105, 224, 0.14);
+  --brand: #1F5FCC;
+  --brand-hover: #2B78E4;
+  --brand-active: #194EA8;
+  --brand-pressed: #143F87;
+  --brand-soft: rgba(31, 95, 204, 0.08);
+  --brand-soft-hover: rgba(31, 95, 204, 0.14);
   /* 品牌浅底 (DocCRM --td-brand-color-light): 浅底标签、选中行、菜单激活项 */
-  --brand-light: #EDF4FF;
+  --brand-light: #EAF1FB;
   /* 链接 / 激活态文字: 同色相加深一档 (各表面 ≥ 5.8:1) */
-  --brand-text: #1458C0;
-  --brand-ring: rgba(23, 105, 224, 0.28);
+  --brand-text: #194EA8;
+  --brand-ring: rgba(31, 95, 204, 0.28);
 
   /* ---------- 辅助色 1: 知识检索 浅青 #379392 ----------
      ⚠️ #379392 在白底 ≈2.9:1 —— 只作图形/大字/soft 底,
         **禁止作小字文字色** (tokenContrast 守卫钉死)。
         需要文字语义的场合用同色相加深的 --accent-cyan (≥4.5:1)。 */
-  --brand-secondary: #379392;
+  --brand-secondary: #2F8791;
   /* 弱色底从 --brand-secondary 派生 (color-mix), 改主色只改一处。 */
   --brand-secondary-soft: color-mix(in srgb, var(--brand-secondary) 12%, transparent);
 
   /* ---------- 辅助色 2: Agent 数字员工 淡靛紫 #635B99 ----------
      白底 ≈6.0:1, 图形/文字两用均可。区分六类岗位员工的身份色。 */
-  --agent-accent: #635B99;
-  --agent-accent-soft: rgba(99, 91, 153, 0.12);
+  --agent-accent: #246B75;
+  --agent-accent-soft: rgba(36, 107, 117, 0.12);
 
   /* ---------- 辅助强调 (theme/semantic.ts 消费) ----------
      cyan: 图谱实体徽标/检索来源的文字档浅青; violet 保留为兼容别名
      (值同 --agent-accent, 新代码请用 --agent-accent)。 */
-  --accent-cyan: #2F7A85;
-  --accent-violet: #635B99;
+  --accent-cyan: #246B75;
+  --accent-violet: #246B75;
 
   /* ---------- 语义色: 风险四级 + 状态 (TDesign 默认调色板) ----------
      图形档 = TDesign -5 (白底 3.1~4.3:1, 只作状态点/描边/徽标底);
@@ -100,11 +100,11 @@
                   它**不能再深**
      --bg-active= 按压面 (#E3ECFA)
      ⚠️ 卡片面请用 --bg-canvas (白) —— --bg-subtle 是淡蓝的, 不是白色。 */
-  --bg-app: #F3F7FF;
+  --bg-app: #F4F6F8;
   --bg-canvas: #FFFFFF;
-  --bg-subtle: #F7FAFF;
-  --bg-hover: #EDF2FA;
-  --bg-active: #E3ECFA;
+  --bg-subtle: #F8FAFC;
+  --bg-hover: #EEF2F6;
+  --bg-active: #E2E8F0;
   --bg-overlay: rgba(13, 23, 34, 0.45);
   --bg-glass: rgba(255, 255, 255, 0.92);
   /* 浅色主题下唯一需要"深面"的场合: 工具提示 / 反色提示条。 */
@@ -116,11 +116,11 @@
      (白底 5.5:1 / 凹陷面 4.8:1), 第三档 #5E6E84 (5.1:1 / 4.6:1);
      禁用 / 占位落 --text-disabled (WCAG 豁免)。
      ⚠️ --text-tertiary 是全站 AA 地板 (≥4.5:1), 不得再降。 */
-  --text-primary: #1D2939;
-  --text-secondary: #5B6B82;
-  --text-tertiary: #5E6E84;
+  --text-primary: #18212B;
+  --text-secondary: #526170;
+  --text-tertiary: #566574;
   /* Tag 默认文字色等"高对比中性"场合。保持字面量 (cssToken 消费方)。 */
-  --text-high: #1D2939;
+  --text-high: #18212B;
   --text-disabled: #9AA7B8;
   --text-inverse: #FFFFFF;
   --text-link: var(--brand-text);
@@ -129,9 +129,9 @@
      subtle  分隔线 / 表格内线 (最淡)
      default 发丝边: 卡片 / 弹窗 / 抽屉的 1px 描边
      strong  控件描边 (输入框 / 默认按钮) —— 比 default 深一档, 控件边界才看得见 */
-  --border-subtle: #F0F4FA;
-  --border-default: #E8EEF8;
-  --border-strong: #C9D6E8;
+  --border-subtle: #E8EDF2;
+  --border-default: #DCE3EA;
+  --border-strong: #BFCAD6;
   --border-focus: var(--brand);
 
   /* ---------- 状态色 (文字档; 图形用 --risk-*) ---------- */
@@ -204,10 +204,10 @@
      5 标签·小徽章 / 9 控件 (按钮·输入框·分段器) / 16 卡片·面板·弹窗·抽屉。
      --radius-full 只给**功能正圆** (滚动条滑块); 胶囊形容器不许用它 ——
      满屏胶囊是界面"模板味"的来源。 */
-  --radius-xs: 5px;
-  --radius-sm: 5px;
-  --radius-md: 9px;
-  --radius-lg: 16px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --radius-full: 9999px;
 
   /* ---------- 投影: 2px 量级的贴合阴影 ----------
@@ -254,9 +254,9 @@
         chart-1 是冷灰蓝的图表主档, 排在最前。 */
   --chart-1: #35637B;
   --chart-2: #318C8B;
-  --chart-3: #635B99;
+  --chart-3: #4B6B8A;
   --chart-4: #5B6472;
-  --chart-5: #8C3E7A;
+  --chart-5: #7B5D45;
   --chart-6: #047857;
   --chart-7: #B45309;
   --chart-8: #BE123C;
@@ -317,13 +317,9 @@
   /* ---------- Vibrancy 材质 (外壳的半透明面板) ----------
      ⚠️ 以下材质只给**结构性面板** (顶栏 / 左栏 / 浮层), 不给小控件。
         新外壳 (DocCRM 对齐的 AppLayout) 落地后随旧 shell.css 一起退役。 */
-  --vibrancy-glass: #FAFBF9;
-  --vibrancy-raised: rgba(255, 255, 255, 0.88);
-  --vibrancy-blur: 0px;
-  --vibrancy-saturate: 165%;
+  --vibrancy-glass: #F8FAFC;
   --vibrancy-edge-light: rgba(255, 255, 255, 0.9);
   --vibrancy-edge-dark: rgba(16, 24, 40, 0.1);
-  --vibrancy-hairline: rgba(255, 255, 255, 0.14);
   --vibrancy-ease: cubic-bezier(0, 0, 0.2, 1);
 
   color-scheme: light;

@@ -52,7 +52,7 @@ describe('DevicesPage · 设备台账', () => {
     expect(await screen.findByText('1 号循环水泵')).toBeTruthy()
     expect(screen.getAllByText('EQ-0001').length).toBeGreaterThan(0)
     expect(screen.getByText('一车间')).toBeTruthy()
-    expect(screen.getByText('running')).toBeTruthy()
+    expect(screen.getByText('运行中')).toBeTruthy()
   })
 
   it('点击行 → 打开设备详情抽屉 (kind=device, assetNo)', async () => {

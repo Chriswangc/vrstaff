@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-type="software" data-site-kind="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="theme-color" content="#f3f5f7">
+  <title>VRstaff — Enterprise Operations Agent Platform</title>
+  <meta name="description" content="VRstaff connects industrial equipment operations and customer operations in one auditable workspace.">
+  <meta property="og:title" content="VRstaff — Enterprise Operations Agent Platform">
+  <meta property="og:description" content="Two operating domains, one verifiable execution layer.">
+  <meta property="og:image" content="{{PUBLIC_URL}}/assets/screens/overview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../assets/brand-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/fonts/noto-sans-sc.css">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="en-page">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../index.html" aria-label="VRstaff home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28"><path d="M4.5 7.5H8.2C11.4 7.5 13.4 10 16 14.1V16M4.5 24.5H8.2C11.4 24.5 13.4 22 16 17.9V16M16 16H21.4"/><circle cx="24.5" cy="16" r="3.1"/><path class="brand-check" d="M23.1 16.1L24.2 17.2L26.1 14.8"/></svg>
+        </span>
+        <span><strong>VRstaff</strong><small>Enterprise operations agents</small></span>
+      </a>
+      <nav class="nav-links" aria-label="Page navigation">
+        <a href="#surfaces">Product</a><a href="#evidence">Evidence</a><a href="#run">Run</a>
+      </nav>
+      <div class="nav-actions"><a class="language-link" href="../index.html" lang="zh-CN">中文</a><a class="source-link" href="{{GITEE_URL}}" target="_blank" rel="noreferrer">Gitee source</a></div>
+    </div>
+  </header>
+  <main id="main-content">
+    <section class="section hero" id="product" data-enter>
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span>Open source</span> Two operating domains · Three validation boundaries</p>
+          <h1>Turn operational decisions into verifiable action.</h1>
+          <p class="hero-lead">VRstaff brings equipment, alarms, customers, contracts and approvals into one workspace. Answers retain their sources. Write actions pass permissions, approval and post-execution checks.</p>
+          <div class="actions"><a class="button button-primary" href="#run">Run locally</a><a class="button button-secondary" href="{{DOCS_URL}}" target="_blank" rel="noreferrer">Read the docs</a></div>
+          <p class="hero-fact"><strong>Sources for reads</strong><span>Model output, deterministic rules and business writes have separate validation boundaries.</span></p>
+        </div>
+        <figure class="product-frame" aria-label="The VRstaff unified workspace">
+          <div class="frame-bar" aria-hidden="true"><span class="frame-dots"><i></i><i></i><i></i></span><span>VRstaff / Overview / local demo data</span><span>1440 × 900</span></div>
+          <div class="frame-viewport"><img src="../assets/screens/overview.png" width="1440" height="900" alt="VRstaff overview with priorities, equipment and customer metrics"></div>
+        </figure>
+      </div>
+    </section>
+    <section class="section surfaces" id="surfaces">
+      <div class="wrap">
+        <div class="section-heading split-heading"><div><p class="section-label">01 / Two operating domains</p><h2>One workspace, two operational surfaces</h2></div><p>Equipment operations and customer operations share identity, permissions, tasks, approvals and audit. The overview only aggregates data visible to the signed-in account.</p></div>
+        <div class="surface-grid">
+          <article class="surface surface-equipment"><figure class="surface-frame"><img src="../assets/screens/equipment.png" width="1440" height="900" loading="lazy" alt="Equipment operations page with asset status, alarms and work orders"></figure><div class="surface-copy"><p class="surface-index">A / Equipment operations</p><h3>From signal to a closed maintenance loop</h3><p>Inspect assets, alarms and readings. Check ontology constraints and safety interlocks before a work order enters approval and execution verification.</p></div></article>
+          <article class="surface surface-customer"><figure class="surface-frame"><img src="../assets/screens/customer.png" width="1440" height="900" loading="lazy" alt="Customer operations overview with customers, opportunities and revenue"></figure><div class="surface-copy"><p class="surface-index">B / Customer operations</p><h3>Keep customer progress in business context</h3><p>Customers, contacts, leads, opportunities, contracts, payments and delivery share one record system. Agent actions continue through business approval.</p></div></article>
+        </div>
+      </div>
+    </section>
+    <section class="section evidence" id="evidence">
+      <div class="wrap evidence-grid">
+        <div class="evidence-copy"><p class="section-label">02 / Execution evidence</p><h2>Six checkpoints for one action</h2><p>The model interprets the request and proposes a next step. Domain constraints, safety interlocks, approval and verification remain on the main path.</p><ol class="evidence-list"><li><span>01</span><strong>Signal</strong><p>Asset state, alarms and readings from the industrial data layer.</p></li><li><span>02</span><strong>Ground</strong><p>Mechanism rules, documents and graph evidence.</p></li><li><span>03</span><strong>Guard</strong><p>Ontology constraints and independent safety interlocks.</p></li><li><span>04</span><strong>Approve</strong><p>Risk levels, idempotency and the approval gate in ActionBus.</p></li><li><span>05</span><strong>Execute</strong><p>Write tools stay behind the action boundary.</p></li><li><span>06</span><strong>Verify</strong><p>Observed effects are compared with expectations in verification events.</p></li></ol></div>
+        <div class="evidence-panel en-panel"><div class="evidence-panel-head"><span>verification_events</span><span class="evidence-state">domain record</span></div><p class="evidence-number" aria-hidden="true">06</p><h3>Expected and observed effects stay comparable</h3><p>A completed tool call is not the final result. Post-execution checks compare recorded effects with the actual state, and mismatches move the task to a failed state.</p><dl class="evidence-record"><div><dt>Boundary</dt><dd>post_check</dd></div><div><dt>Record</dt><dd>ops.verification_events</dd></div><div><dt>Result</dt><dd>verified or escalated</dd></div></dl></div>
+      </div>
+    </section>
+    <section class="section run" id="run">
+      <div class="wrap">
+        <div class="section-heading split-heading"><div><p class="section-label">03 / Run locally</p><h2>Start with the repository and seeded data</h2></div><p>The full demo uses Python 3.11, Node.js 20, Docker, PostgreSQL and model files. Database and frontend services run locally; model credentials only affect live conversations and model-backed retrieval.</p></div>
+        <div class="run-grid">
+          <div class="terminal" aria-label="Local setup commands"><div class="terminal-head"><span>Terminal</span><span>bash / zsh</span></div><pre><code><span class="prompt">$</span> git clone {{GITEE_URL}}.git
+<span class="prompt">$</span> cd vrstaff
+<span class="prompt">$</span> cp backend/.env.example backend/.env
+<span class="comment"># set LLM_API_KEY and JWT_SECRET_KEY</span>
+<span class="prompt">$</span> bash start.sh
+<span class="result">web  http://localhost:3100</span>
+<span class="result">api  http://localhost:18000/docs</span></code></pre></div>
+          <div class="capability-table" role="table" aria-label="Verification status"><div class="capability-row capability-head" role="row"><span role="columnheader">Capability</span><span role="columnheader">Current condition</span></div><div class="capability-row" role="row"><span role="cell">Deterministic action guards</span><strong role="cell" class="status-ready">Exercised</strong></div><div class="capability-row" role="row"><span role="cell">Offline evaluation sets</span><strong role="cell" class="status-ready">Exercised</strong></div><div class="capability-row" role="row"><span role="cell">Live model evaluation</span><strong role="cell" class="status-config">Additional setup</strong></div><div class="capability-row" role="row"><span role="cell">Model-backed effect quality</span><strong role="cell" class="status-unverified">Not yet verified</strong></div></div>
+        </div>
+        <div class="run-links"><a class="button button-primary" href="{{DOCS_URL}}" target="_blank" rel="noreferrer">Read setup and verification docs</a><a class="button button-quiet" href="{{GITEE_URL}}" target="_blank" rel="noreferrer">View source on Gitee</a>{{GITHUB_RUN_LINK}}<a class="button button-quiet" href="../index.html" lang="zh-CN">中文主页</a></div>
+      </div>
+    </section>
+  </main>
+  <footer class="closing"><div class="wrap closing-inner"><div><strong>VRstaff</strong><p>Evidence for decisions. Verification for actions.</p></div><div class="closing-links"><a href="{{GITEE_URL}}" target="_blank" rel="noreferrer">Gitee</a>{{GITHUB_FOOTER_LINK}}<a href="{{DOCS_URL}}" target="_blank" rel="noreferrer">Documentation</a></div><p class="closing-legal">MIT License · Interface captured from seeded local data</p></div></footer>
+</body>
+</html>

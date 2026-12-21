@@ -16,10 +16,7 @@
   gap: var(--space-3);
   height: 100%;
   padding: 0 var(--space-5);
-  background: var(--vibrancy-raised);
-  box-shadow: inset 0 1px 0 var(--vibrancy-hairline);
-  backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
-  -webkit-backdrop-filter: blur(var(--vibrancy-blur)) saturate(var(--vibrancy-saturate));
+  background: var(--bg-canvas);
 }
 
 .app-header-toggle {
@@ -124,26 +121,66 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-4);
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: var(--space-3) var(--space-2);
+  padding: var(--space-4) var(--space-3) var(--space-5);
 }
 
-.app-sidebar-group {
+.app-sidebar-brand {
+  padding: var(--space-1) var(--space-2) var(--space-5);
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.brand-lockup-compact {
+  gap: 0;
+}
+
+.brand-lockup-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  background: var(--brand-light);
+  color: var(--brand-text);
+}
+
+.brand-lockup-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: var(--leading-display);
+}
+
+.brand-lockup-name {
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.brand-lockup-subtitle {
+  margin-top: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.app-domain-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-}
-
-.app-sidebar-group-title {
-  margin: var(--space-2) var(--space-2) var(--space-1);
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: var(--leading-body);
-  letter-spacing: 0.02em;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .app-sidebar-item {
@@ -151,7 +188,7 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius-md);
@@ -173,7 +210,8 @@
 .app-sidebar-item-active {
   background: var(--brand-light);
   color: var(--brand-text);
-  font-weight: 500;
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--brand);
 }
 
 .app-sidebar-item-active:hover {
@@ -201,6 +239,83 @@
 .app-sidebar.ant-layout-sider-collapsed .app-sidebar-item {
   justify-content: center;
   padding: 0;
+}
+
+.app-sidebar.ant-layout-sider-collapsed .app-sidebar-brand {
+  display: flex;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.app-sidebar-footnote {
+  margin: auto 0 0;
+  padding: var(--space-4) var(--space-2) 0;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
+/* 当前业务域内的二级导航。桌面横排，窄屏横向滚动，页面内容仍占满可用宽度。 */
+.app-context-nav {
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+}
+
+.app-context-track {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-5);
+  width: max-content;
+  min-width: 100%;
+  padding: 0 var(--space-6);
+}
+
+.app-context-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.app-context-group + .app-context-group {
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.app-context-group-label {
+  margin-right: var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.app-context-item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-base);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--vibrancy-ease),
+              border-color var(--motion-fast) var(--vibrancy-ease);
+}
+
+.app-context-item:hover {
+  color: var(--text-primary);
+}
+
+.app-context-item-active {
+  border-bottom-color: var(--brand);
+  color: var(--brand-text);
+  font-weight: 600;
 }
 
 .app-sidebar-mobile .ant-drawer-body {
@@ -296,8 +411,32 @@
     padding: 0 var(--space-3);
   }
 
+  .app-header-toggle,
+  .app-notification-bell {
+    width: 44px;
+    height: 44px;
+  }
+
   .app-header-separator {
     display: none;
+  }
+
+  .app-context-track {
+    gap: var(--space-4);
+    padding: 0 var(--space-4);
+  }
+
+  .app-context-group + .app-context-group {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .app-context-group-label {
+    display: none;
+  }
+
+  .app-sidebar-item {
+    min-height: 44px;
   }
 }
 
