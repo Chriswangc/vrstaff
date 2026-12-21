@@ -55,11 +55,14 @@ const BASE_URL = '/api'
  */
 export class ApiError extends Error {
   readonly status: number
+  /** 结构化 detail (新模块的 `{code, message, hint}`); 旧接口为 undefined。 */
+  readonly detail?: unknown
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, detail?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -103,7 +106,16 @@ export async function request<T>(url: string, options: RequestInit = {}): Promis
   const res = await fetchWithAuthRefresh(url, options)
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: '网络错误' }))
-    throw new ApiError(err.detail || `请求失败 (${res.status})`, res.status)
+    // ⭐ 2026-12-21 评审修复: 新模块错误形状是 `{detail: {code, message, hint}}`;
+    //   直接 new ApiError(对象) 会渲染成 "[object Object]"。取 message, 保留原对象作 cause。
+    const detail: unknown = err?.detail
+    const message =
+      typeof detail === 'string'
+        ? detail
+        : detail && typeof detail === 'object' && 'message' in detail
+          ? String((detail as { message?: unknown }).message || `请求失败 (${res.status})`)
+          : `请求失败 (${res.status})`
+    throw new ApiError(message, res.status, typeof detail === 'object' ? detail : undefined)
   }
   // 204 No Content
   if (res.status === 204) return undefined as T
@@ -140,7 +152,24 @@ function withAuth(options: RequestInit, isAuthFree = false): RequestInit {
   return { ...options, headers }
 }
 
-async function tryRefresh(): Promise<boolean> {
+/**
+ * ⭐ 2026-12-21 评审修复: 401 刷新**单飞**。
+ *   后端 refresh 已改为轮换 + 重用检测: 同一旧 refresh 并发用两次, 第二次会被判
+ *   重用并吊销整个令牌族 ⇒ 首屏多个并发请求同时 401 会把用户直接踢下线。
+ *   这里让并发 401 共享同一个刷新 Promise, 只发一次 /auth/refresh。
+ */
+let refreshInFlight: Promise<boolean> | null = null
+
+function tryRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = doRefresh().finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+async function doRefresh(): Promise<boolean> {
   const refresh = getRefreshToken()
   if (!refresh) return false
   try {

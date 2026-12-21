@@ -1490,7 +1490,8 @@ def main() -> int:
         (
             r"[M05] 页面权限守卫失效(无权限仍渲染受保护内容)",
             BACKEND_ROOT.parent / "frontend" / "src" / "router" / "PermissionRoute.tsx",
-            r"^  if \(!canSee\(view, permissions\)\) return <Navigate to=\{landingPath\(\)\} replace />$",
+            # ⭐ 2026-12-21 评审修复换锚: 守卫行改为按 allowed 判定 (支持 admin 页签级权限覆盖)。
+            r"^  if \(!allowed\) return <Navigate to=\{landingPath\(\)\} replace />$",
             r"  if (false) return <Navigate to={landingPath()} replace />  // 变异: 权限守卫失效",
             ["tests/routerGuards.test.tsx"],
         ),
@@ -6233,11 +6234,10 @@ def _now() -> datetime:
         (
             r"[8-F] G-1: API 错误不再带状态码(前端分不出 403 与 500)",
             BACKEND_ROOT.parent / "frontend" / "src" / "api" / "client.ts",
-            # ⚠️ 锚点含中文串「请求失败」—— 只命中 request(), 不命中 login()
-            #   (两处都是 `throw new ApiError(err.detail || ...)`)。
-            #   ⚠️ 该文件是 **CRLF** ⇒ 锚点不带行尾, 无需 \r?。
-            r"throw new ApiError\(err\.detail \|\| `请求失败 \(\$\{res\.status\}\)`, res\.status\)",
-            r"throw new Error(err.detail || `请求失败 (${res.status})`)",
+            # ⭐ 2026-12-21 评审修复换锚: request() 改为从结构化 detail 取 message,
+            #   抛错行带 status 与 detail (对象 detail 不再渲染成 [object Object])。
+            r"throw new ApiError\(message, res\.status, typeof detail === 'object' \? detail : undefined\)",
+            r"throw new Error(message)",
             ["tests/approvalPermissionBoundary.test.tsx"],
         ),
         (
@@ -7154,10 +7154,11 @@ def _now() -> datetime:
         ),
         (
             # ⭐ 前端: 视图门控改回按**角色名** ⇒ 与后端的权限码口径脱节。
+            #   ⭐ 2026-12-21 评审修复换锚: 管理页菜单改为三个页签权限码的「任一」。
             r"[8-O] 视图门控改回按角色名(与后端权限码口径脱节)",
             BACKEND_ROOT.parent / "frontend" / "src" / "views.ts",
-            r"^([ \t]+)requiresPermission: 'role:manage',$",
-            r"\1requiresPermission: 'admin',  // 变异: 改回按角色名门控",
+            r"^([ \t]+)anyPermissions: \['user:manage', 'team:manage', 'role:manage'\],$",
+            r"\1anyPermissions: ['admin'],  // 变异: 改回按角色名门控",
             ["tests/permissionVisibility.test.tsx"],
         ),
         (
@@ -8151,7 +8152,8 @@ def _now() -> datetime:
         (
             r"[8-T] 运行时数据表不再接管空态(图谱节点表落回 antd 暂无数据)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ExtraPages.tsx",
-            r"locale=\{\{ emptyText: '输入中心节点后查询' \}\}",
+            # ⭐ 2026-12-21 评审修复换锚: 空态改为按 fetchPhase 三态 (取不到 ≠ 没有)。
+            r"locale=\{\{ emptyText: phase === 'error' \? <FetchNotice phase=\"error\" error=\{error\} compact /> : '输入中心节点后查询' \}\}",
             "locale={{}}",
             ["tests/fetchState.test.tsx"],
         ),

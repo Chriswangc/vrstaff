@@ -11,7 +11,7 @@ from app.api.deps import UserContext
 from app.modules.common.errors import ApiError
 from app.modules.common.pagination import Page
 from app.modules.logging.audit import audit
-from app.modules.rbac.data_scope import apply_scope, resolve_scopes
+from app.modules.rbac.data_scope import apply_scope, assert_can_access, resolve_scopes
 from app.storage import dbx
 
 FIELDS = {
@@ -159,6 +159,9 @@ def create_ticket_work_order(ticket_id: str, user: UserContext) -> dict[str, Any
         ticket = _dict("service_tickets", row)
     finally:
         conn.close()
+    # ⭐ 2026-12-21 评审修复: 服务工单是带 owner 的 crm 表, 发起检修工单是写操作,
+    #   必须先过数据范围的写断言 (不能凭 id 改写他人/他团队工单)。
+    assert_can_access(user, "ops.ticket", "write", ticket)
     if not ticket.get("asset_no"):
         raise ApiError(422, "ops.ticket.asset_required", "服务工单未关联设备")
     import importlib.util

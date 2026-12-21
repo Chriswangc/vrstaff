@@ -27,9 +27,12 @@ for _kind, _singular in (("quotes", "quote"), ("contracts", "contract"), ("payme
             page: int = Query(default=1, ge=1),
             page_size: int = Query(default=20, ge=1, le=100),
             query: str | None = None,
+            contract_id: str | None = None,
             user: UserContext = Depends(require_permission(f"crm:{singular}:read")),
         ) -> dict:
-            return service.list_records(kind, user, page, page_size, query).model_dump()
+            return service.list_records(
+                kind, user, page, page_size, query, contract_id
+            ).model_dump()
 
         def create_endpoint(
             body: Payload, user: UserContext = Depends(require_permission(f"crm:{singular}:create"))

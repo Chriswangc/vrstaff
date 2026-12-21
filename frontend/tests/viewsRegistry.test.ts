@@ -106,8 +106,18 @@ describe('权限码与标题', () => {
   it('受保护页面没权限时不可见，有对应码时可见', () => {
     expect(canSee('tasks', ['task:read'])).toBe(true)
     expect(canSee('tasks', [])).toBe(false)
-    expect(canSee('approvals', ['action:approve'])).toBe(true)
+    // ⭐ 2026-12-21 评审修复: 待审批入口按规约 §6.1 的 approval:inbox:read 开,
+    //   与后端 /api/approvals/business?kind=inbox 同码 (不再是 action:approve)。
+    expect(canSee('approvals', ['approval:inbox:read'])).toBe(true)
+    expect(canSee('approvals', ['action:approve'])).toBe(false)
     expect(canSee('approvals', ['task:read'])).toBe(false)
+  })
+
+  it('管理页三个页签按各自权限码可见 (任一即显示菜单)', () => {
+    for (const code of ['user:manage', 'team:manage', 'role:manage']) {
+      expect(canSee('admin', [code])).toBe(true)
+    }
+    expect(canSee('admin', ['task:read'])).toBe(false)
   })
 
   it('viewTitle 优先 title，否则回落 label', () => {

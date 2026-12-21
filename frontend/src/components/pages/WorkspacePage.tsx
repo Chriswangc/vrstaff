@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Card, Col, Empty, Progress, Row, Segmented, Spin, Statistic } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { getWorkspace, type WorkspaceData, type WorkspacePerspective } from '../../api/workspace'
+import { fetchPhase } from '../fetchState'
 
 const PERSPECTIVES: { label: string; value: WorkspacePerspective }[] = [
   { label: '全部', value: 'all' },
@@ -43,10 +44,23 @@ export default function WorkspacePage() {
     void load()
   }, [load])
 
-  const sourceOk = (name: 'equipment' | 'tasks' | 'approvals') =>
+  const sourceOk = (name: 'equipment' | 'tasks' | 'approvals' | 'crm') =>
     data?.sources[name]?.status === 'ok'
   const valueOrDash = (ok: boolean, value: number | null | undefined) =>
     ok && value != null ? value : '—'
+  // ⭐ 2026-12-21 评审修复: CRM 聚合失败时漏斗/动态面板显示错误态, 不再把「取不到」演成「暂无商机数据」。
+  const crmError = data
+    ? data.sources.crm?.status === 'ok'
+      ? null
+      : data.sources.crm?.error || 'CRM 聚合失败'
+    : null
+  const crmPhase = fetchPhase({
+    loading,
+    error: crmError,
+    count:
+      Object.keys(data?.crm?.funnel ?? {}).length +
+      (data?.crm?.recent_activities?.length ?? 0),
+  })
 
   return (
     <div className="ops-page" data-testid="workspace-page">
@@ -144,7 +158,7 @@ export default function WorkspacePage() {
               </Col>
               <Col xs={24} lg={12}>
                 <Card size="small" title="最近动态" data-testid="workspace-activity-panel">
-                  {!sourceOk('tasks') ? <SourceError error={data.sources.tasks.error} /> :
+                  {!sourceOk('tasks') ? <SourceError error={data.sources.tasks.error} /> : crmPhase === 'error' ? <SourceError error={crmError || undefined} /> :
                     ((data.tasks.recent || []).length === 0 && (data.crm?.recent_activities || []).length === 0) ? <Empty description="暂无动态" /> : (
                       <ul className="workspace-status-list">
                         {(data.tasks.recent || []).map((item) => (
@@ -159,10 +173,14 @@ export default function WorkspacePage() {
               </Col>
               <Col xs={24} lg={12}>
                 <Card size="small" title="商机漏斗" data-testid="workspace-funnel-panel">
-                  {Object.entries(data.crm?.funnel || {}).map(([stage, item]) => (
-                    <Progress key={stage} percent={Math.min(100, item.count * 20)} format={() => `${stage} · ${item.count} 单 / ${item.amount.toFixed(2)}`} />
-                  ))}
-                  {Object.keys(data.crm?.funnel || {}).length === 0 && <Empty description="暂无商机数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                  {crmPhase === 'error' ? <SourceError error={crmError || undefined} /> : (
+                    <>
+                      {Object.entries(data.crm?.funnel || {}).map(([stage, item]) => (
+                        <Progress key={stage} percent={Math.min(100, item.count * 20)} format={() => `${stage} · ${item.count} 单 / ${item.amount.toFixed(2)}`} />
+                      ))}
+                      {Object.keys(data.crm?.funnel || {}).length === 0 && <Empty description="暂无商机数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                    </>
+                  )}
                 </Card>
               </Col>
             </Row>

@@ -8,7 +8,7 @@
 import { lazy, Suspense } from 'react'
 import { Button, Spin } from 'antd'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { viewPath } from '../views'
+import { ADMIN_TAB_PERMISSIONS, viewPath } from '../views'
 import { landingPath } from './guards'
 import PermissionRoute from './PermissionRoute'
 
@@ -179,7 +179,7 @@ export default function AppRoutes() {
         <Route
           path="/admin/users"
           element={
-            <PermissionRoute view="admin">
+            <PermissionRoute view="admin" permission={ADMIN_TAB_PERMISSIONS.users}>
               <AdminPage />
             </PermissionRoute>
           }
@@ -187,7 +187,7 @@ export default function AppRoutes() {
         <Route
           path="/admin/teams"
           element={
-            <PermissionRoute view="admin">
+            <PermissionRoute view="admin" permission={ADMIN_TAB_PERMISSIONS.teams}>
               <AdminPage />
             </PermissionRoute>
           }
@@ -195,7 +195,7 @@ export default function AppRoutes() {
         <Route
           path="/admin/roles"
           element={
-            <PermissionRoute view="admin">
+            <PermissionRoute view="admin" permission={ADMIN_TAB_PERMISSIONS.roles}>
               <AdminPage />
             </PermissionRoute>
           }
@@ -203,7 +203,7 @@ export default function AppRoutes() {
         <Route
           path="/admin/roles/:id"
           element={
-            <PermissionRoute view="admin">
+            <PermissionRoute view="admin" permission={ADMIN_TAB_PERMISSIONS.roles}>
               <RoleDetailPage />
             </PermissionRoute>
           }

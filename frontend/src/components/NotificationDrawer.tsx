@@ -56,11 +56,15 @@ export default function NotificationDrawer() {
 
   const [expanded, setExpanded] = useState<string | null>(null)
   const [messages, setMessages] = useState<NotificationItem[]>([])
+  // ⭐ 2026-12-21 评审修复: 站内消息取不到要说「取不到」, 不说「暂无站内消息」。
+  const [messagesError, setMessagesError] = useState<string | null>(null)
 
   // 展开时拉一次待审批 —— 收起态不轮询, 不给审批端点加常态压力
   useEffect(() => {
     void loadApprovals()
-    void listNotifications().then((res) => setMessages(res.items)).catch(() => setMessages([]))
+    void listNotifications()
+      .then((res) => { setMessages(res.items); setMessagesError(null) })
+      .catch((e) => { setMessages([]); setMessagesError(e instanceof Error ? e.message : String(e)) })
   }, [loadApprovals])
 
   const pending = approvals.filter((a) => a.status === 'pending')
@@ -102,8 +106,15 @@ export default function NotificationDrawer() {
       <section data-testid="notification-messages">
         <SectionTitle icon={<MessageOutlined />} title="站内消息" count={messages.filter((m) => !m.read_at).length} />
         <Button size="small" disabled={messages.length === 0} onClick={async () => { await markAllNotificationsRead(); setMessages((items) => items.map((m) => ({ ...m, read_at: m.read_at || new Date().toISOString() }))) }}>全部已读</Button>
-        {messages.length === 0 ? <div className="chat-notification-empty">暂无站内消息。</div> : messages.map((item) => (
-          <button key={item.id} type="button" className="notification-item" onClick={async () => { await markNotificationRead(item.id); setMessages((items) => items.map((m) => m.id === item.id ? { ...m, read_at: new Date().toISOString() } : m)); if (item.link) window.location.assign(item.link) }}>
+        {messagesError ? <FetchNotice phase="error" error={messagesError} compact /> : messages.length === 0 ? <div className="chat-notification-empty">暂无站内消息。</div> : messages.map((item) => (
+          <button key={item.id} type="button" className="notification-item" onClick={async () => {
+            // ⭐ 2026-12-21 评审修复: 标记已读失败不阻塞跳转, 也不再抛未处理拒绝。
+            try {
+              await markNotificationRead(item.id)
+              setMessages((items) => items.map((m) => m.id === item.id ? { ...m, read_at: new Date().toISOString() } : m))
+            } catch { /* 标记失败不阻塞跳转 */ }
+            if (item.link) window.location.assign(item.link)
+          }}>
             <span className="notification-item-title">{item.read_at ? '' : '● '}{item.title}</span>
             <span className="notification-item-desc">{item.body || new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</span>
           </button>

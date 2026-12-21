@@ -9,9 +9,15 @@ from __future__ import annotations
 from typing import Any
 
 from app.modules.common.errors import ApiError
+from app.rbac import SYSTEM_ROLE_ID_TO_NAME
 from app.storage import dbx
 
 SCOPES = frozenset({"ALL", "TEAM", "SELF"})
+
+# ⭐ 2026-12-21 评审修复: user.roles 里系统角色是**短名** (admin/editor/viewer),
+#   而 role_data_scopes.role_id 存的是 roles 表的 **id** (role_admin/…)
+#   ⇒ 之前按短名查永远查不到, 给系统角色配的数据范围全部不生效。
+_SYSTEM_ROLE_NAME_TO_ID = {name: role_id for role_id, name in SYSTEM_ROLE_ID_TO_NAME.items()}
 
 
 def resolve_scopes(user: Any, resource: str, action: str) -> set[str]:
@@ -23,11 +29,12 @@ def resolve_scopes(user: Any, resource: str, action: str) -> set[str]:
         roles = list(user.roles or [])
         if not roles:
             return {"SELF"}
-        placeholders = ",".join("?" for _ in roles)
+        role_ids = [_SYSTEM_ROLE_NAME_TO_ID.get(role, role) for role in roles]
+        placeholders = ",".join("?" for _ in role_ids)
         rows = conn.execute(
             f"SELECT scope_type FROM role_data_scopes WHERE role_id IN ({placeholders}) "  # noqa: S608
             "AND resource = ? AND action = ?",
-            (*roles, resource, action),
+            (*role_ids, resource, action),
         ).fetchall()
         scopes = {str(row[0]).upper() for row in rows if str(row[0]).upper() in SCOPES}
         if scopes:

@@ -13,7 +13,7 @@ from app.modules.approvals.service import submit as submit_approval
 from app.modules.common.errors import ApiError
 from app.modules.common.pagination import Page
 from app.modules.logging.audit import audit
-from app.modules.rbac.data_scope import apply_scope, resolve_scopes
+from app.modules.rbac.data_scope import apply_scope, assert_can_access, resolve_scopes
 from app.storage import dbx
 
 FIELDS = {
@@ -93,7 +93,12 @@ def _get_conn(conn, kind: str, record_id: str) -> dict[str, Any]:
 
 
 def list_records(
-    kind: str, user: UserContext, page: int, page_size: int, query: str | None = None
+    kind: str,
+    user: UserContext,
+    page: int,
+    page_size: int,
+    query: str | None = None,
+    contract_id: str | None = None,
 ) -> Page[dict]:
     scopes = resolve_scopes(user, f"crm.{kind[:-1]}", "read")
     scope, params = apply_scope("x", scopes, user)
@@ -103,6 +108,10 @@ def list_records(
     if query:
         clauses.append("x.title ILIKE ?" if kind != "payments" else "x.note ILIKE ?")
         params.append(f"%{query}%")
+    if kind == "payments" and contract_id:
+        # ⭐ 2026-12-21 评审修复: 合同详情按合同筛回款, 不再在前端拿全局首页硬筛。
+        clauses.append("x.contract_id = ?")
+        params.append(contract_id)
     where = " AND ".join(clauses)
     conn = dbx.connect()
     try:
@@ -131,12 +140,9 @@ def get_record(kind: str, user: UserContext, record_id: str) -> dict[str, Any]:
         item = _get_conn(conn, kind, record_id)
     finally:
         conn.close()
-    if (
-        "ALL" not in resolve_scopes(user, f"crm.{kind[:-1]}", "read")
-        and item.get("owner_user_id") != user.id
-    ):
-        if not (user.team_id and item.get("team_id") == user.team_id):
-            raise ApiError(403, "crm.scope.forbidden", "记录不在你的数据范围")
+    # ⭐ 2026-12-21 评审修复: 之前的手写判断在非 ALL 时把同团队一律放行
+    #   (配了 SELF 也能读同团队他人单据) ⇒ 统一收口到 assert_can_access。
+    assert_can_access(user, f"crm.{kind[:-1]}", "read", item)
     return item
 
 
@@ -177,6 +183,8 @@ def create_record(kind: str, user: UserContext, raw: dict[str, Any]) -> dict[str
     try:
         if kind == "payments":
             contract = _get_conn(conn, "contracts", data["contract_id"])
+            # ⭐ 2026-12-21 评审修复: 登记回款也要过合同的数据范围 (不能给他人合同记账)。
+            assert_can_access(user, "crm.contract", "write", contract)
             if contract["status"] != "approved":
                 raise ApiError(
                     422, "finance.payment.contract_not_approved", "合同审批通过前不能登记回款"
@@ -207,8 +215,13 @@ def update_record(
     conn = dbx.connect()
     try:
         current = _get_conn(conn, kind, record_id)
+        # ⭐ 2026-12-21 评审修复: 单条写操作前必须 assert_can_access (§6.3)。
+        assert_can_access(user, f"crm.{kind[:-1]}", "write", current)
         if current["status"] not in {"draft", "rejected"}:
             raise ApiError(422, "finance.record.locked", "审批中或已通过的记录需修订新版本")
+        if current["status"] == "rejected":
+            # ⭐ 2026-12-21 评审修复: 被拒记录修订后回到草稿, 否则永远无法重新提交。
+            patch["status"] = "draft"
         patch.update(revision=int(current["revision"]) + 1, updated_at=_now())
         row = conn.execute(
             f"UPDATE crm.{kind} SET {', '.join(f'{k} = ?' for k in patch)} WHERE id = ? RETURNING {', '.join(FIELDS[kind])}",  # noqa: S608
@@ -238,6 +251,8 @@ def delete_record(kind: str, user: UserContext, record_id: str) -> dict[str, Any
     conn = dbx.connect()
     try:
         current = _get_conn(conn, kind, record_id)
+        # ⭐ 2026-12-21 评审修复: 删除/作废前必须过写范围断言。
+        assert_can_access(user, f"crm.{kind[:-1]}", "write", current)
         if kind == "payments":
             if current["status"] == "voided":
                 return current
@@ -259,6 +274,8 @@ def delete_record(kind: str, user: UserContext, record_id: str) -> dict[str, Any
 
 def submit_record(kind: str, user: UserContext, record_id: str) -> dict[str, Any]:
     item = get_record(kind, user, record_id)
+    # ⭐ 2026-12-21 评审修复: 提交是写操作, 需过写范围断言 (读范围之外还要写)。
+    assert_can_access(user, f"crm.{kind[:-1]}", "write", item)
     if item["status"] != "draft":
         raise ApiError(422, "finance.submit.invalid_status", "只有草稿可以提交审批")
     conn = dbx.connect()
@@ -271,9 +288,23 @@ def submit_record(kind: str, user: UserContext, record_id: str) -> dict[str, Any
     finally:
         conn.close()
     subject = "quote" if kind == "quotes" else "contract"
-    approval = submit_approval(
-        user, subject_type=subject, subject_id=record_id, title=item["title"], payload=item
-    )
+    try:
+        approval = submit_approval(
+            user, subject_type=subject, subject_id=record_id, title=item["title"], payload=item
+        )
+    except Exception:
+        # ⭐ 2026-12-21 评审修复: 审批单创建失败要把 pending 还原成草稿,
+        #   否则记录永久卡在 pending, 既不能改也不能重新提交。
+        restore = dbx.connect()
+        try:
+            restore.execute(
+                f"UPDATE crm.{kind} SET status = 'draft', updated_at = ? WHERE id = ? AND status = 'pending'",  # noqa: S608
+                (_now(), record_id),
+            )
+            restore.commit()
+        finally:
+            restore.close()
+        raise
     audit.record(user.id, f"finance.{kind}.submit", kind, record_id, "SUCCESS", approval["id"])
     return {
         "record_id": record_id,
@@ -310,7 +341,8 @@ def list_items(contract_id: str, user: UserContext) -> dict[str, Any]:
 def add_item(
     contract_id: str, asset_no: str, description: str, user: UserContext
 ) -> dict[str, Any]:
-    get_record("contracts", user, contract_id)
+    contract = get_record("contracts", user, contract_id)
+    assert_can_access(user, "crm.contract", "write", contract)
     conn = dbx.connect()
     try:
         if (
@@ -343,7 +375,8 @@ def add_item(
 
 
 def remove_item(contract_id: str, item_id: str, user: UserContext) -> dict[str, Any]:
-    get_record("contracts", user, contract_id)
+    contract = get_record("contracts", user, contract_id)
+    assert_can_access(user, "crm.contract", "write", contract)
     conn = dbx.connect()
     try:
         cur = conn.execute(

@@ -149,13 +149,15 @@ def detail(user: UserContext, approval_id: str) -> dict[str, Any]:
         conn.close()
 
 
-def _apply_subject_result(conn, item: dict[str, Any], approved: bool) -> None:
+def _apply_subject_result(conn, item: dict[str, Any], approved: bool | None) -> None:
+    """审批结果联动业务对象状态。approved=None 表示撤回: pending → 草稿。"""
     if item["subject_type"] not in {"quote", "contract"}:
         return
     table = "quotes" if item["subject_type"] == "quote" else "contracts"
-    status = "approved" if approved else "rejected"
+    status = "draft" if approved is None else ("approved" if approved else "rejected")
+    guard = " AND status = 'pending'" if approved is None else ""
     conn.execute(
-        f"UPDATE crm.{table} SET status = ?, updated_at = ? WHERE id = ?",  # noqa: S608
+        f"UPDATE crm.{table} SET status = ?, updated_at = ? WHERE id = ?{guard}",  # noqa: S608
         (status, datetime.now(UTC), item["subject_id"]),
     )
 
@@ -211,14 +213,20 @@ def withdraw(user: UserContext, approval_id: str) -> dict[str, Any]:
         if item["status"] != "pending":
             raise ApiError(422, "approvals.invalid_transition", "只有待审批申请可以撤回")
         now = datetime.now(UTC)
+        # ⭐ 2026-12-21 评审修复: 撤回也要带 `AND status='pending'` 状态守卫,
+        #   与 decide 同口径 —— 并发「已通过 + 撤回」时不能把 approved 覆盖成 withdrawn。
         updated = conn.execute(
-            f"UPDATE approvals SET status = 'withdrawn', updated_at = ? WHERE id = ? RETURNING {COLS}",  # noqa: S608
+            f"UPDATE approvals SET status = 'withdrawn', updated_at = ? WHERE id = ? AND status = 'pending' RETURNING {COLS}",  # noqa: S608
             (now, approval_id),
         ).fetchone()
+        if updated is None:
+            raise ApiError(409, "approvals.concurrent_decision", "审批单已被处理，不能撤回")
         conn.execute(
             "INSERT INTO approval_actions (approval_id, actor_user_id, action, note, created_at) VALUES (?, ?, 'withdraw', '', ?)",
             (approval_id, user.id, now),
         )
+        # ⭐ 2026-12-21 评审修复: 撤回后把报价/合同从 pending 还原为草稿, 否则记录永久锁死。
+        _apply_subject_result(conn, item, None)
         conn.commit()
         return _out(updated)
     finally:

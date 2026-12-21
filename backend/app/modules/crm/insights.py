@@ -79,10 +79,19 @@ def ask(
         context, _record, evidence = _snapshot(subject_type, subject_id, user)
     sanitized, _ = mask_sensitive(question)
     if not context:
+        # ⭐ 2026-12-21 评审修复: 无 subject 时的客户快照也受数据范围约束 (§6.3)。
+        from app.modules.rbac.data_scope import apply_scope, resolve_scopes
+
+        scopes = resolve_scopes(user, "crm.customer", "read")
+        scope_sql, scope_params = apply_scope("x", scopes, user)
         ctx = dbx.connect()
         try:
             rows = ctx.execute(
-                "SELECT name, industry, level FROM crm.customers WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 20"
+                "SELECT x.name, x.industry, x.level FROM crm.customers x "
+                f"WHERE x.deleted_at IS NULL AND (({scope_sql}) "
+                "OR COALESCE(x.is_public_pool, FALSE) = TRUE) "
+                "ORDER BY x.updated_at DESC LIMIT 20",  # noqa: S608
+                scope_params,
             ).fetchall()
             context, _ = mask_sensitive(
                 json.dumps(

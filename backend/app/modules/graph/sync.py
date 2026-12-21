@@ -53,7 +53,11 @@ def _display_name(row: dict[str, Any]) -> str:
 
 def _pg_row(conn, aggregate_type: str, aggregate_id: str) -> dict[str, Any] | None:
     table = TABLES[aggregate_type]
-    row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (aggregate_id,)).fetchone()  # noqa: S608
+    soft = "" if table == "crm.payments" else " AND deleted_at IS NULL"
+    row = conn.execute(
+        f"SELECT * FROM {table} WHERE id = ?{soft}",
+        (aggregate_id,),  # noqa: S608
+    ).fetchone()
     if row is None:
         return None
     # dbx.Row 支持按列名取；转换成 dict。
@@ -61,6 +65,12 @@ def _pg_row(conn, aggregate_type: str, aggregate_id: str) -> dict[str, Any] | No
         return dict(row)
     except Exception:  # noqa: BLE001
         return {"id": aggregate_id}
+
+
+def _alive_where(table: str) -> str:
+    """⭐ 2026-12-21 评审修复: 软删行不算「图谱里该有的行」。
+    重建/对账不过滤 deleted_at 会把已软删记录重新灌回图谱并让对账恒不一致。"""
+    return "" if table == "crm.payments" else " WHERE deleted_at IS NULL"
 
 
 def _driver():
@@ -161,7 +171,7 @@ def rebuild() -> dict[str, Any]:
         with driver.session() as session:
             session.run("MATCH (n {domain: 'crm'}) DETACH DELETE n").consume()
             for aggregate_type, table in TABLES.items():
-                rows = conn.execute(f"SELECT * FROM {table}").fetchall()  # noqa: S608
+                rows = conn.execute(f"SELECT * FROM {table}{_alive_where(table)}").fetchall()  # noqa: S608
                 label = LABELS[aggregate_type]
                 for raw in rows:
                     row = dict(raw)
@@ -180,9 +190,13 @@ def reconcile() -> dict[str, Any]:
     conn = dbx.connect()
     try:
         pg = {
-            kind: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+            kind: int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM {table}{_alive_where(table)}"  # noqa: S608
+                ).fetchone()[0]
+            )
             for kind, table in TABLES.items()
-        }  # noqa: S608
+        }
         driver = _driver()
         neo: dict[str, int] = {}
         with driver.session() as session:

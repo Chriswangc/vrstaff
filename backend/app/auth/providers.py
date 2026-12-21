@@ -53,7 +53,8 @@ class LocalAuthProvider(IdentityProvider):
         if not verify_password(password, user["password_hash"]):
             return None
         if is_legacy_hash(user["password_hash"]):
-            update_password_hash(user["id"], hash_password(password))
+            # ⭐ 2026-12-21 评审修复: 透明重哈希只升级哈希格式, 不清 must_change_password。
+            update_password_hash(user["id"], hash_password(password), clear_must_change=False)
         role_ids = get_user_roles(user["id"])
         # 翻译为 RBAC 短名
         short_roles = [self._ROLE_ID_TO_SHORT.get(r, r) for r in role_ids]

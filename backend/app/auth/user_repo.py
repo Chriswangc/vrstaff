@@ -235,18 +235,28 @@ def get_role_labels(role_refs: list[str]) -> dict[str, str]:
     return out
 
 
-def update_password_hash(user_id: str, new_hash: str) -> None:
-    """更新用户密码哈希 + must_change_password=0."""
+def update_password_hash(user_id: str, new_hash: str, *, clear_must_change: bool = True) -> None:
+    """更新用户密码哈希; clear_must_change=True 时同时清 must_change_password。
+
+    ⭐ 2026-12-21 评审修复: bcrypt 透明重哈希只是升级存储格式, 不是用户改密,
+    必须传 clear_must_change=False, 否则首次登录就绕过了强制改密。
+    """
     _ensure_users_table()
     conn = dbx.connect()
     try:
-        conn.execute(
-            "UPDATE users SET password_hash = ?, must_change_password = ?, "
-            "updated_at = ? WHERE id = ?",
-            # ⚠️ PG 里 must_change_password 是 boolean —— 旧代码写 0,
-            #   现在必须写 False（写 0 会被 PG 拒: integer 塞不进 boolean 列）。
-            (new_hash, False, _now(), user_id),
-        )
+        if clear_must_change:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, must_change_password = ?, "
+                "updated_at = ? WHERE id = ?",
+                # ⚠️ PG 里 must_change_password 是 boolean —— 旧代码写 0,
+                #   现在必须写 False（写 0 会被 PG 拒: integer 塞不进 boolean 列）。
+                (new_hash, False, _now(), user_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+                (new_hash, _now(), user_id),
+            )
         conn.commit()
     finally:
         conn.close()

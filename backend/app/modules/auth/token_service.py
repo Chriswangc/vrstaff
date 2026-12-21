@@ -72,17 +72,32 @@ def rotate(raw: str) -> dict[str, str]:
             )
             conn.commit()
             raise RefreshInvalid("Expired refresh token")
+        now = _now()
+        # ⭐ 2026-12-21 评审修复: 用**条件更新**原子地占用旧令牌 (WHERE revoked_at IS NULL)。
+        #   之前 SELECT 与 UPDATE 之间有竞态窗口: 两个并发请求携同一旧 token 都能通过
+        #   检查各自轮换, 绕过重用检测。占不到 ⇒ 并发竞用, 按重用处理 (吊销整族)。
+        claimed = conn.execute(
+            "UPDATE auth_refresh_tokens SET revoked_at = ?, last_used_at = ? "
+            "WHERE id = ? AND revoked_at IS NULL AND replaced_by_id IS NULL RETURNING id",
+            (now, now, token_id),
+        ).fetchone()
+        if claimed is None:
+            conn.execute(
+                "UPDATE auth_refresh_tokens SET reuse_detected_at = ?, revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?",
+                (now, now, family),
+            )
+            conn.commit()
+            raise RefreshReuseDetected("refresh token reuse detected")
         new_raw = secrets.token_urlsafe(48)
         new_id = str(uuid.uuid4())
-        now = _now()
         conn.execute(
             "INSERT INTO auth_refresh_tokens (id, family_id, user_id, token_hash, expires_at, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
             (new_id, family, user_id, _hash(new_raw), now + timedelta(days=REFRESH_DAYS), now),
         )
         conn.execute(
-            "UPDATE auth_refresh_tokens SET revoked_at = ?, replaced_by_id = ?, last_used_at = ? WHERE id = ?",
-            (now, new_id, now, token_id),
+            "UPDATE auth_refresh_tokens SET replaced_by_id = ? WHERE id = ?",
+            (new_id, token_id),
         )
         conn.commit()
         return {"user_id": str(user_id), "refresh_token": new_raw}
@@ -90,15 +105,16 @@ def rotate(raw: str) -> dict[str, str]:
         conn.close()
 
 
-def revoke(raw: str) -> None:
+def revoke(raw: str, *, user_id: str | None = None) -> None:
+    """吊销令牌族。⭐ 2026-12-21 评审修复: 传入 user_id 时只吊销属于该用户的令牌族。"""
     if not raw:
         return
     conn = dbx.connect()
     try:
         row = conn.execute(
-            "SELECT family_id FROM auth_refresh_tokens WHERE token_hash = ?", (_hash(raw),)
+            "SELECT family_id, user_id FROM auth_refresh_tokens WHERE token_hash = ?", (_hash(raw),)
         ).fetchone()
-        if row is not None:
+        if row is not None and (user_id is None or str(row[1]) == user_id):
             conn.execute(
                 "UPDATE auth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?",
                 (_now(), row[0]),

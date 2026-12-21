@@ -55,7 +55,16 @@ def _filtered_values(resource: str, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _resource_name(resource: str) -> str:
-    return resource[:-1] if resource.endswith("s") else resource
+    """⭐ 2026-12-21 评审修复: 显式白名单, 不再用截尾 (opportunities/activities 会截错)。"""
+    mapping = {
+        "customers": "customer",
+        "leads": "lead",
+        "contacts": "contact",
+        "opportunities": "opportunity",
+        "activities": "activity",
+        "tasks": "task",
+    }
+    return mapping[resource]
 
 
 def _enqueue(conn, resource: str, record_id: str, op: str = "upsert") -> None:
@@ -98,11 +107,15 @@ def list_records(
     alias = "x"
     scopes = resolve_scopes(user, f"crm.{_resource_name(resource)}", "read")
     scope_sql, params = apply_scope(alias, scopes, user)
-    clauses = [f"{alias}.deleted_at IS NULL", f"({scope_sql})"]
-    if resource in repo.POOL_RESOURCES and not include_pool:
-        clauses.append(f"COALESCE({alias}.is_public_pool, FALSE) = FALSE")
     if resource in repo.POOL_RESOURCES and include_pool:
-        clauses.append(f"{alias}.is_public_pool = TRUE")
+        # ⭐ 2026-12-21 评审修复: 公海记录不受三档范围限制 (§6.3: 全员可读、可认领)。
+        #   公海行的 owner/team 已置 NULL, 叠加范围子句会让 TEAM/SELF 用户拿到空列表。
+        clauses = [f"{alias}.deleted_at IS NULL", f"{alias}.is_public_pool = TRUE"]
+        params = []
+    else:
+        clauses = [f"{alias}.deleted_at IS NULL", f"({scope_sql})"]
+        if resource in repo.POOL_RESOURCES:
+            clauses.append(f"COALESCE({alias}.is_public_pool, FALSE) = FALSE")
     if query:
         text_column = "name" if "name" in repo.RESOURCE_FIELDS[resource] else "title"
         clauses.append(f"{alias}.{text_column} ILIKE ?")
@@ -171,10 +184,24 @@ def create_record(resource: str, user: UserContext, raw: dict[str, Any]) -> dict
     if resource in {"customers", "leads"}:
         values["normalized_name"] = normalize_name(str(values["name"]))
         values.setdefault("status", "active" if resource == "customers" else "NEW")
+        if resource == "leads" and values["status"] != "NEW":
+            # ⭐ 2026-12-21 评审修复: 新建只能从 NEW 开始, 状态机不能被初始值绕过。
+            raise ApiError(
+                422,
+                "crm.lead.invalid_transition",
+                f"新建线索的初始状态只能是 NEW，不能是 {values['status']}",
+            )
     if resource in repo.POOL_RESOURCES:
         values["is_public_pool"] = False
     if resource == "opportunities":
         values.setdefault("stage", "QUALIFICATION")
+        if values["stage"] != "QUALIFICATION":
+            # ⭐ 2026-12-21 评审修复: 商机新建只能从 QUALIFICATION 开始。
+            raise ApiError(
+                422,
+                "crm.opportunity.invalid_transition",
+                f"新建商机的初始阶段只能是 QUALIFICATION，不能是 {values['stage']}",
+            )
         values["amount"] = Decimal(str(values.get("amount") or 0)).quantize(Decimal("0.01"))
         values.setdefault("currency", "CNY")
     if resource == "activities":
@@ -211,11 +238,38 @@ def create_record(resource: str, user: UserContext, raw: dict[str, Any]) -> dict
         conn.close()
 
 
+def _validate_transition(resource: str, current: dict[str, Any], patch: dict[str, Any]) -> None:
+    """⭐ 2026-12-21 评审修复: PATCH 里的 status/stage/patch 也走状态机校验, 不能绕过。"""
+    if resource == "leads" and "status" in patch:
+        target = str(patch["status"]).upper()
+        patch["status"] = target
+        if target != current["status"] and target not in LEAD_TRANSITIONS.get(
+            current["status"], set()
+        ):
+            raise ApiError(
+                422, "crm.lead.invalid_transition", f"线索不能从 {current['status']} 变为 {target}"
+            )
+    if resource == "opportunities" and "stage" in patch:
+        target = str(patch["stage"]).upper()
+        patch["stage"] = target
+        if target != current["stage"] and target not in OPPORTUNITY_STAGES.get(
+            current["stage"], set()
+        ):
+            raise ApiError(
+                422,
+                "crm.opportunity.invalid_transition",
+                f"商机不能从 {current['stage']} 进入 {target}",
+            )
+        amount = Decimal(str(patch.get("amount", current.get("amount") or 0)))
+        if target in {"PROPOSAL", "NEGOTIATION"} and amount <= 0:
+            raise ApiError(422, "crm.opportunity.amount_required", "进入报价/谈判前必须填写金额")
+
+
 def update_record(
     resource: str, user: UserContext, record_id: str, raw: dict[str, Any]
 ) -> dict[str, Any]:
     patch = _filtered_values(resource, raw)
-    if resource == "customers" and "name" in patch:
+    if resource in {"customers", "leads"} and "name" in patch:
         patch["normalized_name"] = normalize_name(str(patch["name"]))
     if resource == "opportunities" and "amount" in patch:
         patch["amount"] = Decimal(str(patch["amount"])).quantize(Decimal("0.01"))
@@ -227,6 +281,7 @@ def update_record(
         if current is None:
             raise ApiError(404, "crm.record.not_found", "记录不存在")
         assert_can_access(user, f"crm.{_resource_name(resource)}", "write", current)
+        _validate_transition(resource, current, patch)
         patch["updated_at"] = _now()
         row = repo.update(conn, resource, record_id, patch)
         _enqueue(conn, resource, record_id)
@@ -322,15 +377,33 @@ def convert_lead(user: UserContext, lead_id: str) -> dict[str, Any]:
             "currency": "CNY",
         },
     )
-    updated = update_record(
-        "leads",
-        user,
-        lead_id,
-        {
-            "converted_customer_id": customer["id"],
-            "converted_opportunity_id": opportunity["id"],
-        },
-    )
+    # ⭐ 2026-12-21 评审修复: converted_* 不在用户可改字段 (MUTABLE_FIELDS) 里,
+    #   之前经 update_record 会被 _filtered_values 清空丢弃 ⇒ 回写永远为 NULL。
+    #   这里走内部写路径 (不暴露给 PATCH), 并保留写范围断言与审计。
+    conn = dbx.connect()
+    try:
+        current = repo.get(conn, "leads", lead_id)
+        if current is None:
+            raise ApiError(404, "crm.record.not_found", "记录不存在")
+        assert_can_access(user, "crm.lead", "write", current)
+        row = repo.update(
+            conn,
+            "leads",
+            lead_id,
+            {
+                "converted_customer_id": customer["id"],
+                "converted_opportunity_id": opportunity["id"],
+                "updated_at": _now(),
+            },
+        )
+        _enqueue(conn, "leads", lead_id)
+        conn.commit()
+        audit.record(user.id, "crm.lead.convert", "lead", lead_id, "SUCCESS", customer["id"])
+        _drain_graph()
+        assert row is not None
+        updated = row
+    finally:
+        conn.close()
     return {"lead": updated, "customer": customer, "opportunity": opportunity}
 
 
@@ -430,14 +503,20 @@ def list_duplicates(user: UserContext) -> dict[str, Any]:
     try:
         groups: list[dict[str, Any]] = []
         for resource in ("customers", "leads"):
+            # ⭐ 2026-12-21 评审修复: 去重结果也受数据范围约束, 不把跨团队记录泄漏出去。
+            scopes = resolve_scopes(user, f"crm.{_resource_name(resource)}", "read")
+            scope_sql, scope_params = apply_scope("x", scopes, user)
             rows = conn.execute(
-                f"SELECT normalized_name, COUNT(*) FROM crm.{resource} WHERE deleted_at IS NULL "  # noqa: S608
-                "GROUP BY normalized_name HAVING COUNT(*) > 1"
+                f"SELECT x.normalized_name, COUNT(*) FROM crm.{resource} x "  # noqa: S608
+                f"WHERE x.deleted_at IS NULL AND ({scope_sql}) "
+                "GROUP BY x.normalized_name HAVING COUNT(*) > 1",
+                scope_params,
             ).fetchall()
             for normalized, count in rows:
                 items = conn.execute(
-                    f"SELECT id, name FROM crm.{resource} WHERE normalized_name = ? AND deleted_at IS NULL",  # noqa: S608
-                    (normalized,),
+                    f"SELECT x.id, x.name FROM crm.{resource} x "  # noqa: S608
+                    f"WHERE x.normalized_name = ? AND x.deleted_at IS NULL AND ({scope_sql})",
+                    (normalized, *scope_params),
                 ).fetchall()
                 groups.append(
                     {

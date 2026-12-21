@@ -13,14 +13,18 @@ from app.storage import dbx
 def _effective_scopes(user: UserContext, resource: str, perspective: str) -> tuple[set[str], bool]:
     scopes = resolve_scopes(user, resource, "read")
     if perspective == "self":
-        return {"SELF"}, "SELF" not in scopes
+        # ⭐ 2026-12-21 评审修复: self 永远在用户范围内, 不算收窄 (之前判断反了)。
+        return {"SELF"}, False
     if perspective == "team":
         if "ALL" in scopes:
             return {"TEAM"}, False
         if "TEAM" in scopes:
             return {"TEAM"}, False
         return {"SELF"}, True
-    return scopes, False
+    # perspective == "all": 请求全部但用户最大范围不足 ⇒ 收窄并标注
+    if "ALL" in scopes:
+        return scopes, False
+    return scopes, True
 
 
 def _metric(

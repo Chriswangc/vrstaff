@@ -1,7 +1,7 @@
 /** M14：报价 / 合同 / 回款列表与详情、修订、合同设备清单。 */
 
 import { useCallback, useEffect, useState } from 'react'
-import { App, Button, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Modal, Space, Table, Tabs } from 'antd'
+import { App, Button, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Modal, Pagination, Space, Table, Tabs } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import {
   addContractItem,
@@ -15,6 +15,8 @@ import {
   type FinanceRecord,
 } from '../../api/finance'
 import { useDrawerEscape } from '../../hooks/useDrawerEscape'
+import FetchNotice from '../FetchNotice'
+import { fetchPhase } from '../fetchState'
 
 type Kind = 'quotes' | 'contracts' | 'payments'
 const TITLES: Record<Kind, string> = { quotes: '报价管理', contracts: '合同管理', payments: '回款管理' }
@@ -36,8 +38,8 @@ function FinanceDetailDrawer({ kind, record, onClose }: { kind: Kind; record: Fi
       }
       if (kind === 'contracts') {
         setItems((await listContractItems(record.id)).items)
-        const allPayments = (await listFinance('payments')).items
-        setPayments(allPayments.filter((payment) => payment.contract_id === record.id))
+        // ⭐ 2026-12-21 评审修复: 让后端按 contract_id 筛回款 (page_size 100), 不再拿全局首页硬筛。
+        setPayments((await listFinance('payments', 1, { contractId: record.id, pageSize: 100 })).items)
       }
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -67,6 +69,8 @@ function FinanceDetailDrawer({ kind, record, onClose }: { kind: Kind; record: Fi
 export function FinancePage({ kind }: { kind: Kind }) {
   const { message, modal } = App.useApp()
   const [rows, setRows] = useState<FinanceRecord[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
@@ -74,11 +78,12 @@ export function FinancePage({ kind }: { kind: Kind }) {
   const [form] = Form.useForm()
   const load = useCallback(async () => {
     setLoading(true)
-    try { setRows((await listFinance(kind)).items); setError(null) }
-    catch (cause: unknown) { setError(cause instanceof Error ? cause.message : String(cause)); setRows([]) }
+    try { const res = await listFinance(kind, page); setRows(res.items); setTotal(res.total); setError(null) }
+    catch (cause: unknown) { setError(cause instanceof Error ? cause.message : String(cause)); setRows([]); setTotal(0) }
     finally { setLoading(false) }
-  }, [kind])
+  }, [kind, page])
   useEffect(() => { void load() }, [load])
+  const phase = fetchPhase({ loading, error, count: rows.length })
   const submit = async () => {
     const values = await form.validateFields()
     try { await createFinance(kind, values); message.success('已创建'); setOpen(false); await load() }
@@ -90,8 +95,8 @@ export function FinancePage({ kind }: { kind: Kind }) {
     { title: '操作', key: 'actions', render: (_: unknown, row: FinanceRecord) => <Space><Button size="small" onClick={() => setDetail(row)}>详情</Button>{kind !== 'payments' && row.status === 'draft' && <Button size="small" onClick={async () => { try { const out = await submitFinance(kind, row.id); message.success(`已提交审批 ${out.approval_id}`); await load() } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : String(cause)) } }}>提交审批</Button>}<Button danger size="small" onClick={() => modal.confirm({ title: kind === 'payments' ? '作废回款' : '删除记录', okType: 'danger', onOk: async () => { await deleteFinance(kind, row.id); await load() } })}>{kind === 'payments' ? '作废' : '删除'}</Button></Space> },
   ]
   return <div className="ops-page"><div className="ops-page-inner"><header className="ops-page-head"><div><h2 className="ops-page-title">{TITLES[kind]}</h2><p className="ops-page-subtitle">金额两位小数；审批通过前不能登记回款。</p></div><Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setOpen(true) }}>新建</Button></header>
-    {error && <div role="alert">{error}</div>}
-    <div className="ops-card"><Table<FinanceRecord> rowKey="id" size="small" loading={loading} dataSource={rows} columns={columns} pagination={false} locale={{ emptyText: loading ? '加载中…' : '暂无记录' }} /></div>
+    {phase === 'error' && <div role="alert">{error}</div>}
+    <div className="ops-card"><Table<FinanceRecord> rowKey="id" size="small" loading={loading} dataSource={rows} columns={columns} pagination={false} locale={{ emptyText: phase === 'error' ? <FetchNotice phase="error" error={error} compact /> : loading ? '加载中…' : '暂无记录' }} /><Pagination current={page} pageSize={20} total={total} showSizeChanger={false} onChange={setPage} /></div>
     <Modal open={open} title={`新建${TITLES[kind]}`} onOk={() => void submit()} onCancel={() => setOpen(false)} destroyOnHidden><Form form={form} layout="vertical">
       {kind === 'payments' ? <><Form.Item name="contract_id" label="合同 ID" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="amount" label="金额" rules={[{ required: true }]}><InputNumber /></Form.Item><Form.Item name="note" label="说明"><Input /></Form.Item></> : <><Form.Item name="title" label="标题" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="amount" label="金额" rules={[{ required: true }]}><InputNumber /></Form.Item><Form.Item name="customer_id" label="客户 ID"><Input /></Form.Item></>}
     </Form></Modal>

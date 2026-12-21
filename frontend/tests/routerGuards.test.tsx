@@ -39,6 +39,15 @@ describe('登录与回跳纯规则', () => {
     expect(safeRedirect(null)).toBeNull()
   })
 
+  // ⭐ 2026-12-21 评审修复: 反斜杠/控制字符会被 URL 解析器归一成协议相对地址。
+  it('反斜杠、控制字符与 /login/ 尾巴一律拒绝', () => {
+    expect(safeRedirect('/\\evil.example')).toBeNull()
+    expect(safeRedirect('/\tevil')).toBeNull()
+    expect(safeRedirect('/%5Cevil.example'.replace('%5C', '\\'))).toBeNull()
+    expect(safeRedirect('/login/')).toBeNull()
+    expect(postLoginTarget('?redirect=%2F%5Cevil.example')).toBe('/workspace')
+  })
+
   it('登录后回安全目标，否则去落地页 /workspace', () => {
     expect(landingPath()).toBe('/workspace')
     expect(postLoginTarget('?redirect=%2Fops%2Fdevices')).toBe('/ops/devices')

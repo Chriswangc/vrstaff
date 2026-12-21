@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Card, Col, Progress, Row, Space, Statistic, Table } from 'antd'
 import { getBusinessOverview, graphRebuild, graphReconcile, graphRetry, graphStatus, type BusinessOverview } from '../../api/analytics'
+import FetchNotice from '../FetchNotice'
+import { fetchPhase } from '../fetchState'
 
 export function BusinessOverviewPage() {
   const [data, setData] = useState<BusinessOverview | null>(null); const [error, setError] = useState<string | null>(null)
@@ -17,6 +19,7 @@ export function GraphSyncPage() {
   const { message } = App.useApp(); const [status, setStatus] = useState<{ counts: Record<string, number>; items: Array<{ id: number; aggregate_type: string; status: string; last_error?: string }> } | null>(null); const [error, setError] = useState<string | null>(null)
   const load = useCallback(async () => { try { setStatus(await graphStatus()); setError(null) } catch (e) { setError(e instanceof Error ? e.message : String(e)) } }, [])
   useEffect(() => { void load() }, [load])
+  const phase = fetchPhase({ error, count: status?.items.length ?? 0 })
   const run = async (fn: () => Promise<unknown>) => { try { const result = await fn(); message.success(JSON.stringify(result)); await load() } catch (e) { message.error(e instanceof Error ? e.message : String(e)) } }
-  return <div className="ops-page"><div className="ops-page-inner"><header className="ops-page-head"><div><h2 className="ops-page-title">图谱同步</h2><p className="ops-page-subtitle">Outbox 重试、全量重建与计数对账。</p></div><Space><Button onClick={() => void run(graphRetry)}>重试失败项</Button><Button onClick={() => void run(graphRebuild)}>全量重建</Button><Button type="primary" onClick={() => void run(graphReconcile)}>对账</Button></Space></header>{error && <Alert type="error" showIcon message="Neo4j 不可用" description={error} />}{status && <><Row gutter={[16, 16]}>{Object.entries(status.counts).map(([key, value]) => <Col span={8} key={key}><Card><Statistic title={key} value={value} /></Card></Col>)}</Row><div className="ops-card"><Table rowKey="id" size="small" dataSource={status.items} pagination={false} locale={{ emptyText: error ? '数据取不到' : '暂无同步事件' }} columns={[{ title: 'ID', dataIndex: 'id' }, { title: '类型', dataIndex: 'aggregate_type' }, { title: '状态', dataIndex: 'status' }, { title: '最后错误', dataIndex: 'last_error' }]} /></div></>}</div></div>
+  return <div className="ops-page"><div className="ops-page-inner"><header className="ops-page-head"><div><h2 className="ops-page-title">图谱同步</h2><p className="ops-page-subtitle">Outbox 重试、全量重建与计数对账。</p></div><Space><Button onClick={() => void run(graphRetry)}>重试失败项</Button><Button onClick={() => void run(graphRebuild)}>全量重建</Button><Button type="primary" onClick={() => void run(graphReconcile)}>对账</Button></Space></header>{phase === 'error' && <Alert type="error" showIcon message="Neo4j 不可用" description={error} />}{status && <><Row gutter={[16, 16]}>{Object.entries(status.counts).map(([key, value]) => <Col span={8} key={key}><Card><Statistic title={key} value={value} /></Card></Col>)}</Row><div className="ops-card"><Table rowKey="id" size="small" dataSource={status.items} pagination={false} locale={{ emptyText: phase === 'error' ? <FetchNotice phase="error" error={error} compact /> : '暂无同步事件' }} columns={[{ title: 'ID', dataIndex: 'id' }, { title: '类型', dataIndex: 'aggregate_type' }, { title: '状态', dataIndex: 'status' }, { title: '最后错误', dataIndex: 'last_error' }]} /></div></>}</div></div>
 }

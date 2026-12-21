@@ -73,6 +73,17 @@ export default function DevicesPage() {
     if (detail) openDrawer('device', { assetNo: detail })
   }, [openDrawer])
 
+  // ⭐ 2026-12-21 评审修复: 抽屉关掉后把 ?detail 从地址栏摘掉 (与 DetailDrawer 同规则),
+  //   否则关闭后刷新/后退会把抽屉又弹出来。
+  const drawerKind = useDrawerStore((s) => s.kind)
+  useEffect(() => {
+    if (useDrawerStore.getState().kind === 'device') return
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('detail')) return
+    url.searchParams.delete('detail')
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`)
+  }, [drawerKind])
+
   const phase = fetchPhase({ loading, error, count: rows.length })
 
   return (
@@ -133,7 +144,8 @@ export default function DevicesPage() {
               onClick: () => {
                 const url = new URL(window.location.href)
                 url.searchParams.set('detail', record.asset_no)
-                window.history.replaceState({}, '', `${url.pathname}${url.search}`)
+                // ⭐ 2026-12-21 评审修复: 保留 React Router 的 history.state (usr/key/idx)。
+                window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`)
                 openDrawer('device', { assetNo: record.asset_no })
               },
             })}

@@ -32,6 +32,8 @@ RESOURCE_FIELDS: dict[str, tuple[str, ...]] = {
     "leads": (
         "id",
         "name",
+        # ⭐ 2026-12-21 评审修复: 去重/重复检查依赖 normalized_name, 之前表与字段表都缺它。
+        "normalized_name",
         "company",
         "contact_name",
         "phone",

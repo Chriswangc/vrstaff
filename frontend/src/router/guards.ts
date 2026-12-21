@@ -14,10 +14,14 @@ export function landingPath(): string {
 /**
  * 接收 `?redirect=` 的原始值，只放行单斜杠开头的站内路径。
  * `//evil.example`、带协议的绝对 URL 与 `/login` 自身都拒绝，避免开放重定向或循环。
+ *
+ * ⭐ 2026-12-21 评审修复: 反斜杠与控制字符会被 URL 解析器归一成协议相对地址
+ *   (`/\evil.example` → `http://evil.example/`)，必须一并拒绝。
  */
 export function safeRedirect(raw: string | null | undefined): string | null {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null
-  if (raw === '/login' || raw.startsWith('/login?')) return null
+  if (/[\\\u0000-\u001f\u007f]/.test(raw)) return null
+  if (raw === '/login' || raw.startsWith('/login?') || raw === '/login/') return null
   return raw
 }
 

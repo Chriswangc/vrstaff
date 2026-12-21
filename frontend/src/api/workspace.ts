@@ -50,7 +50,7 @@ export interface WorkspaceData {
     funnel?: Record<string, { count: number; amount: number }>
     perspective_narrowed?: boolean
   }
-  sources: Record<'equipment' | 'tasks' | 'approvals', WorkspaceSourceState>
+  sources: Record<'equipment' | 'tasks' | 'approvals' | 'crm', WorkspaceSourceState>
   crm_ready: boolean
 }
 

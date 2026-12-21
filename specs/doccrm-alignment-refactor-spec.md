@@ -991,6 +991,7 @@ skip 不等于通过；数字必须是实测产物。
 | M19 `auth-hardening` | S9 | 已实现（Argon2id/轮换/重用吊销/限流） | — |
 | M20 `legacy-migration` | S9 | 已实现（15 个存量路由全部迁入业务模块，`app/api/` 仅余依赖出口） | — |
 | M21 `finish` | S10 | 已实现（design-taste 重跑记录、文档/生成物刷新、全量本地证据；OPEN3 与远端 CI 令牌为显式未验证项） | — |
+| 合并前评审修复 | S10 后 | 已实现（本地验证，见 §13.2 轮次 22；全量后端/Playwright 待用户本机复核后合并） | — |
 
 ### 13.2 逐轮进度
 
@@ -1251,6 +1252,56 @@ skip 不等于通过；数字必须是实测产物。
   4 条生成物过期均已修复，最终在刷新后的干净工作树上取得上述单一全绿全量日志。
 - **流程例外/下一步**：Gitee API 无令牌，远端 PR/CI 无法自动创建与核验（§14.4）；
   登录页 3 条设计门禁需产品所有者决定是否做双栏产品视觉，或继续按 SPA 登录页口径接受。
+
+**轮次 22 · 合并前代码评审与修复（2026-12-21）**
+
+- **审查**：项目所有者指示 `/code-review` 审 `refactor/doccrm-alignment` 相对 master 的全部提交
+  （e54f217..9adccb0，748 文件），再由 4 个并行代理分面（后端 / 前端 / 规约合规 / 安全纪律）复核。
+  审出「严重」4 项、「高」5 项及一批中低问题后，所有者指示「修掉，重跑，再合并」。
+- **修复（均带 ⭐ 2026-12-21 注释）**：
+  - 严重：① `crm.router` 的 `resource[:-1]` 把 opportunities/activities 拼成
+    `opportunitie:`/`activitie:`（端点全 403、范围资源名与审计动作名错）⇒ 改显式单数白名单，
+    `crm.service._resource_name` 同步；② `finance.service` 单条写操作（update/delete/submit/
+    增删设备清单/登记回款）全部补 `assert_can_access`，`get_record` 收口到共享断言（SELF 不再
+    放宽成 TEAM）；③ `rbac/data_scope.resolve_scopes` 把系统角色短名映射回 `role_*` id 再查
+    `role_data_scopes`（之前系统角色配的范围从不生效）；④ `api/client.ts` 补 401 刷新单飞
+    （共享 Promise，配合后端轮换/重用检测，避免并发 401 把整族吊销）。
+  - 高：leads 补 `normalized_name`（新迁移 `0006_crm_leads_normalized`：加列 + 回填 + 唯一索引）；
+    `convert_lead` 走内部写路径回写 `converted_*`（不进 MUTABLE 白名单）；`update_record`/`create_record`
+    接通状态机校验（PATCH 直跳 422、初始值只许 NEW/QUALIFICATION）；公海列表豁免三档范围；
+    `fetchState` 8 条新页面豁免清零 ⇒ 8 个页面改走 `fetchPhase` + `FetchNotice` 并登记为消费点。
+  - 中低：审批撤回补 `AND status='pending'` 并还原报价/合同为草稿；提交审批失败补偿还原；
+    被拒记录修订后回草稿可重新提交；图谱 rebuild/reconcile/`_pg_row` 过滤软删行；`/api/graph/crm`
+    按 §6.7 先算 SQL 可见集再作 Cypher 参数、越权中心返回空图；`/intelligence/ask` 无 subject 时
+    客户快照按范围过滤；文档绑定补文档 ACL 与绑定对象存在性/范围校验；bcrypt 透明重哈希不再
+    清 `must_change_password`；登录限流取 X-Real-IP / X-Forwarded-For 且桶表超限清扫；`rotate()`
+    改条件更新原子占用（并发竞用按重用吊销整族）、`revoke` 校验令牌归属；CRM 去重结果按范围过滤、
+    duplicates 接受两种 pool 读权限任一；服务工单→检修工单补写范围断言；经营看板视角收窄判断修正；
+    `finance` 列表支持 `contract_id` 筛选（合同详情回款改为后端筛）。前端：结构化错误 detail 取
+    `message`（不再 `[object Object]`）；`askIntelligence` 改发 `subject_type/subject_id`；
+    `approval:inbox:read` 与 §6.1 对齐；管理页三页签按 `user/team/role:manage` 分判；
+    `safeRedirect` 拒反斜杠/控制字符；`/approvals/detail/:id` 归入审批视图标题；CRUD 列表补
+    分页、释放原因去 `window` 全局、审批详情决定后重拉保留时间线、通知抽屉失败态、CRM 源失败
+    错误态、设备抽屉深链清理 `?detail` 并保留 router history state。
+- **测试与产物**：新增 `backend/tests/test_doccrm_review_fixes.py`（15 条）与
+  `frontend/tests/apiClientReview.test.ts`（3 条），改钉 `viewsRegistry`/`workspacePage`/`routerGuards`；
+  4 条变异锚点换锚（738 条全部恰好命中）；生成物按序刷新：`export_openapi.py`（仅新增 contract_id
+  query 参数）→ `gen:api` → `readme_test_counts`（后端 3905→3920、前端静态 879→885）→
+  `measure_slice4_final --write/--check` → `ci_timeout_budget.py check` ✅。
+- **证据**：前端 `tsc` 两套 + `build` 通过，vitest **108 文件 / 838 条全绿**；后端沙箱无 PostgreSQL，
+  用 PGlite(wasm, 无 pgvector；临时注入 autocommit + 关预编译语句，仅测试副本，未入仓) + 手建
+  schema 跑 **159 条**相关测试通过（新增 15 条 + doccrm 模块/流程 + auth_hardening + crm_ai +
+  crm_graph_sync + admin 审计 + 权限可见性 + 基线/文档/分层/领域字面量/依赖/CI 预算矩阵等守卫）；
+  改动 Python 文件 `ruff check` + `ruff format` 绿。
+- **未验证项**：全量后端 `pytest tests/`（3920 条）与全量 Playwright 本轮未在真 PG/Neo4j/浏览器
+  环境重跑；`mypy` 未跑；`test_openapi_export_is_in_sync` 与 `test_api_db_target_guard` 在沙箱
+  因无真 PG/依赖版本差异（openapi 仅差 `format: binary` 一行）无法在本轮等价复现，需用户本机
+  CI/全量复核；Gitee CI 仍读不到（§14.4 #3）；design-taste 未重跑。
+- **其他**：新守卫 `test_openapi_export_sync_guard.py` / `apiTypesGenSync.test.ts` 仍未登记进
+  变异清单（freshness 检查只报告不阻断，登记 + 红探针留待后续轮次）；新增页面仍未改用
+  `components/ui/*` 模板原语（§7.3 风格欠账，功能不受影响）。
+- **下一步**：用户本机 `git push origin master`（及分支）并跑全量回归；工作区另有 3 个未提交的
+  登录页换肤改动（LoginPage.tsx / admin.css / app.css），未随本轮提交，由所有者决定去留。
 
 ---
 

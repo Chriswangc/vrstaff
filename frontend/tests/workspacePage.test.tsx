@@ -27,6 +27,7 @@ function payload(over: Record<string, unknown> = {}) {
       equipment: { status: 'ok' },
       tasks: { status: 'ok' },
       approvals: { status: 'ok' },
+      crm: { status: 'ok' },
     },
     crm_ready: false,
     ...over,
@@ -67,11 +68,30 @@ describe('WorkspacePage', () => {
         equipment: { status: 'error', error: '设备库不可用' },
         tasks: { status: 'ok' },
         approvals: { status: 'ok' },
+        crm: { status: 'ok' },
       },
     }))
     render(<AntApp><WorkspacePage /></AntApp>)
     expect(await screen.findByText('设备库不可用')).toBeTruthy()
     expect(screen.getByTestId('workspace-equipment-panel').textContent).toContain('这份数据取不到')
+  })
+
+  // ⭐ 2026-12-21 评审修复: CRM 聚合失败时漏斗显示错误态, 不把「取不到」演成「暂无商机数据」。
+  it('CRM 源失败时漏斗面板显示错误态而不是空态', async () => {
+    api.getWorkspace.mockResolvedValue(payload({
+      crm: {},
+      sources: {
+        equipment: { status: 'ok' },
+        tasks: { status: 'ok' },
+        approvals: { status: 'ok' },
+        crm: { status: 'error', error: 'CRM 聚合失败' },
+      },
+    }))
+    render(<AntApp><WorkspacePage /></AntApp>)
+    expect(await screen.findByTestId('workspace-funnel-panel')).toBeTruthy()
+    const funnel = screen.getByTestId('workspace-funnel-panel').textContent || ''
+    expect(funnel).toContain('这份数据取不到')
+    expect(funnel).not.toContain('暂无商机数据')
   })
 
   it('展示 CRM KPI、最近跟进与商机漏斗', async () => {

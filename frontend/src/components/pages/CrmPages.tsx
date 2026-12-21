@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Card, Col, Descriptions, Drawer, Empty, Form, Input, InputNumber, List, Modal, Pagination, Row, Segmented, Select, Space, Table, Tabs, Timeline } from 'antd'
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useDrawerEscape } from '../../hooks/useDrawerEscape'
+import FetchNotice from '../FetchNotice'
+import { fetchPhase } from '../fetchState'
 import {
   claimFromPool,
   attachCustomerAsset,
@@ -77,6 +79,26 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
     finally { setLoading(false) }
   }, [def.resource, page, query])
   useEffect(() => { void load() }, [load])
+  // ⭐ 2026-12-21 评审修复: 走共享判定 fetchPhase (取不到 ≠ 没有)。
+  const phase = fetchPhase({ loading, error, count: items.length })
+
+  // ⭐ 2026-12-21 评审修复: 释放原因存在每张弹窗自己的闭包里, 不再用 window 全局
+  //   (之前上一次的原因会串到下一次, 且从不清空)。
+  const openRelease = (row: CrmRecord) => {
+    let reason = ''
+    modal.confirm({
+      title: '释放到公海',
+      content: <Input placeholder="释放原因" onChange={(event) => { reason = event.target.value }} />,
+      onOk: async () => {
+        if (!reason.trim()) { message.error('请填写释放原因'); throw new Error('reason required') }
+        try {
+          await releaseToPool(def.resource as 'customers' | 'leads', row.id, reason.trim())
+          message.success('已释放到公海')
+          await load()
+        } catch (e) { message.error(e instanceof Error ? e.message : String(e)); throw e }
+      },
+    })
+  }
 
   useEffect(() => {
     if (def.resource !== 'customers' || detail) return
@@ -90,14 +112,14 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
   const openDetail = (row: CrmRecord) => {
     const url = new URL(window.location.href)
     url.searchParams.set('detail', row.id)
-    window.history.replaceState({}, '', `${url.pathname}${url.search}`)
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`)
     setDetail(row)
   }
 
   const closeDetail = () => {
     const url = new URL(window.location.href)
     url.searchParams.delete('detail')
-    window.history.replaceState({}, '', `${url.pathname}${url.search}`)
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`)
     setDetail(null)
   }
 
@@ -119,7 +141,7 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
       {def.resource === 'leads' && row.status === 'QUALIFIED' && <Button size="small" onClick={async () => { await convertLead(row.id); message.success('已转化客户与商机'); await load() }}>转化</Button>}
       {def.resource === 'leads' && <Select size="small" className="fe-select-cap" placeholder="推进状态" options={OPT_STATUS_LEAD} onChange={async (value) => { try { await updateCrm('leads', row.id, { status: value }); message.success('状态已更新'); await load() } catch (e) { message.error(e instanceof Error ? e.message : String(e)) } }} />}
       {def.resource === 'opportunities' && <Select size="small" className="fe-select-cap" placeholder="推进阶段" options={OPT_STAGE} onChange={async (value) => { try { await moveOpportunity(row.id, value); message.success('阶段已更新'); await load() } catch (e) { message.error(e instanceof Error ? e.message : String(e)) } }} />}
-      {(def.resource === 'customers' || def.resource === 'leads') && <Button size="small" onClick={() => modal.confirm({ title: '释放到公海', content: <Input id="pool-reason" placeholder="释放原因" onChange={(e) => { (window as unknown as { __poolReason?: string }).__poolReason = e.target.value }} />, onOk: async () => { try { const reason = (window as unknown as { __poolReason?: string }).__poolReason || ''; await releaseToPool(def.resource as 'customers' | 'leads', row.id, reason); await load() } catch (e) { message.error(e instanceof Error ? e.message : String(e)); throw e } } })}>释放</Button>}
+      {(def.resource === 'customers' || def.resource === 'leads') && <Button size="small" onClick={() => openRelease(row)}>释放</Button>}
       <Button danger size="small" onClick={() => remove(row)}>删除</Button>
     </Space>
   )
@@ -131,15 +153,15 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
     <div className="ops-page"><div className="ops-page-inner">
       <header className="ops-page-head"><div><h2 className="ops-page-title">{def.title}</h2><p className="ops-page-subtitle">共 {total} 条 · 支持搜索、分页与受控写操作</p></div><Space>{def.resource === 'opportunities' && <Segmented aria-label="商机视图" value={viewMode} options={[{ label: '列表', value: 'table' }, { label: '看板', value: 'kanban' }]} onChange={(value) => setViewMode(value as 'table' | 'kanban')} />}<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button><Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建</Button></Space></header>
       <div className="ops-card"><Space><Input.Search className="fe-input-cap" placeholder="搜索名称" allowClear onSearch={(value) => { setPage(1); setQuery(value) }} /><span className="ops-muted">第 {page} 页</span></Space></div>
-      {error && <Alert type="error" showIcon message="列表取不到" description={error} />}
+      {phase === 'error' && <Alert type="error" showIcon message="列表取不到" description={error} />}
       {def.resource === 'opportunities' && viewMode === 'kanban' ? (
         <div data-testid="opportunity-kanban"><Row gutter={[12, 12]}>{OPT_STAGE.map((option) => (
           <Col xs={24} md={12} xl={8} key={option.value}><Card size="small" title={`${option.label} · ${items.filter((item) => item.stage === option.value).length}`}>
             {items.filter((item) => item.stage === option.value).map((item) => <Card key={item.id} size="small" onClick={() => openEdit(item)}><strong>{String(item.name)}</strong><div>{String(item.amount ?? 0)} {String(item.currency ?? 'CNY')}</div></Card>)}
-            {items.filter((item) => item.stage === option.value).length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无商机" />}
+            {phase !== 'error' && items.filter((item) => item.stage === option.value).length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无商机" />}
           </Card></Col>
         ))}</Row></div>
-      ) : <div className="ops-card"><Table<CrmRecord> rowKey="id" size="small" loading={loading} dataSource={items} columns={columns} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: loading ? '加载中…' : '暂无记录' }} /><Pagination current={page} pageSize={20} total={total} showSizeChanger={false} onChange={setPage} /></div>}
+      ) : <div className="ops-card"><Table<CrmRecord> rowKey="id" size="small" loading={loading} dataSource={items} columns={columns} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: phase === 'error' ? <FetchNotice phase="error" error={error} compact /> : loading ? '加载中…' : '暂无记录' }} /><Pagination current={page} pageSize={20} total={total} showSizeChanger={false} onChange={setPage} /></div>}
       <Modal open={open} title={editing ? `编辑${def.title}` : `新建${def.title}`} onOk={() => void submit()} onCancel={() => setOpen(false)} destroyOnHidden>
         <Form form={form} layout="vertical">{def.fields.map((field) => <Form.Item key={field.name} name={field.name} label={field.label} rules={field.required ? [{ required: true, message: `请输入${field.label}` }] : undefined}>{field.type === 'number' ? <InputNumber /> : field.type === 'textarea' ? <Input.TextArea rows={3} /> : field.type === 'select' ? <Select options={field.options} /> : <Input />}</Form.Item>)}</Form>
       </Modal>
@@ -204,5 +226,6 @@ export function CrmLifecyclePage() {
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(async () => { try { const res = await listCrm('customers' as CrmResource, { page: 1, page_size: 100, include_pool: true } as never); setItems(res.items); setError(null) } catch (e) { setError(e instanceof Error ? e.message : String(e)); setItems([]) } }, [])
   useEffect(() => { void load() }, [load])
-  return <div className="ops-page"><div className="ops-page-inner"><header className="ops-page-head"><div><h2 className="ops-page-title">公海与去重</h2><p className="ops-page-subtitle">认领公海客户；重复组由后端按规范化名称计算。</p></div></header>{error ? <Alert type="error" showIcon message="公海取不到" description={error} /> : <div className="ops-card"><Table rowKey="id" size="small" dataSource={items} pagination={false} columns={[{ title: '名称', dataIndex: 'name' }, { title: '释放原因', dataIndex: 'pool_reason' }, { title: '操作', render: (_: unknown, row: CrmRecord) => <Button size="small" onClick={async () => { await claimFromPool('customers', row.id); message.success('已认领'); await load() }}>认领</Button> }]} locale={{ emptyText: '公海暂无客户' }} /></div>}</div></div>
+  const phase = fetchPhase({ error, count: items.length })
+  return <div className="ops-page"><div className="ops-page-inner"><header className="ops-page-head"><div><h2 className="ops-page-title">公海与去重</h2><p className="ops-page-subtitle">认领公海客户；重复组由后端按规范化名称计算。</p></div></header>{phase === 'error' ? <Alert type="error" showIcon message="公海取不到" description={error} /> : <div className="ops-card"><Table rowKey="id" size="small" dataSource={items} pagination={false} columns={[{ title: '名称', dataIndex: 'name' }, { title: '释放原因', dataIndex: 'pool_reason' }, { title: '操作', render: (_: unknown, row: CrmRecord) => <Button size="small" onClick={async () => { try { await claimFromPool('customers', row.id); message.success('已认领'); await load() } catch (e) { message.error(e instanceof Error ? e.message : String(e)) } }}>认领</Button> }]} locale={{ emptyText: '公海暂无客户' }} /></div>}</div></div>
 }

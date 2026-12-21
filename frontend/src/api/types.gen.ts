@@ -6557,6 +6557,7 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 query?: string | null;
+                contract_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -6900,6 +6901,7 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 query?: string | null;
+                contract_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -7073,6 +7075,7 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 query?: string | null;
+                contract_id?: string | null;
             };
             header?: never;
             path?: never;

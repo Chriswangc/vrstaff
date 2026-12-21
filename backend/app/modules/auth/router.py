@@ -93,7 +93,14 @@ class LogoutRequest(BaseModel):
 @router.post("/login", response_model=LoginResponse)
 def login(req: LoginRequest, request: Request):
     """本地账号密码登录；refresh 为服务端可轮换的不透明随机值。"""
-    ip = request.client.host if request.client else "unknown"
+    # ⭐ 2026-12-21 评审修复: 部署在 nginx 之后时 request.client.host 恒为代理 IP
+    #   ⇒ 限流键退化成「用户名全集桶」, 攻击者可把任意账号锁死。优先取代理写的来源 IP。
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    ip = (
+        request.headers.get("x-real-ip")
+        or forwarded
+        or (request.client.host if request.client else "unknown")
+    )
     if not check_login_rate(req.username, ip):
         raise HTTPException(status_code=429, detail="登录尝试过多，请稍后再试")
     provider = LocalAuthProvider()
@@ -236,7 +243,8 @@ def logout(req: LogoutRequest | None = None, user: UserContext = Depends(get_cur
     if req and req.refresh_token:
         from app.modules.auth.token_service import revoke
 
-        revoke(req.refresh_token)
+        # ⭐ 2026-12-21 评审修复: 只允许吊销自己的令牌族, 不能凭泄露的他人 refresh 注销别人会话。
+        revoke(req.refresh_token, user_id=user.id)
     try:
         from app.modules.logging.audit import audit
 

@@ -181,7 +181,8 @@ export const VIEWS: Record<View, ViewDef> = {
     label: '我的待审批',
     icon: AuditOutlined,
     path: '/approvals/inbox',
-    requiresPermission: 'action:approve',
+    // ⭐ 2026-12-21 评审修复: 与规约 §6.1 / 后端 /api/approvals/business?kind=inbox 同码。
+    requiresPermission: 'approval:inbox:read',
     title: '审批中心',
   },
   'approvals-initiated': { label: '我发起的', icon: AuditOutlined, path: '/approvals/initiated', requiresPermission: 'approval:initiated:read', title: '我发起的审批' },
@@ -229,10 +230,18 @@ export const VIEWS: Record<View, ViewDef> = {
     label: '用户',
     icon: SettingOutlined,
     path: '/admin/users',
-    // ⭐ 按权限码开, 不按角色名 —— 自定义角色被授予 role:manage 就该进得来。
-    requiresPermission: 'role:manage',
+    // ⭐ 2026-12-21 评审修复: 三个页签各有权限码 (规约 §6.1: user:manage / team:manage /
+    //   role:manage)。菜单按「任一」显示, 具体路由的守卫在 router 里按页签判。
+    anyPermissions: ['user:manage', 'team:manage', 'role:manage'],
     title: '用户与角色',
   },
+}
+
+/** 管理页每个页签 (路径最后一段) 需要的权限码 (规约 §6.1)。 */
+export const ADMIN_TAB_PERMISSIONS: Record<AdminTab, string> = {
+  users: 'user:manage',
+  teams: 'team:manage',
+  roles: 'role:manage',
 }
 
 /**
@@ -322,6 +331,9 @@ export function canSee(view: View, permissions: string[] | undefined): boolean {
 export function viewOfPath(pathname: string): View | null {
   // 管理页的三个页签各有路径；它们共享同一页面与权限码。
   if (/^\/admin\/(users|teams|roles)(\/|$)/.test(pathname)) return 'admin'
+  // ⭐ 2026-12-21 评审修复: 审批详情整页不在菜单里但可直达, 之前落到 null
+  //   ⇒ 顶栏显示「页面不存在」。
+  if (/^\/approvals\/detail\//.test(pathname)) return 'approvals'
   let best: View | null = null
   for (const v of Object.keys(VIEWS) as View[]) {
     const p = VIEWS[v].path

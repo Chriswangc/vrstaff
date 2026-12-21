@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.common.deps import UserContext, require_permission
+from app.modules.common.deps import UserContext, get_current_user, require_permission
 from app.modules.crm import service
 
 router = APIRouter(prefix="/api/crm", tags=["crm"])
+
+#: ⭐ 2026-12-21 评审修复: 资源名 → 单数资源名的**显式**白名单。
+#:   之前用 `resource[:-1]` 截尾, 把 opportunities / activities 截成了
+#:   `opportunitie` / `activitie`, 拼出的权限码没有任何角色持有 ⇒ 全部 403。
+RESOURCE_SINGULARS = {
+    "customers": "customer",
+    "leads": "lead",
+    "contacts": "contact",
+    "opportunities": "opportunity",
+    "activities": "activity",
+    "tasks": "task",
+}
 
 
 class RecordPayload(BaseModel):
@@ -23,8 +35,20 @@ class AssetPayload(BaseModel):
     asset_no: str
 
 
+def _require_pool_read(user: UserContext = Depends(get_current_user)) -> UserContext:
+    """⭐ 2026-12-21 评审修复: 规约 §6.1 要求「crm:customer:pool:read 或 crm:lead:pool:read」。"""
+    if not (
+        user.has_permission("crm:customer:pool:read") or user.has_permission("crm:lead:pool:read")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Missing permission: crm:customer:pool:read or crm:lead:pool:read",
+        )
+    return user
+
+
 @router.get("/lifecycle/duplicates")
-def duplicates(user: UserContext = Depends(require_permission("crm:customer:pool:read"))) -> dict:
+def duplicates(user: UserContext = Depends(_require_pool_read)) -> dict:
     return service.list_duplicates(user)
 
 
@@ -107,7 +131,7 @@ def remove_customer_asset(
 
 
 def _register_resource(resource: str) -> None:
-    singular = resource[:-1]
+    singular = RESOURCE_SINGULARS[resource]
 
     def list_endpoint(
         page: int = Query(default=1, ge=1),
