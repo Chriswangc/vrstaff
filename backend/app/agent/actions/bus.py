@@ -492,12 +492,12 @@ class ActionBus:
         if req.action_id:
             decision = self._domain_gate(req.action_id, req.args)
             if not decision.allowed:
-                status = (
+                gate_status = (
                     STATUS_INTERLOCKED
                     if decision.status == "INTERLOCKED"
                     else STATUS_DENIED
                 )
-                return self._record(req, level, key, args_blob, status, decision.reason)
+                return self._record(req, level, key, args_blob, gate_status, decision.reason)
         elif level != RiskLevel.READ.value:
             # 写类调用必须绑定本体动作 id（缺声明 ⇒ 拒绝，不静默放行）
             return self._record(
@@ -989,8 +989,8 @@ class ActionBus:
         post = self._run_post_check(
             contract_action, row.get("task_id") or "", args, text, record=False
         )
-        err = post.get("reason") if post.get("verdict") == "mismatch" else None
-        repo.finish_action(action_id, STATUS_EXECUTED, result_json=_dump(text), error=err)
+        post_error = post.get("reason") if post.get("verdict") == "mismatch" else None
+        repo.finish_action(action_id, STATUS_EXECUTED, result_json=_dump(text), error=post_error)
         if probe is not None:
             probe["exec_ms"] = (time.perf_counter() - t_exec) * 1000.0
         outcome = ActionOutcome(
@@ -1003,7 +1003,7 @@ class ActionBus:
             level=level,
             idempotency_key=key,
             action_id=action_id,
-            error=err,
+            error=post_error,
         )
         return self._attach_verification(outcome, post, row.get("task_id") or "")
 

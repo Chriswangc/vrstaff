@@ -577,6 +577,7 @@ def aggregate_traces(days: int = 30) -> dict:
                 """,
                 (days,),
             ).fetchone()
+            assert row is not None
             # ⭐ 引用合规率 / 幻觉引用率 (B-5)。
             #   分母 = 合规引用 + 幻觉引用 (答案里总共引用了多少条)。
             #   ⚠️ 分母为 0 时返回 **None 而不是 0** ——

@@ -383,9 +383,9 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         doc_count = len(visible_docs)
         total_chunks = sum(int(d.get("chunk_count") or 0) for d in visible_docs)
 
-        conv_count = int(
-            conn.execute("SELECT COUNT(*) AS c FROM conversations").fetchone()["c"] or 0
-        )
+        conv_row = conn.execute("SELECT COUNT(*) AS c FROM conversations").fetchone()
+        assert conv_row is not None
+        conv_count = int(conv_row["c"] or 0)
 
         cutoff = (datetime.now() - timedelta(days=29)).strftime("%Y-%m-%d")
         # ⭐ 切片 5.3 之后 `messages.created_at` 是 **PG timestamptz**:
@@ -398,14 +398,13 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         #   2026-10-30 批次 8-L): 原来是全量 COUNT(*), 而顶栏副标题声称
         #   「每 30 天滚动窗口」, 同屏的趋势图也是 30 天 ——
         #   一个全量一个 30 天, 读者无从判断该信哪个。
-        question_count = int(
-            conn.execute(
-                "SELECT COUNT(*) AS c FROM messages "
-                "WHERE role='user' AND created_at::date >= ?::date",
-                (cutoff,),
-            ).fetchone()["c"]
-            or 0
-        )
+        question_row = conn.execute(
+            "SELECT COUNT(*) AS c FROM messages "
+            "WHERE role='user' AND created_at::date >= ?::date",
+            (cutoff,),
+        ).fetchone()
+        assert question_row is not None
+        question_count = int(question_row["c"] or 0)
         trend_rows = conn.execute(
             "SELECT to_char(created_at, 'YYYY-MM-DD') AS d, COUNT(*) AS c "
             "FROM messages "
@@ -432,14 +431,13 @@ def get_dashboard_stats(_user: UserContext = Depends(get_current_user)):
         user_contents = [r["content"] for r in hot_q_rows]
 
         # 窗口内提问总数 (与 KPI 的 question_count 同窗口 ⇒ 同屏两个数可对照)
-        window_question_count = int(
-            conn.execute(
-                "SELECT COUNT(*) AS c FROM messages "
-                "WHERE role='user' AND created_at::date >= ?::date",
-                (cutoff,),
-            ).fetchone()["c"]
-            or 0
-        )
+        window_question_row = conn.execute(
+            "SELECT COUNT(*) AS c FROM messages "
+            "WHERE role='user' AND created_at::date >= ?::date",
+            (cutoff,),
+        ).fetchone()
+        assert window_question_row is not None
+        window_question_count = int(window_question_row["c"] or 0)
         # ⭐ 采样是否被 LIMIT 截断 —— 截断了就必须说清楚, 不能让读者以为
         #   "近 30 天所有提问"都被统计了。
         hot_truncated = window_question_count > len(user_contents)

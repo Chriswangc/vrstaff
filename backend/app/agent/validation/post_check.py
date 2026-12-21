@@ -209,7 +209,7 @@ def run_post_check(
     loaded = _resolve_contract(contract=contract, pack=pack, pack_root=pack_root)
     action = loaded.action(action_id) if loaded is not None and action_id else None
     if action is None:
-        payload = {
+        payload: dict[str, Any] = {
             "verdict": VERDICT_SKIPPED,
             "reason": "动作未在契约中声明，无可复核后置条件",
             "expected": {},
@@ -355,7 +355,7 @@ def reconcile_verifications(
     conn = dbx.connect()
     try:
         rows = conn.execute(sql, params).fetchall()
-        pending = [
+        pending: list[dict[str, Any]] = [
             {
                 "id": int(r["id"]),
                 "task_id": r["task_id"] or "",

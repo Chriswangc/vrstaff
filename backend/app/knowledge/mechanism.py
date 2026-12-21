@@ -571,11 +571,15 @@ def _eval_node(node: ast.AST, env: Mapping[str, Any]) -> Any:
         return _unary(isinstance(node.op, ast.USub), value)
     if isinstance(node, ast.Call):
         args = [_eval_node(a, env) for a in node.args]
+        if not isinstance(node.func, ast.Name):
+            raise ExpressionError("只支持按名称调用内置函数")
         return _call_function(node.func.id, args)
     if isinstance(node, ast.Subscript):
+        if not isinstance(node.value, ast.Name):
+            raise ExpressionError("下标只能用于命名序列变量")
         seq = env[node.value.id]
         idx = _const_int(node.slice)
-        if not _is_seq(seq):
+        if idx is None or not _is_seq(seq):
             raise ExpressionError("下标只能用于 series 变量")
         if idx >= len(seq) or idx < -len(seq):
             raise ExpressionError(f"下标越界: {idx}（长度 {len(seq)}）")
@@ -908,6 +912,7 @@ def parse_mechanism_yaml(text: str) -> MechanismDoc:
             errors.append((fp, "必须是映射"))
             continue
         kind = item.get("kind")
+        parsed: ThresholdMechanism | FormulaMechanism | None
         if kind == "threshold":
             parsed = _parse_threshold(item, fp, errors)
         elif kind == "formula":
@@ -966,6 +971,7 @@ def parse_mechanism_yaml(text: str) -> MechanismDoc:
 
     if errors:
         raise MechanismError(errors)
+    assert isinstance(version, int) and not isinstance(version, bool)
     return MechanismDoc(version=version, mechanisms=tuple(mechanisms), fault_trees=tuple(trees))
 
 

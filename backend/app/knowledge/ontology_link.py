@@ -414,12 +414,12 @@ def build_links(contract: Any, question: str) -> OntologyLinks:
     # 去重 mentions（同一 id 可能命中多个关键词）
     seen_mentions: set[tuple[str, str]] = set()
     uniq_mentions: list[OntologyMention] = []
-    for m in mentions:
-        key = (m.kind, m.id)
+    for mention in mentions:
+        key = (mention.kind, mention.id)
         if key in seen_mentions:
             continue
         seen_mentions.add(key)
-        uniq_mentions.append(m)
+        uniq_mentions.append(mention)
 
     return OntologyLinks(
         mentions=tuple(uniq_mentions),

@@ -87,12 +87,12 @@ def list_records(kind: str, user: UserContext, page: int, page_size: int) -> Pag
     scope, params = apply_scope("x", resolve_scopes(user, resource, "read"), user)
     conn = dbx.connect()
     try:
-        total = int(
-            conn.execute(
-                f"SELECT COUNT(*) FROM crm.{kind} x WHERE x.deleted_at IS NULL AND ({scope})",
-                params,  # noqa: S608
-            ).fetchone()[0]
-        )
+        count_row = conn.execute(
+            f"SELECT COUNT(*) FROM crm.{kind} x WHERE x.deleted_at IS NULL AND ({scope})",
+            params,  # noqa: S608
+        ).fetchone()
+        assert count_row is not None
+        total = int(count_row[0])
         rows = conn.execute(
             f"SELECT {', '.join('x.' + f for f in FIELDS[kind])} FROM crm.{kind} x "  # noqa: S608
             f"WHERE x.deleted_at IS NULL AND ({scope}) ORDER BY x.created_at DESC LIMIT ? OFFSET ?",
@@ -185,7 +185,7 @@ def create_ticket_work_order(ticket_id: str, user: UserContext) -> dict[str, Any
     spec.loader.exec_module(module)
     from app.config import settings
 
-    module._dsn = lambda: settings.PG_DSN
+    module.__dict__["_dsn"] = lambda: settings.PG_DSN
     create_work_order = module.create_work_order
 
     def executor(_tool: str, args: dict[str, Any]) -> str:

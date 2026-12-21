@@ -218,16 +218,18 @@ if __name__ == "__main__":  # pragma: no cover - 运维前置检查
     # ---- 数据层: 投机任务卡在哪儿 / 队列里有没有待领的 ----
     # ⚠️ PG 时代"库文件路径"不存在了 ⇒ 连接从连接池取（app/storage/dbx.py）。
     conn = dbx.connect()
-    rows: list[tuple[str, int]] | None = None
+    rows: list[Any] | None = None
     queued: int | None = None
     try:
         rows = conn.execute(
             "SELECT status, COUNT(*) FROM tasks WHERE source = 'speculative' "
             "GROUP BY status ORDER BY COUNT(*) DESC"
         ).fetchall()
-        queued = conn.execute(
+        queued_row = conn.execute(
             "SELECT COUNT(*) FROM task_queue WHERE queue_status = 'QUEUED'"
-        ).fetchone()[0]
+        ).fetchone()
+        assert queued_row is not None
+        queued = queued_row[0]
     except dbx.DBError:
         rows = None
         queued = None

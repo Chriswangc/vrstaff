@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 
@@ -99,9 +100,9 @@ def _alembic_head() -> str | None:
 
 def upgrade_head() -> None:
     """把 schema 升到 head。失败**抛异常**（fail-closed）。"""
-    from alembic import command
     from alembic.config import Config
 
+    command = importlib.import_module("alembic.command")
     cfg = Config(_ALEMBIC_INI)
     cfg.set_main_option("script_location", _ALEMBIC_DIR)
     command.upgrade(cfg, "head")

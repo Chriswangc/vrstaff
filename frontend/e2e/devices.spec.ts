@@ -23,7 +23,7 @@ test.describe('设备台账', () => {
   test('台账列出种子设备（含当前状态），点行打开设备详情抽屉', async ({ page }) => {
     await page.goto('/')
     await gotoView(page, 'devices')
-    await expect(page.getByRole('heading', { name: '设备台账' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('main').getByRole('heading', { name: '设备台账' })).toBeVisible({ timeout: 20_000 })
 
     // 种子里的 1 号主循环泵出现在台账里，当前状态 running（来自 ops.device_state）
     const row = page.locator('tr').filter({ hasText: 'EQ-0001' }).first()

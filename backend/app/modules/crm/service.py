@@ -127,11 +127,11 @@ def list_records(
     fields = ", ".join(f"{alias}.{field}" for field in repo.RESOURCE_FIELDS[resource])
     conn = dbx.connect()
     try:
-        total = int(
-            conn.execute(f"SELECT COUNT(*) FROM {table} {alias} WHERE {where}", params).fetchone()[
-                0
-            ]
-        )  # noqa: S608
+        count_row = conn.execute(
+            f"SELECT COUNT(*) FROM {table} {alias} WHERE {where}", params  # noqa: S608
+        ).fetchone()
+        assert count_row is not None
+        total = int(count_row[0])
         rows = conn.execute(
             f"SELECT {fields} FROM {table} {alias} WHERE {where} ORDER BY {alias}.created_at DESC, {alias}.id DESC LIMIT ? OFFSET ?",  # noqa: S608
             (*params, page_size, (page - 1) * page_size),

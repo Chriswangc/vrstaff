@@ -874,20 +874,20 @@ def parse_contract(data: Any) -> Contract:
             errors.append((f"{fp}.transitions", "必须是列表"))
             trans_raw = []
         transitions: list[TransitionSpec] = []
-        for k, tr in enumerate(trans_raw):
-            tfp = f"{fp}.transitions[{k}]"
-            if not isinstance(tr, Mapping):
+        for t_index, transition in enumerate(trans_raw):
+            tfp = f"{fp}.transitions[{t_index}]"
+            if not isinstance(transition, Mapping):
                 errors.append((tfp, "必须是映射"))
                 continue
-            _unknown_keys(tr, "transition", tfp, errors)
-            frm = _req_str(tr, "from", f"{tfp}.from", errors)
-            to = _req_str(tr, "to", f"{tfp}.to", errors)
+            _unknown_keys(transition, "transition", tfp, errors)
+            frm = _req_str(transition, "from", f"{tfp}.from", errors)
+            to = _req_str(transition, "to", f"{tfp}.to", errors)
             if frm and frm not in state_names:
                 errors.append((f"{tfp}.from", f"状态 {frm!r} 不在 states 中"))
             if to and to not in state_names:
                 errors.append((f"{tfp}.to", f"状态 {to!r} 不在 states 中"))
-            via = _str_list(tr.get("via"), f"{tfp}.via", errors)
-            guard = _opt_str(tr, "guard", f"{tfp}.guard", errors)
+            via = _str_list(transition.get("via"), f"{tfp}.via", errors)
+            guard = _opt_str(transition, "guard", f"{tfp}.guard", errors)
             transitions.append(
                 TransitionSpec(from_state=frm, to_state=to, via=via, guard=guard)
             )
@@ -1082,8 +1082,8 @@ def parse_contract(data: Any) -> Contract:
     interlock_map = {i.id: i for i in interlocks}
     for i, action in enumerate(actions):
         for ref in action.interlock_refs:
-            inter = interlock_map.get(ref)
-            if inter is not None and action.id not in inter.forbid_actions:
+            matched_interlock = interlock_map.get(ref)
+            if matched_interlock is not None and action.id not in matched_interlock.forbid_actions:
                 errors.append(
                     (
                         f"actions[{i}].interlock_refs",

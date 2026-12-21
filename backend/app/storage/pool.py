@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from typing import Any
 
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool, ConnectionPool
@@ -65,7 +66,7 @@ def _registry():
     import sys
     import types
 
-    mod = sys.modules.get(_POOL_REGISTRY_KEY)
+    mod: Any = sys.modules.get(_POOL_REGISTRY_KEY)
     if mod is None:
         mod = types.ModuleType(_POOL_REGISTRY_KEY)
         mod.sync_pool = None

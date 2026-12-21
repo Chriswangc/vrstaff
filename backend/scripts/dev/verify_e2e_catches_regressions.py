@@ -6569,21 +6569,25 @@ def _now() -> datetime:
             #   ⚠️ 锚点仍然**跨 6 行**: 三处子句**逐字相同** ⇒ 单行锚点无法区分
             #   ⇒ 必须把整块 WHERE 圈出来(否则命中多次 = 变异落到哪一处全靠
             #   "谁先出现" = 不可复现)。
-            r'total = conn\.execute\(\n[ \t]+"SELECT COUNT\(\*\) FROM conversations c "\n'
+            r'total_row = conn\.execute\(\n[ \t]+"SELECT COUNT\(\*\) FROM conversations c "\n'
             r'[ \t]+"WHERE \(\? = 0 OR c\.title ILIKE \? ESCAPE \'\\\\\'\) "\n'
             r'[ \t]+"AND \(\? = 1 OR c\.user_id = \?\)",\n'
             r"[ \t]+\(search_flag, like_pattern, admin_flag, user\.id\),\n"
-            r"[ \t]+\)\.fetchone\(\)\[0\]",
+            r"[ \t]+\)\.fetchone\(\)\n"
+            r"[ \t]+assert total_row is not None\n"
+            r"[ \t]+total = total_row\[0\]",
             # ⭐ 替换串是**字面替换**(不解析 \n) ⇒ 必须写真实换行 ⇒ 用三引号。
             #   ⭐⭐ 且**不能用 \1 回填缩进**: 工具的"探针"检查会先删掉 \1 再比对,
             #   删掉后的多行文本与实际写入的不一致 ⇒ 变异会被误判成"没写进去"。
             #   ⇒ 缩进**写死**(与源码一致)。
-            r'''total = conn.execute(
+            r'''total_row = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
             "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\' OR 1=1) "
             "AND (? = 1 OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id),
-        ).fetchone()[0]''',
+        ).fetchone()
+        assert total_row is not None
+        total = total_row[0]''',
             ["tests/test_conversation_search.py"],
         ),
         (
@@ -6593,17 +6597,21 @@ def _now() -> datetime:
             BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
             # ⭐⭐ 切片 5.3: 同上 ⇒ `LIKE` → `ILIKE`; 锚点仍跨 6 行(与 total 那块
             #   **逐字相同**, 只靠末行区分)。
-            r'mine_count = conn\.execute\(\n[ \t]+"SELECT COUNT\(\*\) FROM conversations c "\n'
+            r'mine_row = conn\.execute\(\n[ \t]+"SELECT COUNT\(\*\) FROM conversations c "\n'
             r'[ \t]+"WHERE \(\? = 0 OR c\.title ILIKE \? ESCAPE \'\\\\\'\) "\n'
             r'[ \t]+"AND \(\? = 1 OR c\.user_id = \?\) AND \(c\.user_id IS NULL OR c\.user_id = \?\)",\n'
             r"[ \t]+\(search_flag, like_pattern, admin_flag, user\.id, user\.id\),\n"
-            r"[ \t]+\)\.fetchone\(\)\[0\]",
-            r'''mine_count = conn.execute(
+            r"[ \t]+\)\.fetchone\(\)\n"
+            r"[ \t]+assert mine_row is not None\n"
+            r"[ \t]+mine_count = mine_row\[0\]",
+            r'''mine_row = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
             "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\' OR 1=1) "
             "AND (? = 1 OR c.user_id = ?) AND (c.user_id IS NULL OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id, user.id),
-        ).fetchone()[0]''',
+        ).fetchone()
+        assert mine_row is not None
+        mine_count = mine_row[0]''',
             ["tests/test_conversation_search.py"],
         ),
         (
@@ -6625,13 +6633,17 @@ def _now() -> datetime:
             #   否则 sqlite 会报 bindings 数量不对 ⇒ 变异自身报错 = 假绿。
             r"[8-K] 挂起数跟着搜索口径走(横幅说的是全局信号)",
             BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
-            r'pending_count = conn\.execute\(\n[ \t]+f"SELECT COUNT\(\*\) FROM conversations c \{pending_where\}",\n'
+            r'pending_count_row = conn\.execute\(\n[ \t]+f"SELECT COUNT\(\*\) FROM conversations c \{pending_where\}",\n'
             r"[ \t]+\(admin_flag, user\.id, user\.id\),\n"
-            r"[ \t]+\)\.fetchone\(\)\[0\]",
-            r'''pending_count = conn.execute(
+            r"[ \t]+\)\.fetchone\(\)\n"
+            r"[ \t]+assert pending_count_row is not None\n"
+            r"[ \t]+pending_count = pending_count_row\[0\]",
+            r'''pending_count_row = conn.execute(
             f"SELECT COUNT(*) FROM conversations c {pending_where} AND (? = 0 OR c.title LIKE ? ESCAPE '\\')",
             (admin_flag, user.id, user.id, search_flag, like_pattern),
-        ).fetchone()[0]''',
+        ).fetchone()
+        assert pending_count_row is not None
+        pending_count = pending_count_row[0]''',
             ["tests/test_conversation_search.py"],
         ),
         (
@@ -6825,26 +6837,17 @@ def _now() -> datetime:
             #   ⚠️ 锚点仍然**跨 4 行 + 前瞻**: 这一行在 dashboard.py 里出现 4 次
             #   ⇒ 必须用前瞻把范围锁定在**紧挨 trend_rows 的那一处**(question_count)。
             (
-                r"^([ \t]+)question_count = int\(\r?\n"
-                r"[ \t]+conn\.execute\(\r?\n"
-                r'[ \t]+"SELECT COUNT\(\*\) AS c FROM messages "\r?\n'
-                r'[ \t]+"WHERE role=\'user\' AND created_at::date >= \?::date",\r?\n'
+                r'^[ \t]+"WHERE role=\'user\' AND created_at::date >= \?::date",\r?\n'
                 r"[ \t]+\(cutoff,\),\r?\n"
-                r'[ \t]+\)\.fetchone\(\)\["c"\]\r?\n'
-                r"[ \t]+or 0\r?\n"
-                r"[ \t]+\)\r?\n"
-                r"[ \t]+trend_rows = conn\.execute\("
+                r"[ \t]+\)\.fetchone\(\)\r?\n"
+                r"[ \t]+assert question_row is not None\r?\n"
+                r'[ \t]+question_count = int\(question_row\["c"\] or 0\)'
             ),
-            r'''\1question_count = int(
-\1    conn.execute(
-\1        "SELECT COUNT(*) AS c FROM messages "
-\1        "WHERE role='user' AND ? IS NOT NULL",
-\1        (cutoff,),
-\1    ).fetchone()["c"]
-\1    or 0
-\1)
-\1trend_rows = conn.execute(
-''',
+            r'''            "WHERE role='user' AND ? IS NOT NULL",
+            (cutoff,),
+        ).fetchone()
+        assert question_row is not None
+        question_count = int(question_row["c"] or 0)''',
             ["tests/test_count_semantics.py"],
         ),
         (

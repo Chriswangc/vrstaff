@@ -17,6 +17,7 @@ import sys
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -731,7 +732,7 @@ app = FastAPI(
 
 from app.modules.common.errors import ApiError, api_error_handler
 
-app.add_exception_handler(ApiError, api_error_handler)
+app.add_exception_handler(ApiError, api_error_handler)  # type: ignore[arg-type]
 
 # ============================================================
 # CORS 中间件 — 允许前端跨域访问
@@ -944,7 +945,7 @@ if __name__ == "__main__":
     #   uvicorn 0.53 在 Windows 默认选 Proactor（uvicorn/loops/asyncio.py）,
     #   而 psycopg3 异步驱动不支持 Proactor ⇒ 不给 factory, 异步 PG 池建不起来。
     #   非 Windows 平台不动（默认就是 Selector/uvloop）。
-    _loop_kwargs = {}
+    _loop_kwargs: dict[str, Any] = {}
     if sys.platform == "win32":
         _loop_kwargs["loop"] = "app.storage.loop:selector_loop_factory"
     uvicorn.run(

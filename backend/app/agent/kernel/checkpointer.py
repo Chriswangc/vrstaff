@@ -45,10 +45,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+from collections.abc import AsyncIterator, Callable
+from typing import Any, cast
 
-from langgraph.checkpoint.base import BaseCheckpointSaver
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
 
 #: 线程 id 前缀分隔符（`{pack_id}:{conversation_id}`）
 PACK_SCOPE_SEP = ":"
@@ -132,20 +133,19 @@ class PackScopedSaver(BaseCheckpointSaver[str]):
 
     async def alist(
         self,
-        config: Any = None,
+        config: RunnableConfig | None,
         *,
-        filter: Any = None,  # noqa: A002 - 与基类签名逐字一致
-        before: Any = None,
+        filter: dict[str, Any] | None = None,  # noqa: A002 - 与基类签名逐字一致
+        before: RunnableConfig | None = None,
         limit: int | None = None,
-        metadata: Any = None,
-    ) -> Any:
-        return await self._saver.alist(
+    ) -> AsyncIterator[CheckpointTuple]:
+        async for item in self._saver.alist(
             self._scoped_config(config) if config else None,
             filter=filter,
             before=before,
             limit=limit,
-            metadata=metadata,
-        )
+        ):
+            yield item
 
     # -- 线程级删除（删会话时必须连带删 checkpoint）--
     async def adelete_thread(self, thread_id: str) -> Any:
@@ -179,7 +179,7 @@ async def get_pg_checkpointer() -> PackScopedSaver:
     if _saver is None:
         from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-        raw = AsyncPostgresSaver(conn=pool)
+        raw = AsyncPostgresSaver(conn=cast(Any, pool))
         await raw.setup()
         _saver = PackScopedSaver(raw)
         _saver_pool = pool

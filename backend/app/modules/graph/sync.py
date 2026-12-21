@@ -79,7 +79,7 @@ def _driver():
     return get_neo4j_driver()
 
 
-def drain_outbox(limit: int = 200) -> dict[str, int]:
+def drain_outbox(limit: int = 200) -> dict[str, Any]:
     conn = dbx.connect()
     processed = failed = 0
     try:
@@ -189,14 +189,13 @@ def rebuild() -> dict[str, Any]:
 def reconcile() -> dict[str, Any]:
     conn = dbx.connect()
     try:
-        pg = {
-            kind: int(
-                conn.execute(
-                    f"SELECT COUNT(*) FROM {table}{_alive_where(table)}"  # noqa: S608
-                ).fetchone()[0]
-            )
-            for kind, table in TABLES.items()
-        }
+        pg: dict[str, int] = {}
+        for kind, table in TABLES.items():
+            count_row = conn.execute(
+                f"SELECT COUNT(*) FROM {table}{_alive_where(table)}"  # noqa: S608
+            ).fetchone()
+            assert count_row is not None
+            pg[kind] = int(count_row[0])
         driver = _driver()
         neo: dict[str, int] = {}
         with driver.session() as session:

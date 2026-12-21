@@ -88,7 +88,7 @@ function CrmListPage({ kind }: { kind: keyof typeof DEFS }) {
     let reason = ''
     modal.confirm({
       title: '释放到公海',
-      content: <Input placeholder="释放原因" onChange={(event) => { reason = event.target.value }} />,
+      content: <Input id="pool-reason" placeholder="释放原因" onChange={(event) => { reason = event.target.value }} />,
       onOk: async () => {
         if (!reason.trim()) { message.error('请填写释放原因'); throw new Error('reason required') }
         try {

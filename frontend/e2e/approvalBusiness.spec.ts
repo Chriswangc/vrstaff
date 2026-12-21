@@ -28,7 +28,7 @@ test('报价提交审批、另一管理员通过、业务状态联动', async ({
     await approver.goto('/login')
     await loginAs(approver, username, created.initial_password)
     await approver.goto('/approvals/inbox')
-    await expect(approver.getByRole('heading', { name: '审批中心' })).toBeVisible({ timeout: 30_000 })
+    await expect(approver.getByRole('main').getByRole('heading', { name: '审批中心' })).toBeVisible({ timeout: 30_000 })
     const approvalRow = approver.getByRole('row').filter({ hasText: title })
     await expect(approvalRow).toBeVisible({ timeout: 20_000 })
     await approvalRow.getByRole('button', { name: /通\s*过/ }).click()

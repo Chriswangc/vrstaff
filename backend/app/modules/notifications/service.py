@@ -18,6 +18,7 @@ def notify(user_id: str, *, type: str, title: str, body: str = "", link: str | N
             "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, user_id, type, title, body, link, read_at, created_at",
             (nid, user_id, type, title, body, link, now),
         ).fetchone()
+        assert row is not None
         conn.commit()
         return {
             "id": row[0],
@@ -63,12 +64,12 @@ def unread_count(user_id: str) -> int:
     sweep_due_task_notifications()
     conn = dbx.connect()
     try:
-        return int(
-            conn.execute(
-                "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL",
-                (user_id,),
-            ).fetchone()[0]
-        )
+        count_row = conn.execute(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL",
+            (user_id,),
+        ).fetchone()
+        assert count_row is not None
+        return int(count_row[0])
     finally:
         conn.close()
 

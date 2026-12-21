@@ -115,9 +115,11 @@ def list_records(
     where = " AND ".join(clauses)
     conn = dbx.connect()
     try:
-        total = int(
-            conn.execute(f"SELECT COUNT(*) FROM crm.{kind} x WHERE {where}", params).fetchone()[0]
-        )  # noqa: S608
+        count_row = conn.execute(
+            f"SELECT COUNT(*) FROM crm.{kind} x WHERE {where}", params  # noqa: S608
+        ).fetchone()
+        assert count_row is not None
+        total = int(count_row[0])
         rows = conn.execute(
             f"SELECT {', '.join('x.' + f for f in FIELDS[kind])} FROM crm.{kind} x WHERE {where} "  # noqa: S608
             "ORDER BY x.created_at DESC LIMIT ? OFFSET ?",
@@ -194,6 +196,7 @@ def create_record(kind: str, user: UserContext, raw: dict[str, Any]) -> dict[str
             f"INSERT INTO crm.{kind} ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)}) RETURNING {', '.join(FIELDS[kind])}",  # noqa: S608
             [data[f] for f in fields],
         ).fetchone()
+        assert row is not None
         conn.commit()
         audit.record(user.id, f"finance.{kind}.create", kind, data["id"], "SUCCESS")
         return _dict(kind, row)
@@ -356,6 +359,7 @@ def add_item(
             "RETURNING id, contract_id, asset_no, description, created_at",
             (item_id, contract_id, asset_no, description, _now()),
         ).fetchone()
+        assert row is not None
         conn.commit()
         audit.record(
             user.id, "finance.contract.item.add", "contract", contract_id, "SUCCESS", asset_no

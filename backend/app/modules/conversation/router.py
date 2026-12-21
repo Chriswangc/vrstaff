@@ -514,12 +514,14 @@ def list_conversations(
         #   JOIN messages 后一个会话会展开成多行, COUNT(*) 会重复计数。
         #   同样, 普通用户分支必须带 WHERE user_id, 否则会看到
         #   "总数 478" 却只翻得到自己那几条。
-        total = conn.execute(
+        total_row = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
             "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\') "
             "AND (? = 1 OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id),
-        ).fetchone()[0]
+        ).fetchone()
+        assert total_row is not None
+        total = total_row[0]
 
         # ⭐⭐ mine_count / others_count (2026-10-30 批次 8-H):
         #   "我名下有多少条会话" —— **不受分页限制**。
@@ -540,12 +542,14 @@ def list_conversations(
         #   ⚠️⭐ 8-K: **搜索时这三个计数必须与列表走同一个过滤条件** ——
         #     否则界面会写「命中 3 条」而实际命中 30 条
         #     (前端原本就是"搜索中用已加载页内的命中数" ⇒ 同样是说谎, 只是范围不同)。
-        mine_count = conn.execute(
+        mine_row = conn.execute(
             "SELECT COUNT(*) FROM conversations c "
             "WHERE (? = 0 OR c.title ILIKE ? ESCAPE '\\') "
             "AND (? = 1 OR c.user_id = ?) AND (c.user_id IS NULL OR c.user_id = ?)",
             (search_flag, like_pattern, admin_flag, user.id, user.id),
-        ).fetchone()[0]
+        ).fetchone()
+        assert mine_row is not None
+        mine_count = mine_row[0]
         # others_count 用**减法**而不是独立查: total 与 mine_count 同源同范围,
         # ⇒ 两种角色下都成立 (admin: 71-61=10 / viewer: 10-10=0)。
         # ⚠️ 不能用 "total - 严格 own": 普通用户的 total 不含无归属行, 会减成负数。
@@ -576,10 +580,12 @@ def list_conversations(
             "WHERE (? = 1 OR c.user_id = ?) AND (c.user_id IS NULL OR c.user_id = ?) "
             "AND c.pending_interrupt = TRUE"
         )
-        pending_count = conn.execute(
+        pending_count_row = conn.execute(
             f"SELECT COUNT(*) FROM conversations c {pending_where}",
             (admin_flag, user.id, user.id),
-        ).fetchone()[0]
+        ).fetchone()
+        assert pending_count_row is not None
+        pending_count = pending_count_row[0]
         # ⭐ 摘要列表: 前端要**跳到**那条会话 ⇒ 必须拿到它的 id/标题/时间。
         #   ⚠️ JOIN messages 后一个会话会展开成多行 ⇒ 用子查询取条数, 不 JOIN。
         #   上限 20: pending_count 才是真总数, 列表只用于"跳过去"。
@@ -652,11 +658,13 @@ def count_orphan_conversations() -> int:
     """
     conn = get_db()
     try:
-        return conn.execute("""
+        row = conn.execute("""
             SELECT COUNT(*) FROM conversations c
             LEFT JOIN users u ON c.user_id = u.id
             WHERE u.id IS NULL OR c.user_id IS NULL
-        """).fetchone()[0]
+        """).fetchone()
+        assert row is not None
+        return row[0]
     finally:
         conn.close()
 
@@ -686,10 +694,12 @@ def purge_orphan_conversations(dry_run: bool = False) -> dict:
             return {"conversations": 0, "messages": 0, "dry_run": dry_run}
 
         placeholders = ",".join("?" * len(orphan_ids))
-        msg_count = conn.execute(
+        msg_row = conn.execute(
             f"SELECT COUNT(*) FROM messages WHERE conversation_id IN ({placeholders})",
             orphan_ids,
-        ).fetchone()[0]
+        ).fetchone()
+        assert msg_row is not None
+        msg_count = msg_row[0]
 
         if dry_run:
             return {"conversations": len(orphan_ids), "messages": msg_count, "dry_run": True}

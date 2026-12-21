@@ -1303,6 +1303,19 @@ skip 不等于通过；数字必须是实测产物。
 - **下一步**：用户本机 `git push origin master`（及分支）并跑全量回归；工作区另有 3 个未提交的
   登录页换肤改动（LoginPage.tsx / admin.css / app.css），未随本轮提交，由所有者决定去留。
 
+**轮次 23 · 本机最终复核（2026-12-22）**
+
+- **真实环境守卫**：`test_openapi_export_sync_guard.py`、`test_api_db_target_guard.py` 与新增
+  `test_doccrm_review_fixes.py` 在本机真 PostgreSQL/Neo4j 下共 **22 passed**；OpenAPI 快照无需再改。
+- **前端**：两套 `tsc`、生产 build 通过；vitest **108 文件 / 838 条全绿**。
+- **类型检查**：收紧可空数据库行、动态模块/连接池、机制 AST、checkpointer `alist` 签名等类型边界，
+  `mypy` 215 个源文件零问题，`mypy --no-warn-unused-ignores` 同样通过；类型修复不改变业务语义。
+- **全量后端**：干净工作树最终 **3914 passed / 6 skipped / 0 failed**（总用例 3920，26m01s）。
+  6 条 skip 仍为 Windows/Milvus/RAGAS 等环境或占位实现，不计作通过。
+- **全量 Playwright**：修复评审改动漏掉的释放原因控件 id `#pool-reason` 回归，并把同名页面标题断言
+  限定到 `main` 内容区；最终 **21 passed / 0 failed**（1.1m）。
+- **工作区**：只保留所有者要求的登录页三文件未提交换肤改动；本轮类型修复、浏览器回归与台账另提交。
+
 ---
 
 ## 十四、补充说明（Further Notes）

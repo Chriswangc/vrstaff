@@ -205,7 +205,7 @@ async def run_agent(
         llm=llm,
     )
     with run_options_context(options):
-        final_state = await graph.ainvoke(state, config=config or None)  # type: ignore[arg-type]
+        final_state = await graph.ainvoke(state, config=config or None)
 
     result = AgentRunResult(
         agent_id=resolved_id,

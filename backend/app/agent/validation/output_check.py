@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -78,7 +79,7 @@ def _append(answer: str, text: str) -> str:
     return answer.rstrip() + "\n\n" + body
 
 
-def _tool_texts(state: dict | None) -> str:
+def _tool_texts(state: Mapping[str, Any] | None) -> str:
     """本次运行全部工具结果文本（ToolMessage 正文）。"""
     parts: list[str] = []
     for msg in list((state or {}).get("messages") or []):
@@ -146,7 +147,7 @@ def check_output(
     *,
     pack: Pack,
     question: str = "",
-    state: dict | None = None,
+    state: Mapping[str, Any] | None = None,
     contract: Any = None,
 ) -> OutputCheckResult:
     """对出口答案做确定性校验（不修改入参，返回可能补过措辞的答案）。"""

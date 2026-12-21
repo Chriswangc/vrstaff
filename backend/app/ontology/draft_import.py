@@ -261,11 +261,10 @@ def _map_terms(
                     break
         if best_target is None and ratios:
             best_target = max(ratios, key=lambda pair: ratios[pair])
-        best_similarity = (
-            max(0.0, min(1.0, float(raw_similarity)))
-            if has_raw_similarity
-            else (ratios.get(best_target, 0.0) if best_target is not None else 0.0)
-        )
+        if has_raw_similarity and isinstance(raw_similarity, (int, float)):
+            best_similarity = max(0.0, min(1.0, float(raw_similarity)))
+        else:
+            best_similarity = ratios.get(best_target, 0.0) if best_target is not None else 0.0
         if best_target is None or best_similarity < CANDIDATE_MIN_SIMILARITY:
             unmapped.append(
                 {

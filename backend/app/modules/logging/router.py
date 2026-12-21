@@ -68,9 +68,11 @@ def list_logs(
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     conn = dbx.connect()
     try:
-        total = int(
-            conn.execute(f"SELECT COUNT(*) FROM operation_logs{where}", params).fetchone()[0]
-        )  # noqa: S608
+        count_row = conn.execute(
+            f"SELECT COUNT(*) FROM operation_logs{where}", params  # noqa: S608
+        ).fetchone()
+        assert count_row is not None
+        total = int(count_row[0])
         rows = conn.execute(
             "SELECT id, trace_id, actor_user_id, action, resource_type, resource_id, result, summary, "
             f"metadata, created_at FROM operation_logs{where} ORDER BY id DESC LIMIT ? OFFSET ?",  # noqa: S608
