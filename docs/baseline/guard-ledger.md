@@ -38,13 +38,16 @@
 | — | 图缓存 | `tests/kernel/test_kernel_router_cache_separation.py`（切片 1 迁到内核侧） | 同步/异步图缓存隔离（单例仍需双份） |
 | — | 数据根 | `tests/test_data_root_single_source.py` | 运行时数据根单一真相源 |
 | — | 健康语义 | `tests/test_health_semantics_guard.py` | 三处不许再撒谎（后端/start.sh/compose 探针） |
-| — | 办公室降级 | `tests/test_office_endpoint.py`（切片 1 已改写为**纯函数层**，文件保留） | 降级 ⇒ `work_state="unknown"`，不得是 `idle` |
 | — | 测试隔离 | `tests/test_isolation_guard.py` | 绝不写生产库 |
 | — | 脚本编码 | `tests/test_script_encoding_guard.py` | `.bat/.cmd` 纯 ASCII 无 BOM；`.ps1` 的 BOM 纪律 |
 | — | 凭据 | `tests/test_config_security.py` | 密钥形状 + 环境模板结构规则（本切片新增 T7–T10） |
 | — | 文档数字 | `tests/docs/test_docs_match_code.py` | 文档与代码数字一致（DAG 用例随切片 1 删除） |
 | — | 评测 | `tests/evaluation/test_action_guards.py` | L1 动作守门断言 |
-| — | 记忆 | `tests/memory/test_org_facts.py` | 只从 DONE 沉淀 + 可回溯撤销 + 拒个人画像 |
+| — | 四层依赖 | `tests/test_layer_dependency_guard.py` | L1–L4 与共享设施依赖方向（见 §4 S4 行） |
+
+> 2026-12-27 清账：原表此处的 `tests/test_office_endpoint.py`（办公室降级）与
+> `tests/memory/test_org_facts.py`（记忆沉淀）**已随对应功能/旧编排在四层重构中删除**，
+> 文件不存在 ⇒ 从「保留守卫」表摘除，不再声称它们还在守。
 
 ## 2. 随功能删除的守卫（按**用例**粒度，不是按文件）
 
@@ -66,7 +69,7 @@
 | 判定层 | 1 | `tests/test_judgment_*.py`、`tests/test_decision_client.py`、`tests/test_judgment_thresholds.py` |
 | DAG 画布 | 1 | ✅ **已删（切片 1，提交 `00cca63`）**：`frontend/tests/dagCanvas*.test.*`、`frontend/tests/dagTopologySync.test.ts`、`frontend/e2e/dagCanvas.spec.ts`、`backend/tests/graph/test_dag_canvas_matches_live_graph.py`、`backend/tests/test_frontend_dag_topology_parity_guard.py` |
 | 多跳编排套件 | 1 | `tests/evaluation/test_multihop_suite.py` |
-| Trigger 二筛 | 3 | ✅ **已删（切片 3 · 决策 39）**：`tests/tasks/test_trigger_filter.py`、`tests/tasks/test_trigger_funnel_closure_guard.py`、`tests/tasks/test_runner.py`（旧单步执行路径的守卫一并退场）⇒ 性质**换人接手**（见 §4：`tests/tasks/test_action_family_guard.py` 守并发护栏、`tests/tasks/test_autonomy_endpoint.py` 守 trigger 段必须说「已退役」、`frontend/tests/autonomyContractParity.test.ts` 守跨语言退役口径） |
+| Trigger 二筛 | 3 | ✅ **已删（切片 3 · 决策 39）**：`tests/tasks/test_trigger_filter.py`、`tests/tasks/test_trigger_funnel_closure_guard.py`、`tests/tasks/test_runner.py`（旧单步执行路径的守卫一并退场）⇒ 性质**换人接手**（见 §4：`tests/tasks/test_action_family_guard.py` 守并发护栏；⚠️ 2026-12-27 清账：原登记的 `tests/tasks/test_autonomy_endpoint.py` 与 `frontend/tests/autonomyContractParity.test.ts` 随 `/api/observability/autonomy` 端点一起删除，文件已不存在） |
 | deepagents | 2 | `tests/agents/test_deep_employee.py` |
 | 员工节点 / handoff / 岗位 profile | 2 | `tests/graph/test_employee_nodes.py`、`tests/graph/test_employee_tools.py`、`tests/tasks/test_handoff.py`、`tests/test_transfer_handoff.py` |
 | 拓展管理写接口 | 2 | `frontend/tests/extensionStatus.test.ts`、`frontend/e2e/extensions.spec.ts` |
@@ -93,7 +96,7 @@
 |---|---|---|---|
 | `tests/tasks/test_approval_api.py` | **整文件删除** | 全部用例打 `/api/tasks` + `/api/approvals` + `/api/employees` 的 HTTP 行为 | 自审批/不可改判 → `tests/tasks/test_approval.py` + `tests/tasks/test_action_family_guard.py`（纯数据层）；`/api/taskmeta/health` 的"不被遮蔽" → `tests/test_slice1_migration_gate.py::test_taskmeta_health_is_not_disabled` |
 | `tests/tasks/test_task_api_routes.py` | **整文件删除** | 全部是任务/审批路由的 HTTP 行为（队列路由遮蔽、run/scan/decide） | 队列层语义 → `tests/tasks/test_queue.py`；CAS → `tests/tasks/test_action_family_guard.py` |
-| `tests/test_office_endpoint.py` | **改写为纯函数层**（文件保留） | 办公室端点已停用；但「降级 ⇒ unknown 不是 idle」是**承重墙**语义 | 改打 `app/tasks/office.py` 纯函数 + `app/api/tasks.py::_office_employee_payload`（不再走 HTTP） |
+| `tests/test_office_endpoint.py` | **已整文件删除** | 办公室端点与纯函数随四层重构退役（文件现已不存在；切片 1 的纯函数改写未保留到最终树） | —（该性质不再有守卫；如需恢复须重写守卫并登记） |
 | `tests/test_number_truth_source.py` | **改写**（8 条失败用例） | 名册/办公室端点已停用；「两处忙闲判定必须一致」「总数是真总数」仍活 | 直接调端点函数（`list_employees` / `list_office` / `office_employee_detail`）+ 数据层计数函数（`repo.count_tasks` / `employee_status_counts`） |
 | `tests/test_promise_honesty.py` | **改写 `TestEmployeeStatsCarryWindow`** | 名册/办公室端点已停用；「统计必须带窗口天数」仍活 | 直接调 `repo.employee_task_stats` / `api.tasks._office_stats` / `_empty_employee_stats`；**同文件其它类（转人工唯一生产点等源码扫描守卫）原样保留** |
 | `tests/test_employees_roster_fields.py` | **按用例** | `TestRosterResponse` / `TestDerivedBusy` / 全新库 HTTP 用例打 `/api/employees` | 注册表层逐键读取 + `repo.employee_task_stats` 自建表 → 保留在同文件 |
@@ -215,7 +218,7 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `tests/tasks/test_harness_run_guard.py`（**10 条，切片 3a**） | ⭐ **编排层的判据**（决策 30/34/35/36）：**计划不合法 ⇒ 任务 FAILED**（原因写明问题）；**验收不通过 ⇒ 带理由重做一次**，再不通过 ⇒ 该步失败、任务 FAILED 且**原因带验收理由**；**动作停进待审批 ⇒ 任务停在 WAITING_APPROVAL**（不是失败也不是 DONE）；**续跑**（EXECUTING 的任务从库里**未完成**的步骤接着跑，已通过的步骤不重跑，且上下文里带着前面步骤的笔记）；**计划没全通过不许判 DONE** | `scripts/dev/probe_harness_run_red.py`（**6 个变异全红**：坏计划被放行 / 重做被跳过 / 失败原因丢掉验收理由 / 续跑点算错 / 暂停不再生效 / 未完成也判 DONE） |
 | `tests/tasks/test_harness_scope_guard.py`（**6 条，切片 3a**） | ⭐ **作用域与身份**：任务作用域绑的是**真任务 id + 步骤号**（用会话前缀 ⇒ EXTERNAL 动作会挂起一个**不存在的任务** ⇒ 审批中心里有单、任务却不动）；作用域退出后**复原**；身份上下文**四个字段齐全**；**权限层失败 ⇒ 降级**（绝不变成「不过滤」） | `scripts/dev/probe_harness_scope_red.py`（**4 个变异全红**：绑成会话前缀 / 丢掉步骤号 / 少一个字段 / 权限层失败不降级） |
 | `tests/tasks/test_pack_write_tool_guard.py`（**15 条，切片 3c 新**） | ⭐ **审批链的载体 = 包自带写工具**（EXTERNAL 档）：**风险档是 EXTERNAL**（用**字面量**断言，不引用被测常量）；⭐ **风险档只有一份**（包声明 == `config["risk"]` == ActionBus 真正读的那份 —— 两处拷贝会漂到 READ ⇒ 写操作被静默放行）；**随包携带**（脚本在包内 `tools/`）；**岗位绑定**（IT 绑了 / HR 没绑）；⭐ **效果层证据**（工单**真的写下来** —— 只断言「调了那个函数」是打桩，不是证据）；⭐ **状态文件不落包目录**（那是版本控制的资产） | `scripts/dev/probe_pack_write_tool_red.py`（**12 个变异全红**：风险档漂到 READ / 岗位解绑 / 脚本路径写错 / 状态文件写进包目录 / 效果层不再落盘 / 包声明被摘 …） |
-| `frontend/tests/autonomyContractParity.test.ts`（**3 条，切片 3c 换对象**） | ⭐ **跨语言的「退役口径」同源**：后端 `GET /api/observability/autonomy` 的 trigger 段 = `retired=true` + 理由 + **空漏斗** ⇒ 前端类型声明 `retired?`/`reason?` ⇒ 面板**渲染退役提示**（⭐ 不许画成漏斗全零 —— 「退役 / 取不到 / 0」是三态） | 前端 vitest（守的是**跨语言契约**，另一端由后端 e2e 与 `test_autonomy_endpoint.py` 承担） |
+| ~~`frontend/tests/autonomyContractParity.test.ts`~~（**已删**，2026-12-27 清账） | ~~跨语言「退役口径」同源~~ —— `/api/observability/autonomy` 端点与对应前端面板随四层重构退役 ⇒ 本守卫文件与 `tests/tasks/test_autonomy_endpoint.py` 均已删除（不在当前树中） | — |
 | `tests/test_slice4_dead_code_guard.py`（**7 条，切片 4 · 4-2 新**） | ⭐ **死代码不许复活**（删掉就没了不是安全）：**R1** `app/` 下（教学层除外）不许有**零读者模块**（AST 扫全仓 import；教学层是命令行入口，另有一套纪律）＋**扫描面自检**（防「扫错目录 = 永远绿」）；**R2** 本轮摘掉的 3 个文件 + 9 个符号不许复活，且**不许被别处引用**（接线到旧口径上 = 机制复活；⭐ 引用判据只看 AST 标识符 —— 注释与 docstring 不算）；**R3** 审批分叉**只有一个真相源**（`app/actions/resume.py` 必须**真的调用** `harness.approval_transition`；除真相源外不许有第二处写死「拒绝 ⇒ 取消」的字面量） | `scripts/dev/probe_slice4_dead_code_red.py`（**14 个变异全红**：10 个死模块/死符号逐个复活 / 活路径不再问纯函数 / `app/` 下多一个零读者模块 / **别处引用一个死符号** / **别处写死拒绝口径**） |
 | `tests/test_slice4_docs_guard.py`（**13 条，切片 4 · 4-3 新**） | ⭐ **瘦身后的文档不许腐化**（文档类守卫最容易**空判据**）：AGENTS.md **≤600 行**（按 `splitlines()` 数 —— `Measure-Object -Line` 会漏空行 ⇒ 判松）；**旧章节不许复活**（「编排深化」「主管编排」「Super-agent 对齐」「8-* 走查批次」等 10 个标题）；**必须有「文档地图」**（搬走的内容没人找得到）；`docs/architecture.md` **五条原则逐条成行**（判据落在表格行 `\| **<原则>** \|` 上 —— 只判「文中出现过」会被正文一次随口提及满足）；**落点指向的文件必须存在**（过期地图比没有地图更坏）；`docs/lessons/` 两份沉淀非空；`docs/archive/**` **逐份带「描述 v1 架构」头注**；**`docs/interview/` 不许复活**且归档件仍是 9 份；**数字口径**（黄金集 == 包黄金集 / 图(3 节点) == 内核图 / 测试条数下界 ≤ 生成产物）；**CONTEXT.md 新词成条**（判据落在 `## ` 标题上）+ **活词汇部分不许冒出已删除的旧词** | `scripts/dev/probe_slice4_docs_red.py`（**15 个变异全红**：超预算 / 复活两个旧章节 / 删掉文档地图 / 少一条原则 / 落点指向不存在文件 / 沉淀被清空 / 归档无头注 / interview 复活 / 归档少一份 / 黄金集吹大 / 节点数说成 20 / 测试条数吹大 / 少一个新词 / 旧词复活） |
 | `tests/test_slice4_eval_truth_guard.py`（**14 条，切片 4 · 4-4a 新**） | ⭐ **两套件的真相源不许分叉/复活**（评测迁移收尾）：**R1** 三份遗留评估集 json 不许复活 + **代码里不许引用它们的文件名**（AST 字符串常量口径 —— docstring/注释是历史记录不算引用）+ 扫描面自检；**R2** 答案文本套件的真相源 = **包**（`specs/` 下不许有第二份 `golden_set`；**runner 真的返回包里那 48 条**，新口径字段齐全、没有 `expected_intent`）；**R3** 动作守门套件的真相源 = **仓库级** `specs/task-action-golden-set.json`（只装 `task_cases` 不许再混装 / 不许有第二份 / ⭐ **负向用例不许删光** —— 只有正向用例时「把所有账本都判通过」的守门器也能让 CI 全绿）；**R4** 判定层金标 = **教学包自足副本**（`app/learn/l5_typed_judgment/_impl/golden_set.json`，产品侧 `app/evaluation/` 下不许有第二份）；**R5** 退役脚本不许复活 + **切片 0 基线表必须仍声明自己已冻结**（否则会被当成现状表引用；⚠️ **4-4b 收紧判据**：从查「冻结」二字改为查「**不再刷新**」那句声明本身 —— 「关键词出现过」这种弱判据会在文档长出第二处同名措辞时静默失效） | `scripts/dev/probe_slice4_eval_truth_red.py`（**16 个变异全红**：复活三份遗留 json / 代码又引用旧文件名 / `specs/` 下又出现第二份 `golden_set` / runner 不再从包读 / 动作守门套件真相源被指向别的文件 / 动作守门套件又混进 `golden_set` 段 / 又出现第二份 `task_cases` / 负向用例被删光 / 判定层金标副本被搬走 / 判定层基准路径少一级 / 产品侧又放一份判定层金标 / 复活两个退役脚本 / 基线表不再声明冻结） |
@@ -277,7 +280,7 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `tests/test_output_check.py`（**S4 新**） | 答案出口确定性核对：答案中数值必须能在证据（检索/机理/取值）里找到依据，否则附 `data` 提示；高风险结论缺证据 ⇒ 降级（不直接给操作建议） | 同上探针（出口校验 2 条变异） |
 | `tests/test_post_check.py`（**S4 新**） | 执行后复核：`ops.device_state` / 工单状态与契约 `effects` 比对（ok / mismatch / unverified）；`ops.verification_events` 落库与查询端点；mismatch 升级任务 FAILED（纯函数）；崩溃恢复对账幂等；ActionBus 成功/拒绝/联锁路径分别不写/写复核事件；联锁状态与 DENIED 不可混 | 同上探针（复核 6 条变异） |
 | `tests/test_multi_agent.py`（**S4 新**） | 中心型多智能体：委派预算（次数/墙钟/深度上限 1/白名单）；工具裁剪按 `agents[].tools` 声明（专家未声明的 server/工具不可用）；`[DISPATCH]` 协议解析；SSE `agent` 事件（start/end，含 parent_agent）；子运行线程含 agent 段（`{conv}:{agent_id}`）与 trace `span_meta` 父子层级；专家不绑 `dispatch_to_agent`；无人值守（任务）不绑 `ask_user`；名册能力视图真实读包声明（`binding.tool_specs`） | `scripts/dev/probe_orchestration_red.py`（**13/13 自证红**） |
-| `tests/test_layer_dependency_guard.py`（S4 扩容） | 四层依赖方向：L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.knowledge` 不 import `api/kernel/actions/tasks/agent`；L4 下 `agent.*` 子层可向下用 L1–L3 | `scripts/dev/probe_layer_dependency_red.py`（5/5） |
+| `tests/test_layer_dependency_guard.py`（S4 扩容；2026-12-27 A3 补齐，**15 条**） | 四层依赖方向：L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.knowledge` 不 import `api/kernel/actions/tasks/agent` 且禁 `app.packs.loader`；**L4 `app.agent` 不得 import `app.modules`/`app.api`/`app.main`/`app.packs.loader`**（可依赖 L1–L3 + 共享设施 + packs 共享模块）；**共享设施（`storage`/`utils`/`config`/`loop_policy`）不得 import 任何层级/业务包**；每组均含合成违规自检 + 扫描面哨兵 | `scripts/dev/probe_layer_dependency_red.py`（**7/7 自证红**：L1 向上 / 扫描器改瞎 / L2 向上 / L3 向上 / L3 `packs.loader` / L4 `app.modules` / 共享设施 `app.data`） |
 | `tests/test_sse_event_contract_guard.py`（S4 契约变更） | 后端下发事件集合 == 契约快照：`employee` 随「删多岗位转接」退役、`agent` 新增（chat.py 里 `"type": "agent"` 字面量，AST 快照可见）；前端处理面 ⊆ 后端下发面；退役名单 `{role, safety, employee}` 不许复活 | 反向自检用例（死分支判据自证） |
 | 变异注册表 / 覆盖矩阵（S4 清理） | 目标路径重映射（`app/tasks|actions|kernel` → `app/agent/...`）；删除指向已删功能（office / autonomy / 巡检契约 / 办公室前端）的 30 条死变异；修复 6 处失效锚点；`--check-anchors` **907 条全部恰好命中 1 次**；`backend_matrix_expand write` 重算受管 108 文件 / 登记 360 / 豁免 470 / 待补测 455；其余由注册表/CI 守卫自动对账 | `test_mutation_registry_guard.py`、`--check-anchors` |
 

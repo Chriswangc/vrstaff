@@ -137,49 +137,13 @@ def list_verifications(
 # ============================================================
 
 
-def _parse_result(result_text: str) -> dict[str, Any]:
-    try:
-        data = json.loads(result_text or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def _actual_state(
     scope: str, params: Mapping[str, Any], result_text: str = ""
 ) -> tuple[bool, Any]:
-    """返回 `(读到了没有, 实际状态)`。"""
-    from app.data import db
+    """返回 `(读到了没有, 实际状态)`（scope 适配统一在 `validation.scope`）。"""
+    from app.agent.validation import scope as scope_adapter
 
-    try:
-        if scope == "equipment":
-            asset_no = params.get("asset_no") or params.get("device_ref")
-            if not asset_no:
-                return False, None
-            row = db.get_device_state(str(asset_no))
-            return (True, row.get("state")) if row else (False, None)
-        if scope == "work_order":
-            wid = params.get("work_order_id") or params.get("id")
-            if wid is None:
-                payload = _parse_result(result_text)
-                wid = payload.get("work_order_id") or payload.get("id")
-            if wid is None:
-                return False, None
-            row = db.get_work_order(int(wid))
-            return (True, row.get("status")) if row else (False, None)
-        if scope == "alarm":
-            aid = params.get("alarm_id") or params.get("id")
-            if aid is None:
-                payload = _parse_result(result_text)
-                aid = payload.get("alarm_id") or payload.get("id")
-            if aid is None:
-                return False, None
-            row = db.get_alarm(int(aid))
-            return (True, row.get("status")) if row else (False, None)
-    except Exception as exc:  # noqa: BLE001 - 读不到 ⇒ unverified（不冒充通过）
-        logger.warning("[post_check] 读实际状态失败 scope=%s: %s: %s", scope, type(exc).__name__, exc)
-        return False, None
-    return False, None
+    return scope_adapter.load_actual_state(scope, params, result_text)
 
 
 # ============================================================
@@ -277,7 +241,9 @@ def run_post_check(
     }
     if verdict == VERDICT_MISMATCH:
         payload["reason"] = VERIFICATION_FAILED_TAG
-        if task_id and not task_id.startswith("conversation:"):
+        from app.agent.validation.scope import is_conversation_task
+
+        if task_id and not is_conversation_task(task_id):
             escalate_task(task_id, f"{VERIFICATION_FAILED_TAG}: {action.id} expected={expected} actual={actual}")
     return payload
 
@@ -310,21 +276,9 @@ def escalate_task(task_id: str, reason: str) -> bool:
 
 def _contract_action_for_tool(pack: Any, tool_name: str) -> str:
     """由工具名找到其声明的本体动作 id（工具声明缺 action ⇒ 空串）。"""
-    if pack is None:
-        return ""
-    plain = tool_name
-    for srv in getattr(pack, "mcp_servers", ()) or ():
-        tmap = getattr(srv, "tool_map", {}) or {}
-        decl = tmap.get(tool_name) or tmap.get(plain)
-        if decl is None:
-            # tool_name 可能带 mcp_{server}_ 前缀
-            for name, d in tmap.items():
-                if tool_name.endswith(f"_{name}") or tool_name == name:
-                    decl = d
-                    break
-        if decl is not None:
-            return str(getattr(decl, "action", "") or "")
-    return ""
+    from app.agent.validation.scope import contract_action_for_tool
+
+    return contract_action_for_tool(pack, tool_name)
 
 
 def reconcile_verifications(
@@ -375,28 +329,36 @@ def reconcile_verifications(
         VERDICT_UNVERIFIED: 0,
         VERDICT_SKIPPED: 0,
     }
-    for row in pending:
-        try:
-            args = json.loads(row["args_json"] or "{}")
-        except (TypeError, ValueError):
-            args = {}
-        try:
-            result_blob = json.loads(row["result_json"] or "{}")
-            result_text = result_blob.get("text", "") if isinstance(result_blob, dict) else str(result_blob)
-        except (TypeError, ValueError):
-            result_text = ""
-        contract_action = _contract_action_for_tool(pack, row["tool_name"])
-        outcome = run_post_check(
-            contract_action,
-            action_row_id=row["id"],
-            task_id=row["task_id"],
-            params=args if isinstance(args, dict) else {},
-            result_text=result_text,
-            pack=pack,
-            pack_root=pack_root,
-            record=True,
-        )
-        summary["checked"] += 1
-        verdict = outcome.get("verdict", VERDICT_SKIPPED)
-        summary[verdict] = summary.get(verdict, 0) + 1
+    # ⭐ A1: 一轮对账使用同一契约版本（与执行期冻结语义一致）。
+    from app.ontology import loader
+
+    with loader.frozen_bundle(pack_root=pack_root):
+        for row in pending:
+            try:
+                args = json.loads(row["args_json"] or "{}")
+            except (TypeError, ValueError):
+                args = {}
+            try:
+                result_blob = json.loads(row["result_json"] or "{}")
+                result_text = (
+                    result_blob.get("text", "")
+                    if isinstance(result_blob, dict)
+                    else str(result_blob)
+                )
+            except (TypeError, ValueError):
+                result_text = ""
+            contract_action = _contract_action_for_tool(pack, row["tool_name"])
+            outcome = run_post_check(
+                contract_action,
+                action_row_id=row["id"],
+                task_id=row["task_id"],
+                params=args if isinstance(args, dict) else {},
+                result_text=result_text,
+                pack=pack,
+                pack_root=pack_root,
+                record=True,
+            )
+            summary["checked"] += 1
+            verdict = outcome.get("verdict", VERDICT_SKIPPED)
+            summary[verdict] = summary.get(verdict, 0) + 1
     return summary

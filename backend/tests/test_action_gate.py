@@ -98,6 +98,53 @@ class TestContractRuleGate:
         assert d.status == "DENIED"
         assert d.violated
 
+    def test_mechanism_ref_is_an_action_gate_input(self, contract):
+        """A7: 约束 `mechanism_ref` 触发的机理结果也进动作闸（与直接 when 取并集）。"""
+        from app.packs.loader import load_pack
+
+        pack = load_pack(PACK_ROOT)
+        weakened = []
+        for c in contract.constraints:
+            if c.id == "over_temp_shutdown":
+                weakened.append(dataclasses.replace(c, when="temperature_c > 9999"))
+            else:
+                weakened.append(c)
+        modified = dataclasses.replace(contract, constraints=tuple(weakened))
+        d = _gate(
+            "set_load",
+            {"asset_no": "EQ-0001"},
+            contract=modified,
+            pack=pack,
+            values=_safe(state="running", temperature_c=191.85),
+        )
+        assert d.allowed is False, "机理 temp_high 触发但动作闸没有拒绝"
+        assert d.status == "DENIED"
+        assert "over_temp_shutdown" in d.violated
+        assert "EQ-SOP-001 §1.2" in d.reason
+
+    def test_mechanism_missing_is_a_visible_warning_not_a_fake_pass(self, contract, tmp_path):
+        """机理规则文件不可用 ⇒ 不伪造求值：放行面只加可见警告。"""
+        from app.packs.loader import load_pack
+
+        pack = load_pack(PACK_ROOT)
+        weakened = []
+        for c in contract.constraints:
+            if c.id == "over_temp_shutdown":
+                weakened.append(dataclasses.replace(c, when="temperature_c > 9999"))
+            else:
+                weakened.append(c)
+        modified = dataclasses.replace(contract, constraints=tuple(weakened))
+        d = _gate(
+            "set_load",
+            {"asset_no": "EQ-0001"},
+            contract=modified,
+            pack=pack,
+            pack_root=tmp_path,
+            values=_safe(state="running", temperature_c=60.0),
+        )
+        assert d.allowed is True, d.reason
+        assert any("mechanism_unavailable" in w for w in d.warnings), d.warnings
+
 
 class TestControlInterlockLayer:
     def test_interlock_rejects_even_when_constraints_allow(self, contract):

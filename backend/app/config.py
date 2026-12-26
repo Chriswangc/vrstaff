@@ -110,21 +110,22 @@ class Settings(BaseSettings):
     #   （`SUPERVISOR_MAX_HOPS` / `SUPERVISOR_DIRECT_MIN_CONFIDENCE` /
     #   `SUPERVISOR_DIRECT_ROUTE_ENABLED`）与**主管↔员工咨询回环两件套**
     #   （`CHIEF_CONSULT_ENABLED` / `CHIEF_CONSULT_MAX_ROUNDS`）**已删除**：
-    #   它们服务的 supervisor / consult_<employee_id> / 派单 / 升级判据
-    #   随旧编排（`app/graph/` + `app/agents/`）整体退役 ⇒ 这 5 个旋钮
-    #   在 `app/` 下**零读者** ⇒ 留着就是「改了不起任何事的旋钮」
-    #   （规约决策 70：随功能同生共死）。
-    #   ⭐ 转接岗位的**现行**口径 = 包的 `employees[].handoff_to`
-    #     （内核 `transfer_to_employee` 工具，见 `app/agent/tools/builtin.py`）——
+    #   它们服务的旧编排（`app/graph/` + `app/agents/`）已整体退役 ⇒ 这些旋钮
+    #   在 `app/` 下**零读者**（规约决策 70：随功能同生共死）。
+    #   ⭐ 委派专家的**现行**口径 = 包的 `agents[].can_dispatch`（主管可委派白名单）
+    #     + 内核 `dispatch_to_agent` 工具（见 `app/agent/tools/builtin.py`）——
     #     它不读任何 config 旋钮。
     #
     # ⚠️ `DIAGNOSTIC_ROUND_TIMEOUT` / `DIAGNOSTIC_TOTAL_TIMEOUT`
-    #   （诊断取证的两道墙钟闸）已随切片 1.8-c 的**诊断 ReAct 链**删除：
-    #   诊断 agent 与它的预算壳都不在了 ⇒ 这两个配置**没有任何消费者**
-    #   ⇒ 留着就是一个**改了不起任何事的旋钮**（规约决策 70：随功能同生共死）。
-    #   内核的工具循环用的是 `HARNESS_MAX_TOOL_CALLS_PER_STEP` 那一套（切片 3）。
+    #   （诊断取证的两道墙钟闸）已随旧诊断 ReAct 链删除：无消费者
+    #   （规约决策 70：随功能同生共死）。内核的工具步预算用的是
+    #   `AGENT_MAX_TOOL_STEPS` + `HARNESS_MAX_TOOL_CALLS_PER_STEP`。
 
-    # ========== 员工侧 ReAct 循环（deepagents 路径）墙钟预算 ==========
+    # ========== 旧员工侧 ReAct 循环（deepagents 路径）墙钟预算 ==========
+    # ⚠️ 消费口径（现状）：旧 ReAct 路径已随四层重构删除；这四个值目前仅被
+    #   `app/observability/tool_span.py` 当作「单轮预算阈值」计量口径读取
+    #   （`budget_exceeded` 判定），`tests/observability/test_tool_span_metering.py`
+    #   与 `tests/test_mcp_stdio_timeout.py` 仍钉着它们的数值约定。
     # ⚠️ 为什么单独一份：排障取证是"取证"（工具重、单轮可能到 10s+），
     #   员工侧是"带 MCP 工具回答业务问题"（轮数更少、单轮更短）——
     #   同一把尺子量两件事会把合法的员工问答误杀。
@@ -147,31 +148,14 @@ class Settings(BaseSettings):
     EMPLOYEE_AGENT_ROUND_TIMEOUT: float = 30.0
     EMPLOYEE_AGENT_TOTAL_TIMEOUT: float = 60.0
 
-    # ⚠️ `DEEPAGENTS_PRELOAD_ENABLED`（深度代理导入预热开关）**已随切片 1.8-c 删除**：
+    # ⚠️ `DEEPAGENTS_PRELOAD_ENABLED`（深度代理导入预热开关）**已随旧编排删除**：
     #   它服务的 `app/agents/deep_employee.py` 与 `app/main.py::_start_deepagents_warmup`
-    #   都随旧编排整体删除 ⇒ 留下这个开关就是一个**假旋钮**（改了没有任何效果）。
-    #   切片 2 若重建 deepagents 员工，预热开关随它一起回来。
+    #   都不在了 ⇒ 留下这个开关就是一个**假旋钮**（改了没有任何效果）。
 
-    # ========== 普通员工路径（BaseEmployeeAgent._run_tool_loop）墙钟预算 ==========
-    # ⭐ 为什么与 deepagents 路径**分开一份**（而不是复用 EMPLOYEE_AGENT_*）：
-    #   两条路径的**工具副作用**不同 —— deepagents 路径今天没有绑定任何 MCP
-    #   server（生产配置），普通员工路径则天天在跑**写工具**（HR 事务系统 /
-    #   工作区文档 / 工作区 Shell 都是 WRITE / DESTRUCTIVE 档）。
-    #   ⇒ 处置纪律也不同：普通路径**不在动作中间掐断**（掐断写工具 ≠ 取消 ——
-    #     被放弃的调用仍会在 MCP 侧把动作做完，而模型下一步换了 step_index ⇒
-    #     幂等键不同 ⇒ 真执行 ⇒ 重复工单/重复提交）。
-    #     详见 app/agents/employees.py::_run_tool_loop 的注释。
-    #
-    # 单轮 T = 30s：与 deepagents 路径同一把尺子（30s，2026-12-03 C3 批次统一）；
-    #   依据：生产 agent_traces 的 llm span p90=4.04s / p99=13.49s
-    #     ⇒ 30s ≈ 2.2× p99，合法慢轮不会误杀；而"MCP 服务不可达"那种挂死
-    #     会被 30s 掐断，而不是吃满客户端的 300s
-    #     （app/agent/tools/mcp_client.py:407 DEFAULT_ACTION_TIMEOUT）。
-    # 总预算 = 60s：8 轮 × p90(4.04s) ≈ 32s ⇒ 仍有 ~1.9 倍余量；
-    #   8 轮 × T(30s) = 240s ⇒ 必须有总预算兜底，否则会吃满整个等待窗口。
-    # ⚠️ 已知的残留风险（不在本批范围）：已经开始的那一个写工具若自己挂死，
-    #   仍会吃满 MCP 客户端的 300s ⇒ 单次请求最坏 = 总预算 60s + 一个工具 300s。
-    #   收口它需要先补工具侧耗时计量（另一批次 C2-b）。
+    # ========== 旧普通员工路径（BaseEmployeeAgent._run_tool_loop）墙钟预算 ==========
+    # ⚠️ 消费口径（现状）：旧 ReAct 路径已随四层重构删除；这两个值目前仅被
+    #   `app/observability/tool_span.py` 读取（单轮预算计量阈值），与
+    #   `EMPLOYEE_AGENT_*` 一起写进 tool span 的 meta 字段。
     EMPLOYEE_TOOL_LOOP_ROUND_TIMEOUT: float = 30.0
     EMPLOYEE_TOOL_LOOP_TOTAL_TIMEOUT: float = 60.0
 

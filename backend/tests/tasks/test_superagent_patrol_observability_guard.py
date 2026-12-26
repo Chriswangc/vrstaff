@@ -151,6 +151,23 @@ def test_patrol_round_reports_produced_truthfully(monkeypatch):
     )
 
 
+def test_patrol_round_wires_reconcile_verifications(monkeypatch):
+    """A2 接线: 巡检轮必须调用执行后复核对账（补跑崩溃遗留的复核事件）。"""
+    from app.agent.validation import post_check
+
+    calls: list[int] = []
+
+    def _fake_reconcile(*args, **kwargs):
+        calls.append(1)
+        return {"checked": 0}
+
+    monkeypatch.setattr(post_check, "reconcile_verifications", _fake_reconcile)
+    result = _run_patrol_round()
+
+    assert calls, "巡检轮没有调用 post_check.reconcile_verifications（A2 接线缺失）"
+    assert "reconciled" in result, f"巡检轮结果未汇报对账摘要: {sorted(result)}"
+
+
 # ---------------------------------------------------------------- P4
 def test_patrol_running_requires_both_scheduler_and_loop_alive():
     """P4: 「巡检在跑」必须**同时**看配置与协程 ⇒ 只看一半会说谎。"""

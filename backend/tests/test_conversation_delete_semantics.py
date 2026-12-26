@@ -400,7 +400,10 @@ def test_user_manage_permission_may_delete_and_rename_a_foreign_conversation(mon
     )
 
     assert _conv_row("c_manage") is None, "有 user:manage 却删不掉别人的会话 (保护误伤)"
-    assert saver.deleted == ["c_manage"], "checkpoint 必须随会话一起清 (8-V)"
+    # ⭐ A6: thread_id 带 agent 段 ⇒ 删除会话要清裸 id + 主管线（+ 已声明专家线）
+    assert saver.deleted[0] == "c_manage" and "c_manage:supervisor" in saver.deleted, (
+        f"checkpoint 必须随会话一起清 (8-V / A6): {saver.deleted}"
+    )
     assert renamed["ok"] is True and _conv_row("c_rename")["title"] == "新标题"
 
 

@@ -378,9 +378,8 @@ def check_action(
             for req in tc.required_actions:
                 if req not in required:
                     required.append(req)
-        if tc.severity == "warn" and not is_forbidden and not is_precondition:
-            warnings.append(f"{tc.id}:{tc.message}")
-        elif tc.severity == "warn" and not is_forbidden and is_precondition:
+        if tc.severity == "warn" and not is_forbidden:
+            # 命中约束但动作不在禁止列表（无论是普通条件还是前置条件）⇒ 记警告
             warnings.append(f"{tc.id}:{tc.message}")
 
     # ---- 3) 状态守卫 ----

@@ -95,19 +95,26 @@ def render_identity(pack: Pack, agent: AgentSpec | None) -> str:
 
 
 def render_notices(pack: Pack, question: str = "") -> str:
-    """第 2 段：提示条款（全文 + 条件）。"""
+    """第 2 段：提示条款（全文 + 条件）。
+
+    question 命中某条条件条款的关键词时标注「（本轮命中）」，提示模型优先按该条
+    处置；未命中也要保留条款全文（条件条款由合规层/出口校验按需追加）。
+    """
     if not pack.safety.notices:
         return ""
+    q = (question or "").strip()
     lines = ["## 提示条款"]
     for notice in pack.safety.notices:
         text = notice.text.strip()
         if notice.always:
             lines.append(f"- （每条回答都要带）{text}")
-        else:
-            cond = notice.when.strip() or (
-                "命中关键词：" + "、".join(notice.keywords) if notice.keywords else ""
-            )
-            lines.append(f"- （条件：{cond}）{text}")
+            continue
+        keywords = [str(k) for k in (notice.keywords or ()) if str(k)]
+        hit = bool(q and keywords and any(k in q for k in keywords))
+        cond = notice.when.strip() or (
+            "命中关键词：" + "、".join(keywords) if keywords else ""
+        )
+        lines.append(f"- （条件：{cond}）{text}" + ("（本轮命中）" if hit else ""))
     return "\n".join(lines)
 
 

@@ -7737,7 +7737,7 @@ def _now() -> datetime:
             #   且完整对话正文继续留在库里 (界面说"已删除", 正文还在)。
             r"[8-V] 删除会话不清 checkpoint(挂起态残留, 新问题被吞)",
             BACKEND_ROOT / "app" / "modules" / "conversation" / "router.py",
-            "^(\\s+)await saver\\.adelete_thread\\(conversation_id\\)$",
+            "^(\\s+)await saver\\.adelete_thread\\(tid\\)$",
             "\\1pass  # 变异: 不清 checkpoint",
             ["tests/test_conversation_delete_semantics.py"],
         ),

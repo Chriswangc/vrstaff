@@ -5315,7 +5315,7 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 - 前端重写为**单模块工业运维工作台**：`views.ts` 仍是唯一导航真相源（运行 / 资产 / 语义 / 系统 分组）；对话（主管 + 专家轨迹：`agent` 事件 / 工具活动 / 审批卡 / ask_user 挂起）、设备（台账 + 详情抽屉）、本体契约 / 对齐复核 / 机理规则 / AO 初稿导入、审计账本（动作 + verification 事件）等新视图落地；旧双模块 / 虚拟办公室 / 自定义工作流 / 旧 AO 视图组件与 stores 删除。
 - e2e 全量重写：旧 44 份 spec 删除；新 **8 份 spec / 16 条**（shell 2 / chat 2 / hitl 2 / devices 2 / ontology 4 / semantics 2 / approvals 1 / audit 1），隔离后端 + 假 LLM，分片跑每片换端口 → **16/16 全绿**。
 - 守卫同步：`viewsRegistry` / `orphanClassGuard` / `uxv6SpacingGuard` / `uxv7ClassNameGuard` / `themeTokens` / `e2eSkipDiscipline`（文件下限 10→8）/ `e2eRaceHygiene`（`expect.poll(` 下限 30→6）等；新增 9 个新页/组件单测；`probe_e2e_skip_discipline_red.py` 5/5；`probe_pack_loading.py` 改指 `packs/equipment_ops` 后退出 0。
-- `design-taste-frontend` 验收：`copy-lint` 0 FAIL / 0 WARN；`assets/layout/check.mjs` 五档 `no findings`；截图（1440/390）逐张看；`perf.mjs` 6 FAIL / 2 WARN；`gate.mjs` **`GATE: OPEN 3`** + `.taste-skill/waivers.json` 5 条（`cool-white-slate` / `instrument` / `--tracking-display: 0` 等）。
+- `design-taste-frontend` 验收：`copy-lint` 0 FAIL / 0 WARN；`assets/layout/check.mjs` 五档 `no findings`；截图（1440/390）逐张看；`perf.mjs` 6 FAIL / 2 WARN；`gate.mjs` **`GATE: OPEN 3`**（`gate.json` status `open`，open/fails 3 项：`no-visual` / `empty-area` / `container-edges` 的 h1 左线差 77px）+ `.taste-skill/waivers.json` **4 条**（`container-edges` ×1、`focus-ring` ×2、`moment-none` ×1）。
 
 ### (2) 验证证据
 
@@ -5325,11 +5325,11 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 | `probe_e2e_skip_discipline_red.py` | **5/5 自证红** |
 | `probe_pack_loading.py` | 退出码 0（改指 `packs/equipment_ops` + `agents` 字段夹具） |
 | `npm run typecheck` / `npm run build` | 通过 / 成功 |
-| design-taste `gate.mjs` | `GATE: OPEN 3`（+ 5 waivers）；`copy-lint` 0/0；layout check 五档 `no findings` |
+| design-taste `gate.mjs` | `GATE: OPEN 3`（status `open`：`no-visual` / `empty-area` / `container-edges`；+ **4 waivers**：`container-edges` / `focus-ring`×2 / `moment-none`）；`copy-lint` 0/0；layout check 五档 `no findings` |
 
 ### (3) ⛔ 本轮未做 / 未验证
 
-1. design-taste 检查器只覆盖登录页（工作台内页未覆盖）；`GATE: OPEN 3` 的残项与 perf 3 类 FAIL（JS parsed / font files / font bytes）未消除。
+1. design-taste 检查器只覆盖登录页（工作台内页未覆盖）；`GATE: OPEN 3` 的残项（`no-visual` / `empty-area` / `container-edges` h1 左线差 77px）与 perf 3 类 FAIL（JS parsed / font files / font bytes）未消除；`.taste-skill/waivers.json` 实际 4 条（`container-edges` / `focus-ring`×2 / `moment-none`）。
 2. 新 e2e 未覆盖：权限门 / 窄屏 / 文档与图谱抽屉 / admin / extensions / 登录页。
 3. 全量 vitest 首跑 6 failed / 766 passed（守卫类随后修绿；2 条超时用例单跑通过，属并行负载所致，见 S6 收尾）。
 4. `ci_budget_measurements.json` 墙矩阵仍旧基线（仅 `ci_timeout_budget.py check` 绿）。
@@ -5432,7 +5432,7 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 | 11 | S1/S2 聚焦验收 9 文件 | `tests/test_{data_equipment_ops,ontology_contract,ontology_rules,ontology_alignment,ontology_draft_import,ontology_contract_api,ontology_pack_tool,ontology_contract_guard,ontology_mechanism_guard}.py` → **122 passed**（104.05s，rc=0；`.run/accept_s1s2.log`） |
 | 12 | S3 聚焦验收 6 文件 | `tests/test_{mechanism,mechanism_pack_tool,ontology_link,ontology_mechanism_guard,equipment_golden_set,knowledge_equipment_ops_import}.py` → **102 passed**（66.86s，rc=0；`.run/accept_s3.log`）。⚠️ 与 verifier 清单的「S3 104」差 2 条：未找到精确的 104 组合（`--collect-only` 确认上述 6 文件收集数即 102），如实报实测 102 不凑数 |
 
-⚠️ 仍在的未验证项同 (3)：对照实验真模型档未跑（`LLM_API_KEY` 空）、向量检索路降级（评测数字为词法路口径）、全量后端 pytest 仍为两段式、`tests_e2e` 18 skip、`test_ingestion_crud.py:224` 1 skip、浏览器 e2e 未覆盖范围、design-taste `GATE: OPEN 3` + 5 waivers、墙矩阵变异旧基线。
+⚠️ 仍在的未验证项同 (3)：对照实验真模型档未跑（`LLM_API_KEY` 空）、向量检索路降级（评测数字为词法路口径）、全量后端 pytest 仍为两段式、`tests_e2e` 18 skip、`test_ingestion_crud.py:224` 1 skip、浏览器 e2e 未覆盖范围、design-taste `GATE: OPEN 3` + 4 waivers（`container-edges` / `focus-ring`×2 / `moment-none`）、墙矩阵变异旧基线。
 
 ### (7) verifier 补证轮 2（2026-12-17）：S1 迁移退役表清理达标
 

@@ -113,52 +113,111 @@ def normalize_params(contract: Any, action_id: str, args: Mapping[str, Any] | No
 
 
 def _subject_ref(scope: str, params: Mapping[str, Any]) -> str:
-    if scope == "equipment":
-        return str(params.get("asset_no") or params.get("device_ref") or "")
-    if scope == "work_order":
-        wid = params.get("work_order_id") or params.get("id") or ""
-        return str(wid)
-    if scope == "alarm":
-        aid = params.get("alarm_id") or params.get("id") or ""
-        return str(aid)
-    return ""
+    """兼容旧调用点；真实实现见 `validation.scope.resolve_subject_ref`。"""
+    from app.agent.validation import scope as scope_adapter
+
+    return scope_adapter.resolve_subject_ref(scope, params)
 
 
 def collect_values(scope: str, params: Mapping[str, Any]) -> dict[str, Any]:
     """从 L1 读取目标对象的当前状态与观测值（读不到 ⇒ 空，不填 0）。"""
-    values: dict[str, Any] = {}
+    from app.agent.validation import scope as scope_adapter
+
+    return scope_adapter.load_scope_values(scope, params)
+
+
+#: 机理规则文档解析缓存（key = 绝对路径 + mtime_ns，文件被修订后自动失效）
+_MECH_DOC_CACHE: dict[tuple[str, int], Any] = {}
+
+
+def _mechanism_ref_check(
+    loaded: Any,
+    scope: str,
+    state_values: Mapping[str, Any],
+    action_id: str,
+    *,
+    pack: Any = None,
+    pack_root: Any = None,
+) -> tuple[list[str], list[str], list[str]]:
+    """求值当前 scope 约束的 `mechanism_ref`（L3 机理规则作为动作闸输入）。
+
+    返回 `(blocking_constraint_ids, warnings, evidence)`：
+
+    · 机理求值「触发」⇒ 该约束与直接 `when` 取**并集**（保守触发）：若动作在
+      `forbid_actions` 里或约束是动作 precondition ⇒ 拒绝；severity=warn 的只记警告。
+    · 机理求值报错（缺输入 / 未知机制）⇒ 该约束按触发处理（fail-closed）。
+    · 机理规则文件不可用 ⇒ 只记一条可见警告（不伪造求值结果）。
+    """
+    constraints = [
+        c
+        for c in (getattr(loaded, "constraints", ()) or ())
+        if getattr(c, "scope", "") == scope and str(getattr(c, "mechanism_ref", "") or "").strip()
+    ]
+    if not constraints:
+        return [], [], []
+    pack_obj = pack
+    if pack_obj is None:
+        try:
+            from app.packs.runtime import get_active_pack
+
+            pack_obj = get_active_pack()
+        except Exception:  # noqa: BLE001
+            pack_obj = None
+    rel = ""
+    if pack_obj is not None:
+        rel = str(
+            getattr(getattr(pack_obj, "knowledge", None), "mechanism", "") or ""
+        ).strip()
+    root = pack_root if pack_root is not None else getattr(pack_obj, "root", None)
+    if not rel or root is None:
+        return [], ["mechanism_unavailable:机理规则未配置，跳过 mechanism_ref 求值"], []
     try:
-        from app.data import db
-    except Exception:  # noqa: BLE001
-        return values
-    try:
-        if scope == "equipment":
-            asset_no = str(params.get("asset_no") or params.get("device_ref") or "")
-            if not asset_no:
-                return values
-            values.update(db.latest_equipment_values(asset_no))
-            row = db.get_device_state(asset_no)
-            if row:
-                values["state"] = row.get("state")
-        elif scope == "work_order":
-            wid = params.get("work_order_id") or params.get("id")
-            if wid is None:
-                return values
-            row = db.get_work_order(int(wid))
-            if row:
-                values["state"] = row.get("status")
-                values.update({k: v for k, v in row.items() if k != "status"})
-        elif scope == "alarm":
-            aid = params.get("alarm_id") or params.get("id")
-            if aid is None:
-                return values
-            row = db.get_alarm(int(aid))
-            if row:
-                values["state"] = row.get("status")
-                values.update({k: v for k, v in row.items() if k != "status"})
-    except Exception as exc:  # noqa: BLE001 - 缺值交给规则层 fail-closed
-        logger.debug("[action_gate] 取值失败 scope=%s: %s: %s", scope, type(exc).__name__, exc)
-    return values
+        from pathlib import Path
+
+        from app.knowledge import mechanism as mech_mod
+
+        path = Path(root) / rel
+        cache_key = (str(path.resolve()), path.stat().st_mtime_ns)
+        doc = _MECH_DOC_CACHE.get(cache_key)
+        if doc is None:
+            doc = mech_mod.load_mechanism_file(path)
+            _MECH_DOC_CACHE[cache_key] = doc
+    except Exception as exc:  # noqa: BLE001 - 机理文件不可用只告警
+        return (
+            [],
+            [f"mechanism_unavailable:{type(exc).__name__}: {exc}"],
+            [],
+        )
+
+    action = loaded.action(action_id)
+    preconditions = {
+        p for p in (getattr(action, "preconditions", ()) or ()) if isinstance(p, str)
+    }
+    blocking: list[str] = []
+    warnings: list[str] = []
+    evidence: list[str] = []
+    for spec in constraints:
+        ref = str(spec.mechanism_ref).strip()
+        try:
+            result = mech_mod.evaluate_mechanism(doc, ref, state_values)
+            triggered = bool(getattr(result, "triggered", False))
+            err = ""
+        except Exception as exc:  # noqa: BLE001 - 缺输入/未知机制 ⇒ fail-closed 触发
+            triggered = True
+            err = f"{type(exc).__name__}: {exc}"
+        if not triggered:
+            continue
+        ev = str(getattr(spec, "evidence", "") or "").strip()
+        if ev and ev not in evidence:
+            evidence.append(ev)
+        if err:
+            warnings.append(f"mechanism:{ref}:{err}")
+        forbidden = action_id in (getattr(spec.effect, "forbid_actions", ()) or ())
+        if forbidden or spec.id in preconditions:
+            blocking.append(spec.id)
+        elif spec.severity == "warn":
+            warnings.append(f"{spec.id}:{spec.message}")
+    return blocking, warnings, evidence
 
 
 def _all_interlocks(
@@ -243,14 +302,39 @@ def evaluate_action_gate(
     verdict = rules.check_action(
         loaded, normalized_id, normalized, subject_ref=subject_ref, state=state_values
     )
-    if not verdict.allow:
-        ids = verdict.violated or ("action_check",)
-        evidence = tuple(verdict.evidence)
+    # ---- L3 机理规则作为动作闸输入（A7）：mechanism_ref 触发与直接 when 取并集 ----
+    mech_blocking, mech_warnings, mech_evidence = _mechanism_ref_check(
+        loaded,
+        scope,
+        state_values,
+        normalized_id,
+        pack=pack,
+        pack_root=pack_root,
+    )
+    verdict_warnings = tuple(verdict.warnings) + tuple(mech_warnings)
+    if not verdict.allow or mech_blocking:
+        ids_list = list(verdict.violated or ())
+        for cid in mech_blocking:
+            if cid not in ids_list:
+                ids_list.append(cid)
+        ids = tuple(ids_list or ("action_check",))
+        evidence_list = list(verdict.evidence)
+        for ev in mech_evidence:
+            if ev not in evidence_list:
+                evidence_list.append(ev)
+        evidence = tuple(evidence_list)
         reason = "domain:" + ",".join(ids)
         if evidence:
             reason += f" ({'; '.join(evidence)})"
         if verdict.reasons:
             reason += " —— " + "; ".join(verdict.reasons)
+        if mech_blocking and verdict.allow:
+            messages = []
+            for spec in loaded.constraints:
+                if spec.id in mech_blocking:
+                    messages.append(f"constraint:{spec.id}:{spec.message}")
+            if messages:
+                reason += " —— " + "; ".join(messages)
         return GateDecision(
             allowed=False,
             status=STATUS_DENIED,
@@ -258,7 +342,7 @@ def evaluate_action_gate(
             action_id=normalized_id,
             violated=ids,
             evidence=evidence,
-            warnings=tuple(verdict.warnings),
+            warnings=verdict_warnings,
             risk=action.risk,
             approval=action.approval,
             subject_ref=subject_ref,
@@ -291,7 +375,27 @@ def evaluate_action_gate(
             action_id=normalized_id,
             violated=ids,
             evidence=ev,
-            warnings=tuple(verdict.warnings),
+            warnings=verdict_warnings,
+            risk=action.risk,
+            approval=action.approval,
+            subject_ref=subject_ref,
+            normalized=normalized,
+        )
+    if not ctrl.interlock.allowed:
+        # 联锁条件无法求值（缺值/表达式不支持）⇒ fail-closed，拒绝而不是放行
+        ids = tuple(ctrl.interlock.undetermined or ("interlock_undetermined",))
+        reason = (
+            "domain:interlock_undetermined ("
+            + ",".join(ids)
+            + ") —— 联锁条件无法求值（缺值或不支持的表达式），按 fail-closed 拒绝"
+        )
+        return GateDecision(
+            allowed=False,
+            status=STATUS_DENIED,
+            reason=reason,
+            action_id=normalized_id,
+            violated=ids,
+            warnings=verdict_warnings,
             risk=action.risk,
             approval=action.approval,
             subject_ref=subject_ref,
@@ -303,7 +407,7 @@ def evaluate_action_gate(
         status=STATUS_OK,
         reason="",
         action_id=normalized_id,
-        warnings=tuple(verdict.warnings),
+        warnings=verdict_warnings,
         risk=action.risk,
         approval=action.approval,
         subject_ref=subject_ref,

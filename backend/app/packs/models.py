@@ -42,8 +42,9 @@ class Notice:
     ⚠️ `id` 必须唯一 —— 合规层按内容判定幂等时用它做去重键。
 
     读取方：
-    · `app/agents/safety.py`（合规层）：always 的逐答案保证 + when 的关键词兜底
-    · `app/evaluation/rules.py`（评估）：条款覆盖率判据
+    · `app/agent/kernel/safety.py`（合规层）：always 的逐答案保证 + when 的关键词兜底
+    · `app/agent/validation/output_check.py`（出口校验）：常驻条款复核与条件条款追加
+    · `app/evaluation/pack_golden.py`（评估）：条款覆盖率判据
     """
 
     id: str
@@ -60,7 +61,8 @@ class Notice:
 class RedactionRule:
     """一条脱敏规则：正则 + 掩码。
 
-    读取方：`app/packs/redaction.py`（启动期编译 + 自检）、`app/agents/safety.py`（应用）
+    读取方：`app/packs/redaction.py`（启动期编译 + 自检）、
+            `app/agent/kernel/safety.py`（应用）、`app/agent/kernel/graph.py`（编译缓存）
     """
 
     name: str
@@ -77,7 +79,7 @@ class RedactionSpec:
     就拒绝启动（ADR-0006 决定 4）。这让"隐私承诺"从 YAML 里的一句话
     变成启动期兑现的行为。
 
-    读取方：`app/packs/redaction.py`、`app/agents/safety.py`
+    读取方：`app/packs/redaction.py`、`app/agent/kernel/safety.py`
     """
 
     rules: tuple[RedactionRule, ...] = ()
@@ -94,7 +96,7 @@ class RedactionSpec:
 class TransferGroup:
     """一个转人工受理组。
 
-    读取方：`app/agents/safety.py`（转人工文案）、`app/api/profile.py`（资料接口下发）
+    读取方：`app/agent/kernel/safety.py`（转人工文案）、`app/agent/kernel/prompt.py`
     """
 
     id: str
@@ -107,7 +109,7 @@ class TransferGroup:
 class TransferSpec:
     """转人工的受理组、热线与工时。
 
-    读取方：`app/agents/safety.py`、`app/api/profile.py`
+    读取方：`app/agent/kernel/safety.py`、`app/agent/kernel/prompt.py`
     """
 
     keywords: tuple[str, ...] = ()
@@ -130,7 +132,8 @@ class TransferSpec:
 class SafetySpec:
     """包的安规声明。
 
-    读取方：`app/agents/safety.py`、`app/evaluation/rules.py`
+    读取方：`app/agent/kernel/safety.py`、`app/agent/validation/output_check.py`、
+            `app/agent/kernel/prompt.py`、`app/evaluation/pack_golden.py`
     """
 
     notices: tuple[Notice, ...] = ()
@@ -171,9 +174,8 @@ class AgentSpec:
 
     读取方：
     · `app/agent/kernel/prompt.py`（按角色/职责渲染系统提示）
-    · `app/agent/tools/builtin.py` / `toolbinding.py`（工具子集裁剪）
+    · `app/agent/tools/toolbinding.py` / `app/agent/tools/pack_tools.py`（工具子集裁剪）
     · `app/agent/orchestration/runtime.py`（分派白名单 / 深度 / 预算）
-    · `app/api/agents.py`（名册展示）
     """
 
     id: str

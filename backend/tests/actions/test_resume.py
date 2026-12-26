@@ -118,6 +118,25 @@ def _mk_task_in_exec(repo, *, created_by="u1"):
     return tid
 
 
+def _stub_resume_domain_gate(monkeypatch):
+    """审批恢复会用 resume 自建的 ActionBus（没有注入 gate）⇒ 给领域闸打桩。
+
+    本文件验的是审批闭环/幂等/收敛，不是领域规则（领域闸由
+    tests/test_action_gate.py 守护）。若不打桩，写类工具在恢复重查时
+    解析不到本体动作 ⇒ fail-closed 拒绝（见 C1 守卫用例）。
+    """
+    from app.agent.actions.bus import ActionBus
+    from app.agent.validation.action_gate import GateDecision
+
+    monkeypatch.setattr(
+        ActionBus,
+        "_domain_gate",
+        lambda self, action_id, args: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(action_id)
+        ),
+    )
+
+
 def _park_external_action(repo, tid, *, requested_by="u1"):
     """经总线落一个 EXTERNAL 待审批动作(自动建审批单)。"""
     from app.agent.actions.bus import ActionBus, ActionRequest
@@ -145,11 +164,12 @@ def _park_external_action(repo, tid, *, requested_by="u1"):
 
 
 class TestApprovedActionResumes:
-    def test_approved_action_executes_and_backfills_approver(self, task_env):
+    def test_approved_action_executes_and_backfills_approver(self, task_env, monkeypatch):
         """R1 + R2: 批准 → 执行 → 审批人回写动作行 → 任务收敛 DONE。"""
         from app.agent.actions.resume import resume_after_decision
         from app.agent.tasks import state_machine as sm
 
+        _stub_resume_domain_gate(monkeypatch)
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)
         action_id = _park_external_action(repo, tid)
@@ -175,11 +195,12 @@ class TestApprovedActionResumes:
         )
         assert row["approved_at"]
 
-    def test_action_guards_pass_on_a_real_resume_ledger(self, task_env):
+    def test_action_guards_pass_on_a_real_resume_ledger(self, task_env, monkeypatch):
         """R1/R2 的评估侧对账: 真实恢复产生的账本必须让 G1/G3 全绿。"""
         from app.agent.actions.resume import resume_after_decision
         from app.evaluation.action_guards import check_action_guards
 
+        _stub_resume_domain_gate(monkeypatch)
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)
         action_id = _park_external_action(repo, tid)
@@ -194,10 +215,11 @@ class TestApprovedActionResumes:
         )
         assert verdict["passed"], f"真实审批恢复的账本没过守门: {verdict['checks']}"
 
-    def test_resume_is_idempotent(self, task_env):
+    def test_resume_is_idempotent(self, task_env, monkeypatch):
         """R5: 重复恢复不重复执行(总线幂等键兜底)。"""
         from app.agent.actions.resume import resume_after_decision
 
+        _stub_resume_domain_gate(monkeypatch)
         repo = task_env["repo"]
         tid = _mk_task_in_exec(repo)
         action_id = _park_external_action(repo, tid)
@@ -266,3 +288,28 @@ class TestWaitingStillWaiting:
         assert result["resumed"] == [] and result["settled"] == []
         assert result["final"].get("skipped"), result
         assert not task_env["calls"]
+
+
+class TestResumeDomainGateFailClosed:
+    def test_unresolvable_contract_action_is_denied_not_executed(self, task_env):
+        """⭐ C1: 审批恢复解析不到本体动作 id ⇒ 写类动作必须 DENIED, 不得执行。
+
+        此前 `if contract_action:` 在解析为空时直接跳过领域闸 ⇒ fail-open:
+        工具声明被删/改名后, 一条已经待审批的写动作被批准就会绕过领域校验 +
+        联锁校验直接执行。现在与 `_invoke` 的 2.7 分支同语义 fail-closed。
+        """
+        from app.agent.actions.resume import resume_after_decision
+
+        repo = task_env["repo"]
+        tid = _mk_task_in_exec(repo)
+        # notify_finance 不是当前激活包声明的 MCP 工具 ⇒ 解析不到契约动作
+        action_id = _park_external_action(repo, tid)
+        approval_id = repo.find_pending_approval_by_action(action_id)["id"]
+        repo.decide_approval(approval_id, decided_by="boss", approve=True)
+
+        resume_after_decision(tid)
+
+        row = repo.get_action(action_id)
+        assert row["status"] == "DENIED", row
+        assert "domain:missing_action" in (row["error"] or ""), row
+        assert not task_env["calls"], "审批恢复在领域闸未通过时执行了写动作(fail-open)"

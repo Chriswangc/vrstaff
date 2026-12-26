@@ -7,14 +7,13 @@
 
 为什么要有它
 ------------
-  ⚠️⚠️ **「重新编译是否会覆盖人工编辑」这一条至今未核实**（AO 的
-  `docs/architecture.md` 抓取超时, 见实施计划的第 8 条待核实项）。
-  在核实之前, 任何"触发生成"的按钮都是一个**可能毁掉人工编辑**的按钮
-  —— 而那种损失**没有任何报错**, 只会表现为"我改的术语描述不见了"。
+  ⭐ 契约修订管线（`ontology/service.py::save_yaml`）在写盘前会先导出**旧版本
+  快照**（Q10 决策）。保存失败或版本被并发改掉时, 快照是人工修订的唯一兜底
+  —— 覆盖写没有任何报错, 只会表现为"我改的内容不见了"。
 
-  ⇒ 唯一的兜底是**生成前先导出快照**（Q10 决策）。快照存在
-    `VRSTAFF_DATA_DIR/ontology/snapshots/` 下, 是**文件**不是库表 ——
-    与「本体不落 VRstaff 的库」这条架构口径一致, 也就不需要 Alembic 迁移。
+  ⇒ 快照存在 `VRSTAFF_DATA_DIR/ontology/snapshots/` 下, 是**文件**不是库表 ——
+    契约真相源是包内 `ontology.yaml`（文件）, 不落库, 也就不需要 Alembic 迁移。
+    导出格式 `auto_ontology` / `ossie` 沿用 AO 的 `format` 口径（离线初稿导入兼容）。
 
 设计思路:
   1. ⭐ **每个快照 = 一份数据 + 一份 sidecar json**。元数据不塞进文件名
@@ -46,7 +45,7 @@ logger = logging.getLogger(__name__)
 #: 快照 id 形态（`snap_20261211T101500_ab12cd34`）
 _ID_PATTERN = re.compile(r"^snap_[0-9]{8}T[0-9]{6}_[0-9a-f]{8}$")
 
-#: 允许的导出格式（与 AO 的 `format` 参数一致）
+#: 允许的导出格式（沿用 AO 的 `format` 口径；当前契约快照只用 `auto_ontology`）
 FORMATS = ("auto_ontology", "ossie")
 
 #: 格式 → 文件扩展名

@@ -9,7 +9,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/React-18-149ECA.svg)](https://react.dev/)
 [![License MIT](https://img.shields.io/badge/license-MIT-2F6F4E.svg)](LICENSE)
-[![Backend Tests](https://img.shields.io/badge/backend-3920%20passed-2F6F4E.svg)](backend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-3939%20passed-2F6F4E.svg)](backend/tests)
 [![Frontend Tests](https://img.shields.io/badge/frontend-885%20passed-2F6F4E.svg)](frontend/tests)
 
 [源码与议题](https://gitee.com/chris-wanganta/vrstaff) · [English](README.en.md) · [产品概览](#产品概览) · [快速开始](#快速开始) · [验证边界](#验证与边界) · [架构](#架构)
@@ -81,7 +81,7 @@ python scripts/seed_demo.py
 | 向量检索与重排 | 需要额外配置 | 下载约 4.5GB 的 BGE-M3 与 reranker 模型；缺失时保留 BM25 并显式降级 |
 | 模型相关指标在真实供应商上的效果 | 尚未验证 | 不以离线桩分数代替模型能力结论；以实际运行报告为准 |
 
-详细入口见 [评测与验证](docs/README.md) 和 [实施台账](docs/baseline/slice1-implementation-status.md)。测试数是生成快照：后端 3920 条（L0 工业基线 3701 + L1~L5 教学 219），前端 885 条。精确值由 scripts.dev.readme_test_counts --write 刷新，不手改。
+详细入口见 [评测与验证](docs/README.md) 和 [实施台账](docs/baseline/slice1-implementation-status.md)。测试数是生成快照：后端 3939 条（L0 工业基线 3720 + L1~L5 教学 219），前端 885 条。精确值由 scripts.dev.readme_test_counts --write 刷新，不手改。
 
 ## 架构
 
@@ -112,7 +112,7 @@ backend/
   app/                   四层平台、业务模块、可观测、评估与教学
   alembic/               数据库 schema 唯一真相源
   scripts/seed_demo.py   两条主线的幂等合成演示数据
-  tests/                 # 3920 tests(L0 3701 + learn_l1..l5 219)
+  tests/                 # 3939 tests(L0 3720 + learn_l1..l5 219)
 frontend/
   src/                   React 工作台、统一页面模板与设计 token
   tests/                 Vitest 单测与样式/权限守卫

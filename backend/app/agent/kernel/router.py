@@ -69,6 +69,19 @@ async def get_kernel_graph_async():
     return _graph_async
 
 
+async def get_kernel_graph_for(checkpointer=None):
+    """按调用方持有的 checkpointer 取图：命中异步单例 ⇒ 复用缓存图。
+
+    - 传入的就是单例 checkpointer（生产路径 `await get_checkpointer()` 拿到的那份）
+      ⇒ 复用 `get_kernel_graph_async()` 的编译缓存，避免每次运行重建图；
+    - 其他显式 checkpointer（测试夹具 / 自定义 saver）⇒ 临时构建；
+    - None ⇒ 无 checkpointer 图（测试用）。
+    """
+    if checkpointer is not None and checkpointer is _checkpointer:
+        return await get_kernel_graph_async()
+    return build_kernel_graph(checkpointer=checkpointer)
+
+
 def get_kernel_graph():
     """同步获取编译图（无 checkpointer；仅测试用）。"""
     global _graph_sync

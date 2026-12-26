@@ -1,6 +1,6 @@
 """
 ================================================================
-模块名: app/api/operations.py
+模块名: app/modules/ops/legacy_router.py
 作用: 工业运维工作台的只读数据面 —— 设备台账/详情 / 机理规则 / 审计账本与复核事件
 级别: 接口层 · 运维工作台
 对应 SPEC: VRstaff 工业垂类四层架构重构计划 §2.3 / §2.5 / S5
@@ -84,9 +84,13 @@ def list_devices(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     devices: list[dict[str, Any]] = []
+    try:
+        states = db.get_device_states([row["asset_no"] for row in rows])
+    except db.ReadQueryError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     for row in rows:
         item = _jsonable(row)
-        state = db.get_device_state(row["asset_no"])
+        state = states.get(row["asset_no"])
         item["state"] = _jsonable(state) if state is not None else None
         devices.append(item)
     return {"devices": devices, "total": len(devices)}
@@ -110,24 +114,25 @@ def get_device(
 
     limit = max(5, min(int(series_points), 500))
     points = equipment.get("measurement_points") or []
-    series: dict[str, list[dict[str, Any]]] = {}
-    for point in points:
-        try:
-            rows = db.query_readings(point["point_code"], limit=limit)
-        except db.ReadQueryError:
-            rows = []
-        series[point["point_code"]] = [{"ts": _iso(r["ts"]), "value": r["value"]} for r in rows]
-
+    point_codes = [p["point_code"] for p in points]
     try:
-        all_devices = db.list_equipment(limit=500)
-    except db.ReadQueryError:
-        all_devices = []
+        readings_by_point = db.query_readings_batch(point_codes, limit=limit)
+    except db.ReadQueryError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    series: dict[str, list[dict[str, Any]]] = {
+        code: [{"ts": _iso(r["ts"]), "value": r["value"]} for r in readings_by_point.get(code, [])]
+        for code in point_codes
+    }
+
     parent_no = equipment.get("parent_asset_no") or ""
-    parent = next((d for d in all_devices if d["asset_no"] == parent_no), None)
+    try:
+        parent = db.get_equipment(parent_no) if parent_no else None
+        child_rows = db.list_child_equipment(asset_no)
+    except db.ReadQueryError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     children = [
         {"asset_no": d["asset_no"], "name": d.get("name"), "category": d.get("category")}
-        for d in all_devices
-        if (d.get("parent_asset_no") or "") == asset_no
+        for d in child_rows
     ]
 
     state = db.get_device_state(asset_no)

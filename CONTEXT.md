@@ -22,16 +22,19 @@
 ⚠️ **不要把"包"与"配置"混用**：包是**一个垂类的完整世界**（含知识与安规），
 配置文件（`app/config.py`）是**跨垂类的机器级旋钮**。
 
-## 身份档（Identity）
+## 智能体与委派（Agent & Delegation）
 
-**一句话**：同一个 agent 内核的一份配置：**人设 + 工具绑定**；**空身份即主管**。
+**一句话**：领域包用 `agents:` 声明**一个主管 + 若干专家**；主管可经
+`dispatch_to_agent` 把子任务委派给白名单内的专家（深度上限 1）。
 
-- 落点：状态键 `current_employee`（空 = 主管）；内核工具 `transfer_to_employee`。
-- ⭐ 岗位**在包里声明了才绑**；转接目标受岗位声明的 `handoff_to` 约束
-  （`chief` = 转回主管）；**每轮最多 2 次转接**。
-- ⚠️ 身份切换后 `current_employee` **写回 state** ⇒ 同一轮的下一步就以新身份继续。
-
-⚠️ **身份档 ≠ 员工实体**：名册由包派生（`app/packs/employees.py`），身份档是**运行时上下文**。
+- 落点：包 `pack.yaml` 的 `agents[]`（`role: supervisor | specialist`）→
+  `app/packs/models.py::AgentSpec`；运行时 `app/agent/orchestration/runtime.py`。
+- ⭐ **主管** = 唯一对外入口（`can_dispatch` 白名单）；**专家**不绑 `dispatch_to_agent`，
+  各自复用同一套 3 节点内核（`agent` / `tools` / `safety`），每实例独立 `safety`。
+- ⚠️ 每个智能体的工具是自己的 `agents[].tools` 与包内声明 server 的交集
+  （`app/agent/tools/toolbinding.py`）—— 主管不会自动拿到全部工具。
+- ⚠️ 线程 id = `{pack_id}:{conversation_id}:{agent_id}`（主管统一用 `:supervisor`）；
+  委派次数/墙钟预算触顶即收敛（`app/agent/orchestration/budget.py` 纯函数）。
 
 ## 提示条款（Notice）
 
@@ -42,7 +45,8 @@
 | **常驻条款**（`always: true`） | 合规层**确定性**判定：每条对外答案都带 | 强（代码保证） |
 | **条件条款**（`always: false`） | 系统提示 + 关键词**兜底**两层 | 弱（依赖模型照做） |
 
-- 落点：包 `safety.notices[]` → `app/kernel/safety.py`。
+- 落点：包 `safety.notices[]` → `app/agent/kernel/safety.py`（出口确定性校验在
+  `app/agent/validation/output_check.py`）。
 - ⭐ **合规声明属于"每一条对外答案"**：转人工文案、空答案兜底都必须带声明 ——
   判据落在**产出答案的那一层**，不是"哪条路径忘了绕过"。
 
@@ -50,15 +54,15 @@
 
 **一句话**：**生成计划** / **逐步执行** / **按验收标准判定** —— 三个 LLM 角色。
 
-- 落点：`app/tasks/harness_llm.py`（三个角色）+ `app/tasks/harness.py`（纯函数内核）
-  + `app/tasks/harness_run.py`（编排器）。
+- 落点：`app/agent/tasks/harness_llm.py`（三个角色）+ `app/agent/tasks/harness.py`（纯函数内核）
+  + `app/agent/tasks/harness_run.py`（编排器）。
 - ⚠️ **工作者每步全新上下文**（不把整段历史塞进去）；步骤之间靠**笔记**交接。
 
 ## 步骤（Step）与笔记（Notes）
 
 **一句话**：**计划的一行** / **跨步骤交接的结构化记录**。
 
-- 落点：`app/tasks/harness.py`（计划结构）+ `app/tasks/repo.py`（落库，可续跑）。
+- 落点：`app/agent/tasks/harness.py`（计划结构）+ `app/agent/tasks/repo.py`（落库，可续跑）。
 - ⚠️ 预算是**三种**：步数 / 每步工具调用 / 步墙钟 —— 触顶后的行为写在纯函数里，不在编排器里。
 
 ## 接入验收守卫
@@ -175,7 +179,7 @@ Agent 的 `read_file_tool` / `search_code_tool` **不接受**模型指定的仓�
 | **图节点名 / 输出键**（`knowledge_agent` / `business_agent` / `claim_agent` / `general_conversation` …） | 意图分类与多 agent 节点已删；内核只有 3 个节点（`agent` / `tools` / `safety`） |
 | **意图名**（`knowledge` / `business` / `troubleshoot` / `claim` / `transfer` / `general`） | 意图识别节点已删；内核**不问「这是什么问题」** |
 | **答案融合 / `fusion_priority` / `agent_outputs`** | 答案融合已删；`safety` 是唯一出口 |
-| **派单 / handoff / 员工节点 / 咨询回环** | 切片 2 删除；跨岗位改为**身份切换**（见「身份档」） |
+| **派单 / handoff / 员工节点 / 咨询回环 / 身份档（`current_employee` / `transfer_to_employee` / `handoff_to` / `chief`）** | 切片 2/4 删除；跨角色协调改为**中心型多智能体委派**（见「智能体与委派」） |
 | **诊断报告 / 诊断 ReAct 门** | 切片 1 删除；HITL 现在是内核的 `ask_user` 工具 |
 | **判定层（System One）在生产路径** | 生产路径已无判定层；只保留在教学包 `app/learn/l5_typed_judgment/_impl/` |
 | **触发器 / Trigger 收件箱 / 投机执行 / Watchdog 两级过滤** | 切片 3 删除 |

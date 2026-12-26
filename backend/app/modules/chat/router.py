@@ -359,8 +359,22 @@ def _node_output(event: dict) -> dict:
 
 
 async def _iter_graph_events(graph, state, config: dict | None = None):
+    """统一的图事件迭代器（**内核图**）—— 在整个对话轮内冻结契约版本。
+
+    冻结保证：本轮内所有节点（工具闸 / 联锁 / 出口校验）读取的是**同一版本**
+    本体契约；轮内即使有人通过契约 API 保存了新版本，也不会让前后节点用两份
+    口径判定（新版本从下一轮开始生效）。
     """
-    统一的图事件迭代器（**内核图**）
+    from app.ontology import loader
+
+    with loader.frozen_bundle():
+        async for item in _iter_graph_events_impl(graph, state, config):
+            yield item
+
+
+async def _iter_graph_events_impl(graph, state, config: dict | None = None):
+    """
+    统一的图事件迭代器实现（**内核图**）
 
     产出四类事件：
 
@@ -674,7 +688,25 @@ async def _stream_response(
         # ⭐ 任务派单 (计划 §2.4 thread_id=task_id): 带 task_id 的请求以
         #   **任务谱系**进图 —— checkpoint 与该任务绑定, 与会话谱系隔离;
         #   且 state.task_id 非空让意图路由走 employee_dispatch 员工分支。
-        _graph_thread_id = task_id or conversation_id
+        # ⭐ A6: thread_id 格式 = `{base}:{agent_id}`（主管统一用 `:supervisor`；
+        #   包前缀由 saver 层统一加）—— 与 orchestration.runtime 同口径。
+        _thread_agent = "supervisor"
+        try:
+            from app.packs.runtime import get_active_pack
+
+            _pack = get_active_pack()
+            _agent = _pack.agent(employee_id) if employee_id else _pack.supervisor_agent
+            if _agent is not None:
+                _thread_agent = (
+                    "supervisor"
+                    if getattr(_agent, "role", "") == "supervisor"
+                    else str(getattr(_agent, "id", "") or employee_id or "supervisor")
+                )
+            elif employee_id:
+                _thread_agent = employee_id
+        except Exception:  # noqa: BLE001 - 包不可用不阻断流（后续会显式报错）
+            _thread_agent = employee_id or "supervisor"
+        _graph_thread_id = f"{task_id or conversation_id}:{_thread_agent}"
         _has_checkpointer = _is_real_graph and getattr(graph, "checkpointer", None) is not None
 
         # Phase 4: TraceCallbackHandler 挂进运行 config — 节点/LLM/工具的

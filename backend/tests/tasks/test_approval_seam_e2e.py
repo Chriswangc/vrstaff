@@ -35,6 +35,13 @@ def _stub_gate(action_id, args):
     return GateDecision(allowed=True, status="OK", reason="stub", action_id=str(action_id))
 
 
+def _stub_resume_domain_gate(monkeypatch):
+    """审批恢复用 resume 自建的 ActionBus（无注入 gate）⇒ 给领域闸打桩。"""
+    from app.agent.actions.bus import ActionBus
+
+    monkeypatch.setattr(ActionBus, "_domain_gate", lambda self, action_id, args: _stub_gate(str(action_id), args))
+
+
 @pytest.fixture()
 def seam(tmp_db_path):
     """建一个 EXECUTING 的任务 + 挂在总线上的观察者队列。"""
@@ -178,6 +185,7 @@ class TestApprovalRoundTrip:
         import app.agent.tools.mcp_client as mcp_mod
         from app.agent.tasks import repo as repo_mod
 
+        _stub_resume_domain_gate(monkeypatch)
         replayed: list[str] = []
         monkeypatch.setattr(
             binding_mod, "server_binding",
@@ -232,6 +240,7 @@ class TestApprovalRoundTrip:
         import app.agent.tools.mcp_client as mcp_mod
         from app.agent.tasks import repo as repo_mod
 
+        _stub_resume_domain_gate(monkeypatch)
         monkeypatch.setattr(
             binding_mod, "server_binding",
             lambda pack, server_id: type(

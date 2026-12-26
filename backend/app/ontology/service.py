@@ -27,7 +27,7 @@
                     + `alignment`（对齐闸门/换算）+ `snapshots`（旧版快照）
                     + `draft_import`（离线初稿）
 
-运行方式: 由 `app/api/ontology_contract.py` 装配；进程级单例
+运行方式: 由 `app/modules/ontology_contract/router.py` 装配；进程级单例
 `get_contract_service()` / `set_contract_service()`（测试可注入）。
 ================================================================
 """
@@ -38,6 +38,8 @@ import logging
 import os
 import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -147,8 +149,14 @@ class ContractService:
                 break
             self._history.pop(oldest, None)
 
+    def _current_bundle(self) -> ContractBundle:
+        """当前契约文件的真实版本（绕过轮内冻结 —— 修订管线必须相对文件判版本）。"""
+        current = loader.get_bundle(self._pack_root, use_frozen=False)
+        self._remember(current)
+        return current
+
     def bundle(self) -> ContractBundle:
-        """取当前契约（文件哈希变化时自动刷新缓存）。"""
+        """取当前契约（轮/任务冻结期内返回冻结版本；否则文件哈希变化时自动刷新）。"""
         current = loader.get_bundle(self._pack_root)
         self._remember(current)
         return current
@@ -157,19 +165,31 @@ class ContractService:
         """冻结一个版本给当前对话轮/任务持有（之后保存新版本不影响它）。"""
         return self.bundle()
 
+    @contextmanager
+    def frozen(self) -> Iterator[ContractBundle | None]:
+        """在当前上下文冻结契约版本（对话轮 / 任务边界用）。
+
+        冻结期内 `bundle()` / `loader.get_bundle()` 恒返回同一版本；
+        保存新契约必须走 `_current_bundle()`（文件真相），不会误触发 409。
+        """
+        with loader.frozen_bundle(pack_root=self._pack_root) as frozen:
+            if frozen is not None:
+                self._remember(frozen)
+            yield frozen
+
     def get_version(self, version: str) -> ContractBundle | None:
         """按版本哈希取历史/当前 bundle（不存在 ⇒ None）。"""
         if not version:
             return None
         if version in self._history:
             return self._history[version]
-        current = self.bundle()
+        current = self._current_bundle()
         if current.version == version:
             return current
         return None
 
     def status(self) -> dict[str, Any]:
-        b = self.bundle()
+        b = self._current_bundle()
         contract = b.contract
         return {
             "version": b.version,
@@ -321,7 +341,7 @@ class ContractService:
         if not isinstance(base_version, str) or not base_version.strip():
             raise MissingBaseVersion("保存契约必须带 base_version（当前版本哈希）")
         with self._lock:
-            current = self.bundle()
+            current = self._current_bundle()
             if base_version.strip() != current.version:
                 raise VersionConflict(current.version)
             # 1) 先校验：不合法 ⇒ 直接抛 ContractError（不落快照、不动文件）
@@ -355,7 +375,7 @@ class ContractService:
         if not isinstance(base_version, str) or not base_version.strip():
             raise MissingBaseVersion("复核必须带 base_version（当前版本哈希）")
         with self._lock:
-            current = self.bundle()
+            current = self._current_bundle()
             if base_version.strip() != current.version:
                 raise VersionConflict(current.version)
             if current.contract.alignment(alignment_id) is None:
@@ -378,7 +398,7 @@ class ContractService:
         client: Any = None,
     ) -> dict[str, Any]:
         """AO 离线初稿导入（只产草案，不覆盖正式契约）。"""
-        current = self.bundle()
+        current = self._current_bundle()
         if base_version is not None and base_version.strip() != current.version:
             raise VersionConflict(current.version)
         from app.ontology import draft_import as draft_mod

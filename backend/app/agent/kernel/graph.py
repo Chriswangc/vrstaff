@@ -87,11 +87,14 @@ _COMPILED_RULES: dict[str, Any] = {}
 
 
 def _compiled_rules(pack):
-    key = pack.id
+    # ⚠️ 缓存键必须含**规则内容**：只按 pack.id 缓存时，同 id 的包被修订/
+    #   热重载（契约或脱敏规则变更）后仍会命中旧编译结果（J12）。
+    rules = tuple(pack.safety.redaction.rules)
+    key = (pack.id, rules)
     if key not in _COMPILED_RULES:
         from app.packs.redaction import compile_rules
 
-        _COMPILED_RULES[key] = compile_rules(pack.safety.redaction.rules)
+        _COMPILED_RULES[key] = compile_rules(rules)
     return _COMPILED_RULES[key]
 
 
@@ -141,7 +144,9 @@ def agent_node(state: KernelState) -> dict:
     agent = find_agent(pack, state.get("agent_id") or "")
 
     max_steps, _src = effective_max_steps(
-        int(getattr(agent, "max_tool_steps", 0) or 0), opts.max_tool_steps
+        int(getattr(agent, "max_tool_steps", 0) or 0),
+        opts.max_tool_steps,
+        fallback=int(settings.AGENT_MAX_TOOL_STEPS),
     )
     used = int(state.get("tool_calls_count") or 0)
     pause_hit = bool(opts.pause_check and opts.pause_check())

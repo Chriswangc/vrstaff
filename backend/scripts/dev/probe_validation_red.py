@@ -42,7 +42,12 @@ MUTATIONS = [
     (
         "领域闸跳过契约规则判定",
         "backend/app/agent/validation/action_gate.py",
-        [("    if not verdict.allow:", "    if False and not verdict.allow:")],
+        [
+            (
+                "    if not verdict.allow or mech_blocking:",
+                "    if False and (not verdict.allow or mech_blocking):",
+            )
+        ],
         f"{GUARD_GATE}::TestContractRuleGate::test_over_temp_denies_set_load_with_constraint_and_evidence",
     ),
     (
@@ -149,12 +154,12 @@ MUTATIONS = [
         "backend/app/agent/actions/bus.py",
         [
             (
-                "                status = (\n"
+                "                gate_status = (\n"
                 "                    STATUS_INTERLOCKED\n"
                 '                    if decision.status == "INTERLOCKED"\n'
                 "                    else STATUS_DENIED\n"
                 "                )",
-                "                status = STATUS_DENIED",
+                "                gate_status = STATUS_DENIED",
             )
         ],
         f"{GUARD_POST}::TestActionBusPostCheckIntegration::test_interlock_status_is_distinct_from_denied",

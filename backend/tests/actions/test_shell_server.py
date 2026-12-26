@@ -40,6 +40,25 @@ if sys_path not in sys.path:
     sys.path.insert(0, sys_path)
 
 
+@pytest.fixture(autouse=True)
+def _stub_resume_domain_gate(monkeypatch):
+    """本文件只验 shell server 经总线执行/审批闭环；领域闸由 test_action_gate 守护。
+
+    审批恢复会重建 ActionBus（没有注入 gate），`bash` 也不在装备包契约里
+    ⇒ 不打桩会被恢复重查领域闸 fail-closed 拒绝。
+    """
+    from app.agent.actions.bus import ActionBus
+    from app.agent.validation.action_gate import GateDecision
+
+    monkeypatch.setattr(
+        ActionBus,
+        "_domain_gate",
+        lambda self, action_id, args: GateDecision(
+            allowed=True, status="OK", reason="stub", action_id=str(action_id)
+        ),
+    )
+
+
 # ------------------------------------------------------------
 # ⭐ 跨平台命令选择 (2026-10-10 修正)
 #

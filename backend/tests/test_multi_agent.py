@@ -197,9 +197,9 @@ class TestDispatchBudget:
         from app.agent.orchestration.budget import effective_max_steps
         from app.config import settings
 
-        assert effective_max_steps(8, override=3) == (3, "override")
-        assert effective_max_steps(8) == (8, "agent")
-        assert effective_max_steps(0, override=0) == (
+        assert effective_max_steps(8, override=3, fallback=12) == (3, "override")
+        assert effective_max_steps(8, fallback=12) == (8, "agent")
+        assert effective_max_steps(0, override=0, fallback=int(settings.AGENT_MAX_TOOL_STEPS)) == (
             int(settings.AGENT_MAX_TOOL_STEPS),
             "settings",
         )

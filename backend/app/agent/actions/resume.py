@@ -123,33 +123,37 @@ def resume_after_decision(task_id: str, *, actor: str = "approver") -> dict:
     settled: list[dict] = []
     bus_cache: dict[str, ActionBus] = {}
 
-    for row in repo.list_actions(task_id):
-        if (row.get("status") or "") != "PENDING_APPROVAL":
-            continue
-        approval = repo.find_pending_approval_by_action(row["id"])
-        if approval is None:
-            # 动作在等人批却没有审批单 —— 总线的自动建单若失效过, 这里兜底:
-            # 不批也不跑, 落 REJECTED 留审计, 宁可停也不要无审批地执行。
-            repo.finish_action(row["id"], "REJECTED", error="找不到审批单, 按未获批处理")
-            settled.append({"action_id": row["id"], "status": "REJECTED"})
-            continue
-        st = approval.get("status")
-        if st == repo.APPROVAL_APPROVED:
-            new_status = _replay(
-                bus_cache,
-                row,
-                requested_by=approval.get("requested_by") or "",
-                approved_by=approval.get("decided_by"),
-            )
-            resumed.append({"action_id": row["id"], "status": new_status})
-        elif st == repo.APPROVAL_REJECTED:
-            repo.finish_action(
-                row["id"],
-                "REJECTED",
-                error=approval.get("decision_note") or "审批被拒",
-            )
-            settled.append({"action_id": row["id"], "status": "REJECTED"})
-        # pending / expired: 仍在等人批, 不动
+    # ⭐ A1: 一次审批恢复（含领域闸重查 + 执行后复核）冻结同一契约版本。
+    from app.ontology import loader
+
+    with loader.frozen_bundle():
+        for row in repo.list_actions(task_id):
+            if (row.get("status") or "") != "PENDING_APPROVAL":
+                continue
+            approval = repo.find_pending_approval_by_action(row["id"])
+            if approval is None:
+                # 动作在等人批却没有审批单 —— 总线的自动建单若失效过, 这里兜底:
+                # 不批也不跑, 落 REJECTED 留审计, 宁可停也不要无审批地执行。
+                repo.finish_action(row["id"], "REJECTED", error="找不到审批单, 按未获批处理")
+                settled.append({"action_id": row["id"], "status": "REJECTED"})
+                continue
+            st = approval.get("status")
+            if st == repo.APPROVAL_APPROVED:
+                new_status = _replay(
+                    bus_cache,
+                    row,
+                    requested_by=approval.get("requested_by") or "",
+                    approved_by=approval.get("decided_by"),
+                )
+                resumed.append({"action_id": row["id"], "status": new_status})
+            elif st == repo.APPROVAL_REJECTED:
+                repo.finish_action(
+                    row["id"],
+                    "REJECTED",
+                    error=approval.get("decision_note") or "审批被拒",
+                )
+                settled.append({"action_id": row["id"], "status": "REJECTED"})
+            # pending / expired: 仍在等人批, 不动
 
     # 有被拒动作且没有别的在等 → 任务 CANCELLED(WAITING_APPROVAL→CANCELLED
     # 是转移表里的合法迁移)。
@@ -271,6 +275,15 @@ if __name__ == "__main__":  # pragma: no cover - 手工自检
             repo.compare_and_set_status(tid, from_status="PLANNED", to_status="EXECUTING")
 
             from app.agent.actions.bus import ActionBus, ActionRequest
+            from app.agent.validation.action_gate import GateDecision
+
+            # ⚠️ C1 之后审批恢复会**无条件重查领域校验闸**；自检环境没有激活包 /
+            #   契约动作声明（工具是通用 `notify`）⇒ 真实闸会返回
+            #   `domain:missing_action` 拒绝，而本自检要验的是「批准 ⇒ 重放 + 收敛」。
+            #   ⇒ 显式注入测试闸放行（与 tests/actions/test_resume.py 同一做法）。
+            ActionBus._domain_gate = lambda self, action_id, args: GateDecision(  # type: ignore[method-assign]
+                allowed=True, action_id=str(action_id or "")
+            )
 
             seen: list[str] = []
 

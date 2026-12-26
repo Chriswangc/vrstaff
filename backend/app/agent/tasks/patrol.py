@@ -5,14 +5,14 @@
       上次巡检是否有产出（AI 应用工程师 差距表②-1 / 增量规约 V2-1）。
 级别: Super-agent 架构对齐 批次 B0-1
 对应 SPEC: specs/super-agent-alignment-spec.md §7（观测端点）
-对应测试: tests/tasks/test_autonomy_endpoint.py
+对应测试: tests/tasks/test_superagent_patrol_observability_guard.py
 
 设计思路:
   1. 为什么"巡检是否在跑"必须是**快照里的一个字段**, 而不是让人猜?
-     → 四个 super-agent 开关的**共同前置**就是"巡检在跑"
-       (watchdog 扫描 / Trigger 二筛 / 投机执行全在巡检轮里,
-        `app/agent/tasks/runner.py:run_due_tasks` 是它们**唯一**的生效点)。
-       ⇒ 管理页把四个开关全打开而巡检没跑 ⇒ 面板给的是**假承诺**。
+     → super-agent 开关的**共同前置**就是"巡检在跑"
+       (watchdog 扫描等机制都在巡检轮里,
+        `app/agent/tasks/harness_patrol.py:run_due_tasks` 是它们**唯一**的生效点)。
+       ⇒ 管理页把开关打开而巡检没跑 ⇒ 面板给的是**假承诺**。
        ⇒ 快照必须**说真话**: 巡检没跑就说没跑, 并说清"哪个机制因此不会生效"。
   2. 为什么"巡检在跑"要拆成三个字段, 而不是合成一个布尔?
      → `scheduler_enabled`（配置层：该跑吗）/ `loop_alive`（进程层：真在跑吗）
@@ -27,8 +27,8 @@
      → 见 `app/settings_store.py` 的说明: 表已存在、读写口径同源、不新增
        schema 变更; 内部键带 `internal.` 前缀 ⇒ 用户接口看不见它们。
 
-运行方式: 无独立入口; 由 app/agent/tasks/runner.py（落心跳）、app/main.py（标记
-          协程存活）、app/api/autonomy.py（读快照）调用。
+运行方式: 无独立入口; 由 `app/agent/tasks/harness_patrol.py`（落心跳）、
+          `app/main.py`（标记协程存活）与测试读 `patrol.status()` 消费。
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def last_round() -> dict[str, Any]:
 
 
 def status() -> dict[str, Any]:
-    """巡检状态快照（autonomy 端点的 patrol 段）。
+    """巡检状态快照（供测试与运维诊断读；原 autonomy 端点已随旧编排删除）。
 
     字段口径:
       · `running`          —— 此刻巡检是否真在跑（配置开 **且** 协程活着）

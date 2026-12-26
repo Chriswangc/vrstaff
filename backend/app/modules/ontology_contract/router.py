@@ -1,6 +1,6 @@
 """
 ================================================================
-模块名: app/api/ontology_contract.py
+模块名: app/modules/ontology_contract/router.py
 作用: L2 本体契约的 REST 面 —— 读取 / 修订 / 对齐复核 / AO 离线初稿导入
 级别: 接口层 · 本体契约
 对应 SPEC: VRstaff 工业垂类四层架构重构计划 §2.4 / S2
@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import asyncio
+import weakref
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends
@@ -53,17 +54,19 @@ router = APIRouter(prefix="/api/ontology", tags=["ontology-contract"])
 READ = Depends(require_permission("ontology:read"))
 WRITE = Depends(require_permission("ontology:manage"))
 
-#: 每个事件循环一把写入锁（进程内串行化保存/复核；跨线程另有服务层 RLock 兜底）
-_SAVE_LOCKS: dict[int, asyncio.Lock] = {}
+#: 每个事件循环一把写入锁（进程内串行化保存/复核；跨线程另有服务层 RLock 兜底）。
+#: ⚠️ 弱引用键：事件循环被回收后条目自动消失，不会随 loop id 无限增长（J11）。
+_SAVE_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _save_lock() -> asyncio.Lock:
     loop = asyncio.get_running_loop()
-    key = id(loop)
-    lock = _SAVE_LOCKS.get(key)
+    lock = _SAVE_LOCKS.get(loop)
     if lock is None:
         lock = asyncio.Lock()
-        _SAVE_LOCKS[key] = lock
+        _SAVE_LOCKS[loop] = lock
     return lock
 
 
@@ -99,7 +102,7 @@ def _map_service_error(exc: Exception) -> JSONResponse:
         return _err(500, "snapshot_failed", hint=str(exc))
     if isinstance(exc, SaveFailed):
         return _err(500, "save_failed", hint=str(exc))
-    raise exc
+    raise
 
 
 # ============================================================

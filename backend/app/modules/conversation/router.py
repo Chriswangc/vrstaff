@@ -893,7 +893,32 @@ async def delete_conversation(
         from app.agent.kernel.router import get_checkpointer
 
         saver = await get_checkpointer()
-        await saver.adelete_thread(conversation_id)
+        # ⭐ A6: thread_id = `{conversation_id}:{agent_id}`（主管 `:supervisor`）
+        #   ⇒ 删除会话时必须连带清主管线与已声明专家的线程（旧裸 id 一并清）。
+        thread_ids = [conversation_id, f"{conversation_id}:supervisor"]
+        try:
+            from app.packs.runtime import get_active_pack
+
+            for agent in getattr(get_active_pack(), "agents", ()) or ():
+                if getattr(agent, "role", "") == "supervisor":
+                    continue
+                thread_ids.append(f"{conversation_id}:{agent.id}")
+        except Exception:  # noqa: BLE001 - 包不可用只清已知线程
+            pass
+        seen_ids: set[str] = set()
+        for tid in thread_ids:
+            if tid in seen_ids:
+                continue
+            seen_ids.add(tid)
+            try:
+                await saver.adelete_thread(tid)
+            except Exception as e:  # noqa: BLE001 - 单线程清理失败不阻断其余清理
+                logging.getLogger(__name__).warning(
+                    "[conversation] 删除会话 %s 时清 checkpoint 线程 %s 失败: %s",
+                    conversation_id,
+                    tid,
+                    e,
+                )
     except Exception as e:  # noqa: BLE001 —— 清理失败不该阻断删除
         logging.getLogger(__name__).warning(
             "[conversation] 删除会话 %s 时清 checkpoint 失败: %s", conversation_id, e

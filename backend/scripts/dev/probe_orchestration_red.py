@@ -93,7 +93,7 @@ MUTATIONS = [
     (
         "子运行不再传 delegation_depth=1",
         "backend/app/agent/orchestration/runtime.py",
-        [("        delegation_depth=1,\n    )", "        delegation_depth=0,\n    )")],
+        [("        delegation_depth=1,\n", "        delegation_depth=0,\n")],
         f"{GUARD}::TestRunSubagentTrace::test_span_meta_carries_agent_hierarchy_and_thread_id",
     ),
     (
@@ -149,7 +149,7 @@ MUTATIONS = [
     ),
     (
         "名册能力视图的 tools 规格读空",
-        "backend/app/api/tasks.py",
+        "backend/app/modules/tasks/router.py",
         [
             (
                 '                specs = getattr(binding, "tool_specs", None) or {}',

@@ -23,11 +23,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
 from app.storage import dbx
+
+logger = logging.getLogger(__name__)
 
 #: 白名单查询名（与 `_DISPATCH` 一一对应；对外只认这份名字）
 READ_QUERIES: frozenset[str] = frozenset(
@@ -153,6 +156,23 @@ def list_equipment(
         conn.close()
 
 
+def list_child_equipment(asset_no: str, limit: int = MAX_LIMIT) -> list[dict[str, Any]]:
+    """列出某设备的直接子设备（拓扑用，一次查询；空串 ⇒ 空列表）。"""
+    if not isinstance(asset_no, str) or not asset_no.strip():
+        raise ReadQueryError("asset_no 不能为空")
+    n = _limit(limit)
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "SELECT asset_no, name, category, criticality, location, parent_asset_no "
+            "FROM eam.equipment WHERE parent_asset_no = ? ORDER BY asset_no LIMIT ?",
+            (asset_no.strip(), n),
+        )
+        return _rows(cur)
+    finally:
+        conn.close()
+
+
 def list_measurement_points(
     asset_no: str | None = None,
     limit: int = DEFAULT_LIMIT,
@@ -236,6 +256,35 @@ def query_readings(
         conn.close()
 
 
+def query_readings_batch(
+    point_codes: list[str], limit: int = 1000
+) -> dict[str, list[dict[str, Any]]]:
+    """批量查多个测点的最近 `limit` 条读数（单次 SQL，避免每测点一次往返）。
+
+    返回 `{point_code: [读数...]}`（每个测点按时间升序；没有读数的测点为空列表）。
+    """
+    codes = [str(c).strip() for c in point_codes if isinstance(c, str) and c.strip()]
+    if not codes:
+        return {}
+    n = _limit(limit, default=1000)
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "SELECT ts, point_code, value FROM ("
+            "  SELECT ts, point_code, value, "
+            "         row_number() OVER (PARTITION BY point_code ORDER BY ts DESC) AS rn "
+            "  FROM scada.readings WHERE point_code = ANY(?)"
+            ") sub WHERE rn <= ? ORDER BY point_code, ts ASC",
+            (codes, n),
+        )
+        grouped: dict[str, list[dict[str, Any]]] = {c: [] for c in codes}
+        for row in _rows(cur):
+            grouped.setdefault(str(row["point_code"]), []).append(row)
+        return grouped
+    finally:
+        conn.close()
+
+
 def list_alarms(
     asset_or_point: str | None = None,
     since: datetime | str | None = None,
@@ -252,26 +301,48 @@ def list_alarms(
     params: list[Any] = []
     if asset_or_point:
         key = asset_or_point.strip()
-        if key.startswith("EQ-") and key.count("-") == 1:
-            # 台账编号：映射到采集侧设备键（多退少补，保持精确）
-            map_rows: list[str] = []
-            conn = _connect()
-            try:
-                cur = conn.execute(
-                    "SELECT device_ref FROM eam.device_key_map WHERE asset_no = ?",
-                    (key,),
-                )
-                map_rows = [str(r[0]) for r in cur.fetchall()]
-            finally:
-                conn.close()
-            keys = [key, *map_rows]
-            clauses.append(
-                "(device_key = ANY(?) OR point_code = ? OR point_code LIKE ?)"
-            )
-            params.extend([keys, key, f"{key}-%"])
-        else:
-            clauses.append("(device_key = ? OR point_code = ?)")
-            params.extend([key, key])
+        # 解析别名：台账编号 ↔ 采集侧设备键（经 eam.device_key_map 双向查找），
+        # 测点编号 → 所属设备 → 该设备的全部测点。**产品代码不猜编号前缀格式**
+        # （此前用 `startswith("EQ-") and count("-")==1` 硬编码包内编号规则）。
+        conn = _connect()
+        try:
+            map_rows = conn.execute(
+                "SELECT device_ref, asset_no FROM eam.device_key_map "
+                "WHERE device_ref = ? OR asset_no = ?",
+                (key, key),
+            ).fetchall()
+            asset_nos: set[str] = {key}
+            device_keys: set[str] = {key}
+            for row in map_rows:
+                if row[0]:
+                    device_keys.add(str(row[0]))
+                if row[1]:
+                    asset_nos.add(str(row[1]))
+            point_owner = conn.execute(
+                "SELECT asset_no FROM eam.measurement_points WHERE point_code = ?",
+                (key,),
+            ).fetchone()
+            if point_owner is not None and point_owner[0]:
+                asset_nos.add(str(point_owner[0]))
+            key_rows = conn.execute(
+                "SELECT device_ref FROM eam.device_key_map WHERE asset_no = ANY(?)",
+                (sorted(asset_nos),),
+            ).fetchall()
+            for row in key_rows:
+                if row[0]:
+                    device_keys.add(str(row[0]))
+            point_rows = conn.execute(
+                "SELECT point_code FROM eam.measurement_points WHERE asset_no = ANY(?)",
+                (sorted(asset_nos),),
+            ).fetchall()
+            points: set[str] = {key}
+            for row in point_rows:
+                if row[0]:
+                    points.add(str(row[0]))
+        finally:
+            conn.close()
+        clauses.append("(device_key = ANY(?) OR point_code = ANY(?))")
+        params.extend([sorted(device_keys), sorted(points)])
     if since is not None:
         clauses.append("alarm_time >= ?")
         params.append(_ts(since, field="since"))
@@ -375,6 +446,23 @@ def get_device_state(asset_no: str) -> dict[str, Any] | None:
     return state.get_device_state(asset_no)
 
 
+def get_device_states(asset_nos: list[str]) -> dict[str, dict[str, Any]]:
+    """批量读取设备当前运行状态（单次查询，避免设备列表 N+1）。"""
+    refs = [str(a).strip() for a in asset_nos if isinstance(a, str) and a.strip()]
+    if not refs:
+        return {}
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "SELECT asset_no, state, last_command_id, updated_at "
+            "FROM ops.device_state WHERE asset_no = ANY(?)",
+            (refs,),
+        )
+        return {str(r["asset_no"]): _row_dict(r) for r in cur.fetchall()}
+    finally:
+        conn.close()
+
+
 def get_work_order(work_order_id: int) -> dict[str, Any] | None:
     """按主键取一张检修工单（执行后复核 / 审计定位用）。"""
     conn = _connect()
@@ -405,27 +493,27 @@ def get_alarm(alarm_id: int) -> dict[str, Any] | None:
         conn.close()
 
 
-#: 测点单位 → 本体变量名（L2 契约 equipment 属性口径）
-_UNIT_TO_VAR: dict[str, str] = {
-    "K": "temperature_c",
-    "℃": "temperature_c",
-    "°C": "temperature_c",
-    "C": "temperature_c",
-    "mm/s": "vibration_mm_s",
-    "MPa": "pressure_mpa",
-}
-
-
 def latest_equipment_values(asset_no: str) -> dict[str, Any]:
     """取一台设备各测点的**最新读数**，换算成本体属性口径（供领域校验闸）。
 
-    ⚠️ 单位换算口径（K → ℃）来自本体对齐映射 `temp_unit_scada_to_ops`：
-       以 K 存储的温度测点必须 `value - 273.15` 才能与 180℃ 阈值比较。
-       该换算在此显式实现（不依赖未复核的对齐自动生效）。
+    ⚠️ 单位→变量与换算偏移**来自包的数据目录声明**（`catalog.yaml` 的
+       `unit_bindings`）—— 产品代码不硬编码领域单位（如 K → ℃ 的偏移）。
+       数据目录不可用 ⇒ 缺值（不填 0），规则层按 fail-closed 处理。
     ⚠️ 查询失败/无读数 ⇒ 缺值（不填 0）—— 规则层按 fail-closed 处理。
     """
     if not isinstance(asset_no, str) or not asset_no.strip():
         raise ReadQueryError("asset_no 不能为空")
+    from app.data import catalog as catalog_mod
+
+    try:
+        cat = catalog_mod.get_catalog()
+    except Exception as exc:  # noqa: BLE001 - 目录不可用 ⇒ 缺值 fail-closed
+        logger.warning(
+            "[db] 数据目录不可用，latest_equipment_values 按缺值返回: %s: %s",
+            type(exc).__name__,
+            exc,
+        )
+        cat = None
     conn = _connect()
     try:
         cur = conn.execute(
@@ -438,14 +526,16 @@ def latest_equipment_values(asset_no: str) -> dict[str, Any]:
         )
         values: dict[str, Any] = {}
         for row in cur.fetchall():
+            if cat is None:
+                continue
             unit = str(row["unit"] or "").strip()
-            var = _UNIT_TO_VAR.get(unit)
-            if var is None:
+            binding = cat.unit_binding(unit)
+            if binding is None:
                 continue
             value = float(row["value"])
-            if unit == "K":
-                value = value - 273.15
-            values[var] = round(value, 4)
+            if binding.offset:
+                value = value + binding.offset
+            values[binding.variable] = round(value, 4)
         return values
     finally:
         conn.close()

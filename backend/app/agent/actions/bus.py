@@ -367,18 +367,15 @@ class ActionBus:
         ⭐⭐ 2026-12-04: 本方法是**工具计量埋点的唯一收口点**
           （kind='tool' 的 span 在这里写，见 app/observability/tool_span.py）。
 
-          为什么埋在这里，而不是在两个 agent 里各写一份:
-            · 两条 ReAct 路径（普通员工 app/agents/employees.py / 研究员
-              app/agents/deep_employee.py）与审批恢复路径（app/agent/actions/resume.py）
-              **全部**经由本方法 ⇒ **一处**埋点覆盖三条链路
-              （在 agent 里埋点 = 两份实现 = 迟早漂）；
+          为什么埋在这里，而不是在各调用方各写一份:
+            · 对话工具（pack_tools）、任务执行（harness_run）与审批恢复
+              （app/agent/actions/resume.py）**全部**经由本方法 ⇒ **一处**埋点
+              覆盖所有链路；
             · 这里是**唯一**同时知道「风险档」「实际执行了没有」「执行器耗时」
-              「成败」的地方 —— 在 agent 里埋点拿不到风险档,
+              「成败」的地方 —— 在调用方埋点拿不到风险档,
               在 MCP 客户端埋点拿不到闸门结果。
 
-          ⚠️ 埋点**只读**闸门结果, **不改**任何一道闸的位置或语义
-            （app/agents/employees.py / deep_employee.py / diagnostic_budget.py
-            一行未动）。
+          ⚠️ 埋点**只读**闸门结果, **不改**任何一道闸的位置或语义。
         """
         t_start = time.perf_counter()
         probe: dict[str, Any] = {}
@@ -602,11 +599,12 @@ class ActionBus:
     ) -> dict:
         try:
             from app.agent.validation import post_check
+            from app.agent.validation.scope import is_conversation_task
 
             return post_check.run_post_check(
                 action_id or "",
                 action_row_id=action_row_id,
-                task_id=task_id if not str(task_id).startswith("conversation:") else "",
+                task_id="" if is_conversation_task(task_id) else task_id,
                 params=params or {},
                 result_text=result_text or "",
                 record=record,
@@ -620,13 +618,15 @@ class ActionBus:
     def _attach_verification(self, outcome: ActionOutcome, post: dict, task_id: str) -> ActionOutcome:
         from dataclasses import replace
 
+        from app.agent.validation.scope import is_conversation_task
+
         verdict = str(post.get("verdict") or "")
         if verdict and verdict != "skipped" and outcome.action_id is not None:
             try:
                 from app.agent.validation import post_check
 
                 post_check.record_verification_event(
-                    task_id="" if str(task_id).startswith("conversation:") else task_id,
+                    task_id="" if is_conversation_task(task_id) else task_id,
                     action_id=str(outcome.action_id),
                     expected=post.get("expected") or {},
                     actual=post.get("actual") or {},
@@ -636,13 +636,9 @@ class ActionBus:
                 logging.getLogger(__name__).debug(
                     "[bus] 复核事件写入失败，已忽略", exc_info=True
                 )
-        if verdict == "mismatch" and task_id and not str(task_id).startswith("conversation:"):
-            try:
-                from app.agent.validation import post_check
-
-                post_check.escalate_task(task_id, str(post.get("reason") or "verification: failed"))
-            except Exception:  # noqa: BLE001
-                pass
+        # ⚠️ mismatch 的任务升级已由 `post_check.run_post_check` 统一完成
+        #   （它接收的 task_id 已过滤 conversation 伪 id）—— 这里不再重复调用
+        #   `escalate_task`，避免同一结论走两条升级路径。
         return replace(outcome, verification=verdict)
 
 
@@ -939,29 +935,33 @@ class ActionBus:
             args = {}
 
         # --- 审批恢复重查领域校验闸（防 TOCTOU：等待期间状态可能已变） ---
+        # ⚠️ 无条件重查（C1）: 此前这里是 `if contract_action:` —— 工具声明被删/
+        #   改名导致解析为空 ⇒ **静默跳过领域闸直接执行**（fail-open）。
+        #   现在 action_id 为空时 `evaluate_action_gate("")` 返回 `domain:missing_action`
+        #   拒绝，与 `_invoke` 的 2.7 分支同语义。测试替身注入的 `self._gate`
+        #   仍可放行（`_gate` 仅供测试，生产路径恒走真实契约 + 联锁）。
         tool_name = row.get("tool_name") or ""
         contract_action = self._contract_action_for_tool(tool_name)
-        if contract_action:
-            decision = self._domain_gate(contract_action, args)
-            if not decision.allowed:
-                fail_status = (
-                    STATUS_INTERLOCKED
-                    if decision.status == "INTERLOCKED"
-                    else STATUS_DENIED
-                )
-                repo.finish_action(action_id, fail_status, error=decision.reason)
-                return ActionOutcome(
-                    status=fail_status,
-                    executed=False,
-                    replayed=True,
-                    needs_approval=False,
-                    result="",
-                    reason=f"审批恢复重查领域校验闸拒绝: {decision.reason}",
-                    level=level,
-                    idempotency_key=key,
-                    action_id=action_id,
-                    error=decision.reason,
-                )
+        decision = self._domain_gate(contract_action, args)
+        if not decision.allowed:
+            fail_status = (
+                STATUS_INTERLOCKED
+                if decision.status == "INTERLOCKED"
+                else STATUS_DENIED
+            )
+            repo.finish_action(action_id, fail_status, error=decision.reason)
+            return ActionOutcome(
+                status=fail_status,
+                executed=False,
+                replayed=True,
+                needs_approval=False,
+                result="",
+                reason=f"审批恢复重查领域校验闸拒绝: {decision.reason}",
+                level=level,
+                idempotency_key=key,
+                action_id=action_id,
+                error=decision.reason,
+            )
 
         # ⚠️ 审批通过后的**真执行**同样是一次 MCP 往返 ⇒ 同样要计时
         #   （这条路径的写操作往往最慢: 它要落库、要等下游）。
@@ -1011,21 +1011,15 @@ class ActionBus:
         """由工具名解析其声明的本体动作 id（审批恢复重查用）。"""
         try:
             from app.packs.runtime import get_active_pack
+        except Exception:  # noqa: BLE001
+            return ""
+        from app.agent.validation.scope import contract_action_for_tool
 
+        try:
             pack = get_active_pack()
         except Exception:  # noqa: BLE001
             return ""
-        for srv in getattr(pack, "mcp_servers", ()) or ():
-            tmap = getattr(srv, "tool_map", {}) or {}
-            decl = tmap.get(tool_name)
-            if decl is None:
-                for name, d in tmap.items():
-                    if tool_name == name or tool_name.endswith(f"_{name}"):
-                        decl = d
-                        break
-            if decl is not None:
-                return str(getattr(decl, "action", "") or "")
-        return ""
+        return contract_action_for_tool(pack, tool_name)
 
 
 def render_outcome(out: ActionOutcome) -> str:
@@ -1049,60 +1043,59 @@ def render_outcome(out: ActionOutcome) -> str:
 
 
 def _self_check() -> None:  # pragma: no cover - 手工自检
-    """不依赖 pytest/conftest 的独立自检。临时库, 不碰生产。"""
-    import tempfile
-    from pathlib import Path
+    """不依赖 pytest/conftest 的独立自检。
 
+    ⚠️ 写入的是**当前配置的 PostgreSQL**（schema 由 Alembic 管，本模块不建表）：
+       自检会真的 `create_task` / 落 `task_actions` 行，不隔离、不清理 —— 请只对
+       测试库（`PG_DSN` 指向 `vrstaff_test`）运行，不要对生产库执行。
+    """
     seen: list[tuple] = []
 
     def _executor(tool, args):
         seen.append((tool, dict(args)))
         return "created-42"
 
-    with tempfile.TemporaryDirectory(prefix="vrstaff_bus_selfcheck_") as tmp:
-        with repo.using_db(str(Path(tmp) / "bus.db")):
-            repo.ensure_schema()
-            bus = ActionBus(executor=_executor)
-            tid = repo.create_task(
-                title="t", employee_id="emp_selfcheck", source="manual", created_by="u1"
-            )
-            # ⭐ 显式标注参数类型: 裸 dict 字面量推断 dict[str, object],
-            #   **base 展开进 ActionRequest 时 mypy 报 arg-type (8-AI)
-            base: dict[str, Any] = {
-                "task_id": tid,
-                "step_index": 0,
-                "server_id": "ext_hr",
-                "tool_name": "create_ticket",
-                "requested_by": "u1",
-                "task_status": "EXECUTING",
-            }
+    bus = ActionBus(executor=_executor)
+    tid = repo.create_task(
+        title="t", employee_id="emp_selfcheck", source="manual", created_by="u1"
+    )
+    # ⭐ 显式标注参数类型: 裸 dict 字面量推断 dict[str, object],
+    #   **base 展开进 ActionRequest 时 mypy 报 arg-type (8-AI)
+    base: dict[str, Any] = {
+        "task_id": tid,
+        "step_index": 0,
+        "server_id": "demo_server",
+        "tool_name": "create_ticket",
+        "requested_by": "u1",
+        "task_status": "EXECUTING",
+    }
 
-            def _req(amount, risk, approved_by=None):
-                # ⚠️ 每个场景必须用**不同的 args**: 幂等键含 args, 同参数的
-                #    第二个调用会命中重放, 根本走不到审批/拒绝分支 —— 这条
-                #    自检一开始就是这么写错的(22 个测试全绿、自检全红)。
-                return ActionRequest(
-                    args={"amount": amount},
-                    declared_risk=risk,
-                    approved_by=approved_by,
-                    **base,
-                )
+    def _req(amount, risk, approved_by=None):
+        # ⚠️ 每个场景必须用**不同的 args**: 幂等键含 args, 同参数的
+        #    第二个调用会命中重放, 根本走不到审批/拒绝分支 —— 这条
+        #    自检一开始就是这么写错的(22 个测试全绿、自检全红)。
+        return ActionRequest(
+            args={"amount": amount},
+            declared_risk=risk,
+            approved_by=approved_by,
+            **base,
+        )
 
-            a = bus.invoke(_req(100, "READ"))
-            b = bus.invoke(_req(100, "READ"))
-            assert a.executed and not b.executed and b.replayed, (a, b)
-            assert len(seen) == 1, f"执行器被调 {len(seen)} 次, 幂等失效"
-            assert b.result == "created-42", b.result
+    a = bus.invoke(_req(100, "READ"))
+    b = bus.invoke(_req(100, "READ"))
+    assert a.executed and not b.executed and b.replayed, (a, b)
+    assert len(seen) == 1, f"执行器被调 {len(seen)} 次, 幂等失效"
+    assert b.result == "created-42", b.result
 
-            c = bus.invoke(_req(200, "DESTRUCTIVE"))
-            assert c.needs_approval and not c.executed, c
-            d = bus.invoke(_req(300, "DESTRUCTIVE", approved_by="u1"))
-            assert d.status == STATUS_REJECTED, f"自审批竟然通过了: {d}"
+    c = bus.invoke(_req(200, "DESTRUCTIVE"))
+    assert c.needs_approval and not c.executed, c
+    d = bus.invoke(_req(300, "DESTRUCTIVE", approved_by="u1"))
+    assert d.status == STATUS_REJECTED, f"自审批竟然通过了: {d}"
 
-            e = bus.invoke(_req(400, "READ", approved_by="boss"))
-            assert e.executed, e
+    e = bus.invoke(_req(400, "READ", approved_by="boss"))
+    assert e.executed, e
 
-            assert len(repo.list_actions(tid)) == 4, "审计行数不对"
+    assert len(repo.list_actions(tid)) == 4, "审计行数不对"
     print("OK: 幂等重放 / 双闸 / 自审批拦截 / 审计完整性 全部通过")
 
 

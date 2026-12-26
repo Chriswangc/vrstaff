@@ -1,15 +1,17 @@
 #!/usr/bin/env python
-"""「四层依赖方向」守卫的**自证红**探针（S1 锚定 L1；S2 扩到 L2；S3 扩到 L3）。
+"""「四层依赖方向」守卫的**自证红**探针（L1 `data` / L2 `ontology` / L3 `knowledge` /
+L4 `agent` / 共享设施 `storage`·`utils`·`config`）。
 
 纪律：每条新守卫必须证明自己能红（退出码 4 = 没跑到 = 失败）。
-本探针在**隔离副本**里变异 `backend/app/data` / `backend/app/ontology`
-与守卫文件，跑对应用例必须失败：
+本探针在**隔离副本**里变异 `backend/app/*` 与守卫文件，跑对应用例必须失败：
 
   1. 往 `app/data` 塞一个 import 上层的文件 ⇒ 核心依赖用例必须红；
   2. 把扫描器改成永远返回空 ⇒ 合成样本自检用例必须红；
   3. 往 `app/ontology` 塞一个 import 上层的文件（S2）⇒ L2 核心依赖用例必须红。
   4. 往 `app/knowledge` 塞一个 import 上层的文件（S3）⇒ L3 核心依赖用例必须红；
   5. 往 `app/knowledge` 某个模块塞 `from app.packs.loader import …`（S3）⇒ 同一条红。
+  6. 往 `app/agent` 塞一个 import `app.modules` 的文件（A3）⇒ L4 核心依赖用例必须红；
+  7. 往 `app/storage` 塞一个 import `app.data` 的文件（A3）⇒ 共享设施用例必须红。
 
 用法：
     python backend/scripts/dev/probe_layer_dependency_red.py
@@ -69,6 +71,18 @@ MUTATIONS = [
             "from app.packs.loader import load_pack  # probe mutation\n\n\nclass NodeLabel:",
         )],
         "test_knowledge_layer_has_no_upward_imports",
+    ),
+    (
+        "L4 agent 塞入向上 import（app.modules）",
+        "backend/app/agent/_probe_upward_import.py",
+        ("NEW", "from app.modules.chat import router  # probe mutation\n"),
+        "test_agent_layer_has_no_upward_imports",
+    ),
+    (
+        "共享设施 storage 塞入层级 import（app.data）",
+        "backend/app/storage/_probe_upward_import.py",
+        ("NEW", "from app.data import db  # probe mutation\n"),
+        "test_shared_facilities_have_no_layer_imports",
     ),
 ]
 

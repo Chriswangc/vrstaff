@@ -98,6 +98,27 @@ def test_unknown_device_returns_404() -> None:
     assert http.get("/api/devices/EQ-NOPE").status_code == 404
 
 
+def test_device_detail_does_not_swallow_read_query_errors(seeded, monkeypatch) -> None:
+    """H6: 数据层参数非法（ReadQueryError）必须 422，不得吞成空列表/空时序。"""
+    from app.data import db
+
+    http = _build()
+    asset_no = http.get("/api/devices").json()["devices"][0]["asset_no"]
+
+    def _boom(*args, **kwargs):
+        raise db.ReadQueryError("bad query params")
+
+    with monkeypatch.context() as m:
+        m.setattr(db, "query_readings_batch", _boom)
+        resp = http.get(f"/api/devices/{asset_no}")
+        assert resp.status_code == 422, "query_readings_batch 的 ReadQueryError 被吞了"
+
+    with monkeypatch.context() as m:
+        m.setattr(db, "list_child_equipment", _boom)
+        resp = http.get(f"/api/devices/{asset_no}")
+        assert resp.status_code == 422, "list_child_equipment 的 ReadQueryError 被吞了"
+
+
 def test_mechanism_returns_rules_and_fault_trees(monkeypatch) -> None:
     monkeypatch.setenv("VRSTAFF_DOMAIN_PACK", str(PACK_SRC))
     from app.packs.runtime import reset_active_pack

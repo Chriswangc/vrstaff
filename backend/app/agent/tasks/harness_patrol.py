@@ -165,6 +165,18 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
     stuck_actions = sweep_stuck_executing_actions()
     # 看门狗：开关关闭时零行为（内部自己判）
     watchdog_result = task_watchdog.sweep_stalled_tasks()
+    # ⭐ A2: 崩溃恢复对账 —— 已 EXECUTED 但缺复核事件的动作补跑复核（幂等）。
+    #   此前 reconcile_verifications 只有单测调用、生产零接线 ⇒ 进程在
+    #   "执行后 / 复核前"崩溃的动作永远没有复核事件。失败不阻塞巡检轮。
+    try:
+        from app.agent.validation.post_check import reconcile_verifications
+
+        reconciled = reconcile_verifications()
+    except Exception as exc:  # noqa: BLE001 - 对账失败不炸整轮巡检
+        logger.warning(
+            "[harness_patrol] 复核对账失败(不阻塞本轮): %s: %s", type(exc).__name__, exc
+        )
+        reconciled = {}
     enqueued = task_queue.scan_due()
     executed: list[dict] = []
     for _ in range(max(1, limit)):
@@ -184,6 +196,7 @@ async def run_due_tasks(*, limit: int = MAX_DRAIN_PER_ROUND) -> dict:
         "expired_approvals": len(expired),
         "stuck_executing_actions": len(stuck_actions),
         "watchdog": watchdog_result,
+        "reconciled": reconciled,
     }
     _record_patrol_round(result)
     return result
@@ -202,6 +215,9 @@ def _record_patrol_round(result: dict) -> None:
                 "enqueued": int(result.get("enqueued") or 0),
                 "expired_approvals": int(result.get("expired_approvals") or 0),
                 "watchdog_checked": int(watchdog.get("checked") or 0),
+                "reconciled_checked": int(
+                    (result.get("reconciled") or {}).get("checked") or 0
+                ),
             },
         )
     except Exception as exc:  # noqa: BLE001 - 观测失败不许把巡检轮带崩
@@ -217,11 +233,13 @@ def _produced_count(result: dict) -> int:
       也让"有没有产出"只有一个推导口径（`> 0`）—— 两处各判一次迟早漂。
     """
     watchdog = result.get("watchdog") or {}
+    reconciled = result.get("reconciled") or {}
     return (
         len(result.get("executed") or [])
         + int(result.get("enqueued") or 0)
         + int(result.get("expired_approvals") or 0)
         + int(result.get("stuck_executing_actions") or 0)
+        + int(reconciled.get("checked") or 0)
         + len(watchdog.get("retried") or [])
         + len(watchdog.get("dead_lettered") or [])
         + len(watchdog.get("expired_speculative") or [])

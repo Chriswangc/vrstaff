@@ -64,12 +64,16 @@ def check_dispatch(
     return DispatchDecision(True, "ok")
 
 
-def effective_max_steps(agent_max_steps: int, override: int | None = None) -> tuple[int, str]:
-    """返回 (生效的工具步上限, 来源说明)。override 优先（任务步/测试显式指定）。"""
+def effective_max_steps(
+    agent_max_steps: int, override: int | None = None, *, fallback: int
+) -> tuple[int, str]:
+    """返回 (生效的工具步上限, 来源说明)。override 优先（任务步/测试显式指定）。
+
+    ⭐ 纯函数：所有输入都由调用方传入（`fallback` = 配置里的全局默认步数），
+    本模块不读 settings / 环境变量，可穷举测试。
+    """
     if override is not None and override > 0:
         return int(override), "override"
     if agent_max_steps and agent_max_steps > 0:
         return int(agent_max_steps), "agent"
-    from app.config import settings
-
-    return int(settings.AGENT_MAX_TOOL_STEPS), "settings"
+    return int(fallback), "settings"

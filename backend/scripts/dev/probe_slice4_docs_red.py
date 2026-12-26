@@ -234,9 +234,10 @@ def m13(root: Path) -> None:
 def m14(root: Path) -> None:
     """CONTEXT.md 少了一个新词（整段删掉 ⇒ 词条标题判据必须红）。"""
     text = _read(root, "CONTEXT.md")
-    assert "## 身份档（Identity）" in text, "CONTEXT.md 里没有该词条标题 ⇒ 变异失效"
+    heading = "## 智能体与委派（Agent & Delegation）"
+    assert heading in text, "CONTEXT.md 里没有该词条标题 ⇒ 变异失效"
     lines = text.split("\n")
-    start = lines.index("## 身份档（Identity）")
+    start = lines.index(heading)
     end = next(
         (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
         len(lines),
@@ -245,7 +246,7 @@ def m14(root: Path) -> None:
     # ⭐ 自检只看**判据盯的那一处**（词条标题）——
     #   词组在正文里还有别的出处（那是别的段落，不是这条判据）。
     assert not any(
-        ln.startswith("## ") and "身份档" in ln for ln in out.split("\n")
+        ln.startswith("## ") and "智能体与委派" in ln for ln in out.split("\n")
     ), "变异没删干净 ⇒ 探针自己失效"
     _write(root, "CONTEXT.md", out)
 

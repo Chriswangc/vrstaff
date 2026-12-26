@@ -47,16 +47,34 @@ class TableInfo:
 
 
 @dataclass(frozen=True)
+class UnitBinding:
+    """测点单位 → 本体属性变量 / 换算偏移（包声明的取值口径，L1 不硬编码领域单位）。"""
+
+    unit: str
+    variable: str
+    offset: float = 0.0
+
+
+@dataclass(frozen=True)
 class Catalog:
     version: int
     sources: tuple[dict[str, Any], ...]
     tables: tuple[TableInfo, ...]
     lineage: tuple[dict[str, Any], ...]
     conflicts_data: tuple[dict[str, Any], ...]
+    unit_bindings: tuple[UnitBinding, ...] = ()
 
     # ---- 查询面 ----
     def list_sources(self) -> list[dict[str, Any]]:
         return [dict(s) for s in self.sources]
+
+    def unit_binding(self, unit: str) -> UnitBinding | None:
+        """按测点单位取本体属性绑定（没有声明 ⇒ None，调用方按缺值处理）。"""
+        key = str(unit or "").strip()
+        for binding in self.unit_bindings:
+            if binding.unit == key:
+                return binding
+        return None
 
     def list_tables(self, source: str | None = None) -> list[TableInfo]:
         if not source:
@@ -136,12 +154,31 @@ def _parse(data: Any) -> Catalog:
                 ),
             )
         )
+    bindings_raw = data.get("unit_bindings") or []
+    if not isinstance(bindings_raw, list):
+        raise CatalogError("catalog.yaml 的 unit_bindings 必须是列表")
+    unit_bindings: list[UnitBinding] = []
+    for item in bindings_raw:
+        if not isinstance(item, dict) or not item.get("unit") or not item.get("variable"):
+            raise CatalogError(f"unit_bindings 条目不合法: {item!r}")
+        try:
+            offset = float(item.get("offset") or 0.0)
+        except (TypeError, ValueError) as exc:
+            raise CatalogError(f"unit_bindings offset 必须是数字: {item!r}") from exc
+        unit_bindings.append(
+            UnitBinding(
+                unit=str(item["unit"]).strip(),
+                variable=str(item["variable"]).strip(),
+                offset=offset,
+            )
+        )
     return Catalog(
         version=int(data.get("version") or 1),
         sources=tuple(dict(s) for s in sources_raw if isinstance(s, dict)),
         tables=tuple(tables),
         lineage=tuple(dict(e) for e in lineage_raw if isinstance(e, dict)),
         conflicts_data=tuple(dict(c) for c in conflicts_raw if isinstance(c, dict)),
+        unit_bindings=tuple(unit_bindings),
     )
 
 

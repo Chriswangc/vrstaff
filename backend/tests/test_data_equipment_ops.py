@@ -192,6 +192,24 @@ def test_list_alarms_resolves_asset_no_through_key_mapping(seeded):
     assert any(a["device_key"] == "M-1001" for a in by_asset)
 
 
+def test_latest_equipment_values_uses_catalog_unit_bindings(seeded):
+    """H5: 单位→变量与换算偏移来自包声明（catalog.yaml 的 unit_bindings），L1 不硬编码。"""
+    from app.data import catalog as catalog_mod
+    from app.data import db
+
+    cat = catalog_mod.get_catalog()
+    binding = cat.unit_binding("K")
+    assert binding is not None and binding.variable == "temperature_c"
+    assert binding.offset == pytest.approx(-273.15)
+
+    # EQ-0003 的测点单位是 K ⇒ 换算成 ℃ 后应超过 180（停机阈值口径）
+    values = db.latest_equipment_values("EQ-0003")
+    assert "temperature_c" in values, values
+    assert values["temperature_c"] > 180.0, values
+    # 未在 unit_bindings 声明的单位不产生变量（缺值，不填 0）
+    assert all(v is not None for v in values.values())
+
+
 def test_list_work_orders_and_inspection_records(seeded):
     from app.data import db
 
@@ -258,7 +276,7 @@ def test_control_interlocks_block_over_temp_set_load():
     allowed = control.submit_command(
         "EQ-0001", "set_load", values={"temperature_c": 120.0}, interlocks=interlocks
     )
-    assert allowed.status == "EXECUTED"
+    assert allowed.status == "ALLOWED"
     assert allowed.interlock.allowed
 
     # 非禁行动作不受该联锁影响
@@ -267,8 +285,23 @@ def test_control_interlocks_block_over_temp_set_load():
     )
     assert other.allowed
 
-    # 不支持的表达式：不误拦
+    # 不支持的表达式：eval_condition 返回 None（不执行任意代码）
     assert control.eval_condition("__import__('os').system('x')", {"temperature_c": 190}) is None
+
+    # ⚠️ 缺值 / 无法求值 ⇒ fail-closed（不再静默放行）
+    missing = control.submit_command("EQ-0001", "set_load", values={}, interlocks=interlocks)
+    assert missing.status == "UNDETERMINED"
+    assert missing.interlock.allowed is False
+    assert missing.interlock.undetermined == ("over_temperature_lockout",)
+
+    bad_expr = control.submit_command(
+        "EQ-0001",
+        "set_load",
+        values={"temperature_c": 190.0},
+        interlocks=[{"id": "bad", "when": "temperature_c ~~ 1", "forbid_actions": ["set_load"]}],
+    )
+    assert bad_expr.status == "UNDETERMINED"
+    assert bad_expr.interlock.allowed is False
 
 
 # ============================================================

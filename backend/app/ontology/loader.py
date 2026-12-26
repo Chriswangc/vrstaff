@@ -28,6 +28,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -60,6 +63,11 @@ class ContractBundle:
 
 #: 进程内缓存：解析后的绝对路径 → 最新 bundle
 _CACHE: dict[str, ContractBundle] = {}
+
+#: 当前对话轮 / 任务冻结的契约版本（ContextVar：按异步任务隔离）。
+#: 设置后 `get_bundle()` 在同一契约路径上恒返回该版本 —— 即使保存了新契约，
+#: 已开始的轮/任务仍以旧版本判定（防一轮之内契约被改导致前后口径漂移）。
+_FROZEN: ContextVar[ContractBundle | None] = ContextVar("vrstaff_frozen_contract", default=None)
 
 
 def contract_relative_path(pack_root: str | Path) -> str:
@@ -133,10 +141,19 @@ def load_contract_file(path: str | Path) -> ContractBundle:
     return load_contract_text(text, source_path=str(p))
 
 
-def get_bundle(pack_root: str | Path | None = None) -> ContractBundle:
-    """取当前契约（带缓存；文件内容哈希变化时自动刷新）。"""
+def get_bundle(pack_root: str | Path | None = None, *, use_frozen: bool = True) -> ContractBundle:
+    """取当前契约（带缓存；文件内容哈希变化时自动刷新）。
+
+    :param use_frozen: 默认 True —— 若当前上下文已冻结契约版本（见
+        `frozen_bundle`）且契约路径一致，直接返回被冻结的版本。
+        `use_frozen=False` 用于修订管线（保存/复核必须相对**当前文件**判版本）。
+    """
     path = resolve_contract_path(pack_root)
     key = str(path)
+    if use_frozen:
+        frozen = _FROZEN.get()
+        if frozen is not None and frozen.source_path == key:
+            return frozen
     fresh = load_contract_file(path)
     cached = _CACHE.get(key)
     if cached is not None and cached.version == fresh.version:
@@ -150,6 +167,45 @@ def get_bundle(pack_root: str | Path | None = None) -> ContractBundle:
         len(fresh.contract.actions),
     )
     return fresh
+
+
+def current_frozen_bundle() -> ContractBundle | None:
+    """当前上下文冻结的契约版本（未冻结 / 不同路径 ⇒ None）。"""
+    return _FROZEN.get()
+
+
+@contextmanager
+def frozen_bundle(
+    bundle: ContractBundle | None = None,
+    *,
+    pack_root: str | Path | None = None,
+) -> Iterator[ContractBundle | None]:
+    """在当前上下文冻结契约版本，退出时恢复。
+
+    - 未显式传 `bundle` 时：已有同路径冻结版本则**继承**（主管→专家子运行
+      保持同一版本）；否则读取当前文件版本。
+    - 契约不可用（文件缺失/解析失败）⇒ 不设置覆盖，yield None —— 下游照旧
+      走各自的 fail-closed 逻辑，冻结本身不阻断调用方。
+    """
+    if bundle is None:
+        try:
+            path = str(resolve_contract_path(pack_root))
+        except Exception:  # noqa: BLE001 - 无包根/路径解析失败 ⇒ 不冻结
+            path = ""
+        existing = _FROZEN.get()
+        if existing is not None and (not path or existing.source_path == path):
+            bundle = existing
+        else:
+            try:
+                bundle = get_bundle(pack_root, use_frozen=False)
+            except Exception:  # noqa: BLE001 - 契约不可用时不阻断调用方
+                bundle = None
+    token = _FROZEN.set(bundle) if bundle is not None else None
+    try:
+        yield bundle
+    finally:
+        if token is not None:
+            _FROZEN.reset(token)
 
 
 def remember(bundle: ContractBundle) -> None:

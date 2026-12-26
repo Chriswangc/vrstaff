@@ -297,7 +297,9 @@ def test_agents_md_test_count_claims_are_not_inflated():
 #: 只在正文里被顺口提一次不算「写进 CONTEXT.md」）
 NEW_TERMS = (
     "领域包",
-    "身份档",
+    # 2026-12-27 H1 清账: 旧「身份档（current_employee / transfer_to_employee）」已随
+    # 四层重构删除 ⇒ 换成为现行多智能体模型「智能体与委派」。
+    "智能体与委派",
     "提示条款",
     "初始化器",
     "工作者",

@@ -134,7 +134,12 @@ def run_task(task_id: str, *, actor: str = "system") -> dict:
         }
     _INFLIGHT_TASKS.add(task_id)
     try:
-        return _run_task_inner(task_id, actor=actor)
+        # ⭐ A1: 任务整个执行期冻结契约版本（轮/任务边界）—— 任务执行中保存新契约
+        #   不会让本任务前后两步用两份口径；新版本从下一个任务开始生效。
+        from app.ontology import loader
+
+        with loader.frozen_bundle():
+            return _run_task_inner(task_id, actor=actor)
     finally:
         _INFLIGHT_TASKS.discard(task_id)
 

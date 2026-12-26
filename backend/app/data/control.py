@@ -11,7 +11,8 @@
      不 import 上层 ontology/agent；契约由上层加载后传入。
   3. ⚠️ 条件求值只支持**受控比较表达式**
      `变量 比较符 数字`（如 `temperature_c > 180`），不支持任意代码求值；
-     表达式不认识 ⇒ 视为不满足（不误拦），但格式错误应显式暴露给调用方。
+     缺值 / 表达式无法求值 ⇒ **fail-closed**（无法确认安全, 按联锁激活拒绝），
+     与 `app/ontology/rules.py` 的缺值语义一致（不再静默放行）。
   4. S1 提供联锁判定与命令提交壳；S4 由 ActionBus 执行路径正式接线。
 运行方式:
   from app.data import control
@@ -44,8 +45,10 @@ class InterlockHit:
 @dataclass(frozen=True)
 class InterlockResult:
     allowed: bool
-    status: str  # "OK" | "INTERLOCKED"
+    status: str  # "OK" | "INTERLOCKED" | "UNDETERMINED"
     violated: tuple[InterlockHit, ...] = ()
+    #: 条件无法求值（缺值/不支持表达式）而按 fail-closed 拒绝的联锁 id
+    undetermined: tuple[str, ...] = ()
     reasons: tuple[str, ...] = ()
 
     @property
@@ -55,7 +58,7 @@ class InterlockResult:
 
 @dataclass(frozen=True)
 class ControlResult:
-    status: str  # "EXECUTED" | "INTERLOCKED"
+    status: str  # "ALLOWED" | "INTERLOCKED" | "UNDETERMINED"
     asset_no: str
     action_id: str
     interlock: InterlockResult
@@ -110,7 +113,7 @@ def eval_condition(expr: str, values: dict[str, Any]) -> bool | None:
 
     返回:
       True/False = 判定结果；None = 表达式格式不支持或变量缺失
-      （调用方按"不满足"处理，但可记录原因）。
+      （调用方 `check_interlocks` 按 **fail-closed** 拒绝，不再当作不满足）。
     """
     if not isinstance(expr, str):
         return None
@@ -150,6 +153,7 @@ def check_interlocks(
        message?, evidence?}
     """
     hits: list[InterlockHit] = []
+    undetermined: list[str] = []
     reasons: list[str] = []
     for rule in interlocks or ():
         if not isinstance(rule, dict):
@@ -159,10 +163,10 @@ def check_interlocks(
             forbid = [forbid]
         if action_id not in set(forbid):
             continue
+        rid = str(rule.get("id") or "interlock")
         when = rule.get("when") or rule.get("rule") or ""
         verdict = eval_condition(str(when), values or {})
         if verdict is True:
-            rid = str(rule.get("id") or "interlock")
             msg = str(rule.get("message") or f"联锁 {rid} 激活，拒绝动作 {action_id}")
             hits.append(
                 InterlockHit(
@@ -172,11 +176,24 @@ def check_interlocks(
                 )
             )
             reasons.append(f"interlock:{rid}")
+        elif verdict is None:
+            # ⚠️ fail-closed: 缺值或表达式不支持 ⇒ 无法确认联锁未激活
+            #   ⇒ 拒绝（与 rules.py 的 MissingValueError 语义一致）。
+            undetermined.append(rid)
+            reasons.append(f"interlock_undetermined:{rid}")
     if hits:
         return InterlockResult(
             allowed=False,
             status="INTERLOCKED",
             violated=tuple(hits),
+            undetermined=tuple(undetermined),
+            reasons=tuple(reasons),
+        )
+    if undetermined:
+        return InterlockResult(
+            allowed=False,
+            status="UNDETERMINED",
+            undetermined=tuple(undetermined),
             reasons=tuple(reasons),
         )
     return InterlockResult(allowed=True, status="OK")
@@ -192,7 +209,8 @@ def submit_command(
     """向设备控制层提交命令：先过联锁，联锁激活直接 `INTERLOCKED`。
 
     ⚠️ 真正的副作用执行（写设备状态/工单）由调用方在所有闸门通过后进行；
-       本函数只回答"控制层放不放行"。
+       本函数只回答"控制层放不放行" —— 放行返回 `ALLOWED`（不是 `EXECUTED`，
+       本函数不执行任何副作用）。
     """
     result = check_interlocks(action_id, values=values, interlocks=interlocks)
     if result.interlocked:
@@ -203,8 +221,19 @@ def submit_command(
             interlock=result,
             message="; ".join(r.message for r in result.violated),
         )
+    if not result.allowed:
+        return ControlResult(
+            status="UNDETERMINED",
+            asset_no=asset_no,
+            action_id=action_id,
+            interlock=result,
+            message=(
+                "联锁条件无法求值（缺值或不支持的表达式），按 fail-closed 拒绝: "
+                + ", ".join(result.undetermined)
+            ),
+        )
     return ControlResult(
-        status="EXECUTED",
+        status="ALLOWED",
         asset_no=asset_no,
         action_id=action_id,
         interlock=result,

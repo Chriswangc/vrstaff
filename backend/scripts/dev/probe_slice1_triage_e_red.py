@@ -209,8 +209,9 @@ MUTATIONS = [
         "删除会话不清 checkpoint（挂起态残留 ⇒ 界面说删了、正文还在库里）",
         "app/modules/conversation/router.py",
         [(
-            "        await saver.adelete_thread(conversation_id)\n",
-            "        pass\n",
+            # ⭐ A6: 会话删除改为逐线程清理（裸 id + `:supervisor` + 专家线）
+            "                await saver.adelete_thread(tid)\n",
+            "                pass\n",
         )],
         "tests/test_conversation_delete_semantics.py",
     ),
@@ -273,6 +274,17 @@ def _make_isolated_copy() -> Path:
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     shutil.copy2(REPO_ROOT / "pyproject.toml", tmp / "pyproject.toml")
+    # ⚠️ 迁移真相源必须一起复制：conversation 等测试的 fixture 会用 Alembic 建库
+    #   （`tests/_conv_pg.py` 读 `backend/alembic.ini` + `backend/alembic/`）——
+    #   不复制 ⇒ 用例在 setup 阶段 ERROR（被误当成「守卫变红」= 假红）。
+    if (BACKEND_ROOT / "alembic.ini").is_file():
+        shutil.copy2(BACKEND_ROOT / "alembic.ini", tmp / "backend" / "alembic.ini")
+    if (BACKEND_ROOT / "alembic").is_dir():
+        shutil.copytree(
+            BACKEND_ROOT / "alembic",
+            tmp / "backend" / "alembic",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
     # ⚠️ 领域包在**仓库根**的 `packs/`（不是 backend/ 下）——
     #   不复制它，副本里的测试会因为"包清单不存在"而 ERROR（那是假红）。
     if (REPO_ROOT / "packs").is_dir():

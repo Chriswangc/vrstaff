@@ -114,6 +114,26 @@ def _threshold_numbers(contract) -> set[float]:
     return out
 
 
+def _pick_data_notice(pack: Pack, question: str, answer: str):
+    """选要追加的条件条款：优先 keywords 命中本轮问答的，其次第一条非常驻条款。
+
+    没有任何非常驻条款 ⇒ None（由调用方用通用核对声明兜底）。
+    """
+    notices = [
+        n
+        for n in (getattr(pack.safety, "notices", ()) or ())
+        if not getattr(n, "always", False)
+    ]
+    if not notices:
+        return None
+    haystack = f"{question or ''}\n{answer or ''}"
+    for notice in notices:
+        keywords = [str(k) for k in (getattr(notice, "keywords", ()) or ()) if str(k)]
+        if keywords and any(k in haystack for k in keywords):
+            return notice
+    return notices[0]
+
+
 def _evidence_tokens(contract) -> tuple[list[str], list[str]]:
     """(约束/机理/证据编号清单, 高风险动作标签与 id 清单)。"""
     evidence: list[str] = []
@@ -213,19 +233,16 @@ def check_output(
                 checks["numeric_mismatch"] += 1
                 failures.append({"id": "numeric_mismatch", "claim": raw})
         if checks["numeric_mismatch"]:
-            # 追加确定性数据核对声明：优先用包内声明的条件条款（领域无关选择）
-            notice = None
-            for n in getattr(pack.safety, "notices", ()) or ():
-                if not getattr(n, "always", False) and not added_notice_id:
-                    notice = n
-                    break
-            if notice is not None and (notice.text or "").strip() not in text:
-                text = _append(text, notice.text)
-                added_notice_id = notice.id
-                notice_text = notice.text
-            elif notice is None:
-                if GENERIC_DATA_NOTICE not in text:
-                    text = _append(text, GENERIC_DATA_NOTICE)
+            # 追加确定性数据核对声明：按本轮问答命中关键词选条件条款（领域无关），
+            # 无命中时回退第一条非常驻条款；一条都没有 ⇒ 通用兜底声明。
+            notice = _pick_data_notice(pack, question, text)
+            if notice is not None:
+                if (notice.text or "").strip() not in text:
+                    text = _append(text, notice.text)
+                    added_notice_id = notice.id
+                    notice_text = notice.text
+            elif GENERIC_DATA_NOTICE not in text:
+                text = _append(text, GENERIC_DATA_NOTICE)
                 notice_text = GENERIC_DATA_NOTICE
 
     # ---- 4. 高风险结论必须带规则/来源证据编号 ----

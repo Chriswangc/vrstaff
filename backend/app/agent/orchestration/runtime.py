@@ -159,7 +159,7 @@ async def run_agent(
     llm: Any = None,
 ) -> AgentRunResult:
     """运行一个 agent（3 节点内核图的一次 `ainvoke`）。"""
-    from app.agent.kernel.graph import build_kernel_graph
+    from app.agent.kernel.router import get_kernel_graph_for
     from app.agent.kernel.state import create_kernel_state
     from app.packs.runtime import get_active_pack
 
@@ -184,11 +184,15 @@ async def run_agent(
         delegation_count=delegation_count,
         user_permissions=list(scope.user_permissions),
     )
-    graph = build_kernel_graph(checkpointer=checkpointer)
+    graph = await get_kernel_graph_for(checkpointer)
     config: dict[str, Any] = {}
     if checkpointer is not None:
         base = thread_key if thread_key is not None else (scope.conversation_id or scope.task_id or "default")
-        config["configurable"] = {"thread_id": agent_thread_id(base, resolved_id)}
+        # ⭐ A6: 线程 id 必须带 agent 段（主管统一用 `supervisor`，与 chat 入口同口径）
+        thread_agent = (
+            "supervisor" if getattr(agent, "role", "") == "supervisor" else resolved_id
+        )
+        config["configurable"] = {"thread_id": agent_thread_id(base, thread_agent)}
     if callbacks:
         config["callbacks"] = list(callbacks)
 
@@ -205,7 +209,11 @@ async def run_agent(
         llm=llm,
     )
     with run_options_context(options):
-        final_state = await graph.ainvoke(state, config=config or None)
+        # ⭐ A1: 一次 agent 运行冻结契约版本（已有冻结则继承，主管→专家同一版本）。
+        from app.ontology import loader
+
+        with loader.frozen_bundle():
+            final_state = await graph.ainvoke(state, config=config or None)
 
     result = AgentRunResult(
         agent_id=resolved_id,
@@ -285,4 +293,12 @@ async def run_subagent(
         checkpointer=checkpointer,
         callbacks=callbacks,
         delegation_depth=1,
+        # J5: 继承父运行的选项（此前只传 depth ⇒ 父的模型/步数上限/暂停检查/
+        # 额外提示与工具全部丢失）。
+        extra_tools=tuple(parent_opts.extra_tools),
+        extra_system=parent_opts.extra_system,
+        max_tool_steps=parent_opts.max_tool_steps,
+        pause_check=parent_opts.pause_check,
+        ask_user_enabled=parent_opts.ask_user_enabled,
+        llm=parent_opts.llm,
     )

@@ -231,6 +231,24 @@ tables:
         type: timestamptz
         description: 复核时间
 
+# L1 取值口径：测点单位 → 本体属性变量 + 换算偏移
+# （产品代码不硬编码领域单位；`app/data/db.latest_equipment_values` 按此声明
+#   把最新读数换算成本体属性口径，供领域校验闸与联锁比较）
+unit_bindings:
+  - unit: K
+    variable: temperature_c
+    offset: -273.15
+  - unit: ℃
+    variable: temperature_c
+  - unit: "°C"
+    variable: temperature_c
+  - unit: C
+    variable: temperature_c
+  - unit: mm/s
+    variable: vibration_mm_s
+  - unit: MPa
+    variable: pressure_mpa
+
 lineage:
   - from: eam.equipment
     to: eam.measurement_points
