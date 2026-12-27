@@ -11,7 +11,8 @@
 
 ## 验证能力
 
-- [评测与验证](evaluation.md)：动作守门、包黄金集与本体对照实验的口径。
+- [评测与验证](evaluation.md)：动作守门、包黄金集、本体对照与独立评审套件的四套口径，以及只报不否决的指标。
+- [质量闭环规约](../specs/agent-quality-loop-spec.md)：出口六检、注入端到端守卫、黄金集 v2 与独立评审套件的行为契约。
 - [实施台账](baseline/slice1-implementation-status.md)：每个阶段已经实现什么、还有什么没有验证。
 - [守卫台账](baseline/guard-ledger.md)：关键不变量及对应测试。
 - [开源发布检查](release-checklist.md)：真实截图、链接、能力表述与社区入口。

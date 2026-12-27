@@ -45,7 +45,9 @@ The project uses three statements: **exercised**, **additional setup required**,
 |---|---|
 | Deterministic action guards, approval denials, interlocks and post-checks | Exercised by local suites |
 | Offline golden sets and mechanism evaluation | Exercised by local suites |
+| Independent review suite (offline wiring) | Exercised by local suites |
 | Live model evaluation | Requires LLM_API_KEY |
+| Live independent review | Requires REVIEW_LLM_PROVIDER and REVIEW_LLM_API_KEY |
 | Vector retrieval and reranking | Requires local BGE model files |
 | Quality on live model providers | Not yet verified in this repository |
 

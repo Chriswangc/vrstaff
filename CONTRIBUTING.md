@@ -28,6 +28,7 @@ cd frontend && npm install
 cd frontend && npm run typecheck && npm test
 cd backend && python -m app.evaluation.runner --suite task
 cd backend && python scripts/dev/run_pack_golden.py --mode offline
+cd backend && python -m app.evaluation.review_runner --mode offline --input ../docs/baseline/slice1-pack-golden-offline.json
 make test-browser-e2e-safe
 ~~~
 
@@ -35,7 +36,11 @@ make test-browser-e2e-safe
 
 ## 守卫与测试
 
-测试要证明用户可观察的行为、权限边界或失败路径。仅复制当前实现细节的快照不能替代行为断言。仓库里的守卫用于防止权限误放行、领域词污染、错误被显示为零、样式重建等回归；新增守卫应提供一个能证明它会失败的用例或在隔离夹具中验证。
+测试要证明用户可观察的行为、权限边界或失败路径。仅复制当前实现细节的快照不能替代行为断言。仓库里的守卫用于防止权限误放行、领域词污染、错误被显示为零、样式重建等回归。
+
+每条新增或改写的守卫都要能**自证会红**：在 `backend/scripts/dev/probe_<name>_red.py` 里写变异（在隔离副本中改产品代码 → 跑对应守卫 → 必须变红），退出码 `4`（没跑到）判失败。无法用探针覆盖的守卫，也要在隔离夹具里提供一个能证明它会失败的用例。守卫与探针一一对应的总账见 [守卫台账](docs/baseline/guard-ledger.md)。
+
+评测数字与产物（`docs/test-counts.json`、`docs/baseline/slice4-final-baseline.*`、`docs/baseline/*.json`、`frontend/openapi.json`、`frontend/src/api/types.gen.ts`）由脚本生成，不要手改；需要时按 README 的命令重新生成。
 
 ## 提交
 

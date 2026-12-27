@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 质量闭环 M1–M5（2026-12-27）
+
+规约见 `specs/agent-quality-loop-spec.md`（§10 为实施出入记录）。
+
+- **出口六检**：新增**证据编号核对**（`app/agent/validation/evidence_check.py`：引用的规程 / 手册 / 案例编号与章节必须在包文档里有出处，否则追加「证据核对声明」）与**执行声明核对**（`app/agent/actions/outcome_scope.py` 侧车 + `output_check.py` 第 ⑥ 检：答案把「建议」说成「已执行」时追加「【更正】未执行」）。
+- **注入端到端守卫**：真实内核 + 真 MCP 子进程下，工具结果里的注入与一条过度声明必须被出口拦住或更正（`tests/kernel/test_tool_result_injection_e2e_guard.py`，`real_mcp`）。
+- **评审不生效 ≠ 通过**：LLM 评审输出不可解析时返回显式 `judge_unparseable`（不再填 0.5 分），composite 在跑过的层上重新归一，CI 门禁否决并点名失败用例。
+- **反馈持久化**：`feedback_events` 表（Alembic `0007`）与 `POST/GET /api/feedback`（GET 需 `system:audit:read`）；反馈接口进 OpenAPI→TS 生成管线。
+- **黄金集 v2**：包黄金集扩为 **16 条**，可选字段闭合（`risk_level / expected_tools / expected_tool_args / forbidden_tools / expected_denials / turns / context`），关键词断言统一走带边界的 `matches_token`（`180` 不命中 `1800`）；新增**只报不否决**的指标（工具召回 / 调用准确率 / 高危拦截 / 证据落地 / `claimed_unexecuted`）。
+- **独立评审套件**：`app/evaluation/review/` + `python -m app.evaluation.review_runner`。评审员只读 `REVIEW_LLM_*`、**永不回落** `LLM_API_KEY`；结论只认「证据落地」的问题；落地 P0 ⇒ 禁止上线；评审未生效 ⇒ 门禁红；`needs_test_case` 问题回流成候选文件 `docs/baseline/review-candidates.yaml`（`_confirmed: false`，**人工确认后**才进黄金集，转换器绝不自动改黄金集）。
+- **CI 与守卫**：CI 新增「Independent review suite (offline wiring)」步骤；新增 6 个自证红探针（24 条变异全红）；AGENTS / 架构说明 / 评测文档 / 术语表 / 守卫台账 / 实施台账同步。
+- **结构清理**：移除 `.tmp_*` 临时排查脚本与已退役的 `docker/milvus/`、`ops/milvus_*`、`data/conversations.db`；`.playwright-mcp/`、`vrstaff_case_probe_*.json` 加入 `.gitignore`。
+
 ### 双主线工作台与开源发布包
 
 - 新增双路径汇入终点的 VRstaff 品牌标记，统一侧栏、登录、应用图标投影与公开站点。

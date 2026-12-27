@@ -236,3 +236,9 @@ frontend/.theme-shots/
 # design-taste 的 Chrome 用户目录约 46MB（缓存/历史/凭据面），只留本地供复跑。
 frontend/.taste-skill/chrome-check/
 site/.taste-skill/
+# 变异验证器的探针名单（macOS 上曾落到 cwd ⇒ 仓库里留残留）
+vrstaff_case_probe_*.json
+# Playwright MCP 的无头浏览器调试产物（截图 / 页面快照 / 控制台日志）：不入库
+.playwright-mcp/
+# 本地临时排查脚本（.tmp_*）：用完即删，不入库
+backend/.tmp_*

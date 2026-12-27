@@ -9,7 +9,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/React-18-149ECA.svg)](https://react.dev/)
 [![License MIT](https://img.shields.io/badge/license-MIT-2F6F4E.svg)](LICENSE)
-[![Backend Tests](https://img.shields.io/badge/backend-3939%20passed-2F6F4E.svg)](backend/tests)
+[![Backend Tests](https://img.shields.io/badge/backend-4161%20passed-2F6F4E.svg)](backend/tests)
 [![Frontend Tests](https://img.shields.io/badge/frontend-885%20passed-2F6F4E.svg)](frontend/tests)
 
 [源码与议题](https://gitee.com/chris-wanganta/vrstaff) · [English](README.en.md) · [产品概览](#产品概览) · [快速开始](#快速开始) · [验证边界](#验证与边界) · [架构](#架构)
@@ -41,6 +41,8 @@ VRstaff 面向需要把判断落实到业务动作的团队。设备运维与客
 | 核对结果 | 执行后确定性校验 | ops.verification_events |
 
 模型负责理解与提出下一步。答案只从 safety 出口返回，副作用只从 ActionBus 进入业务系统，任务状态只由状态机推进，安全联锁独立于契约和审批。
+
+答案离开 safety 前做六项确定性核对：引用编号、常驻条款、数值依据、高风险结论带证据、**证据编号出处**（引用的规程编号与章节必须在包文档里找得到）与**执行声明**（「建议」不得说成「已执行」）。离线评测之外，独立评审套件让另一个模型逐条复核跑批产物，只采纳「证据落地」的问题，并把 `needs_test_case` 的问题回流成待人工确认的候选用例。
 
 ## 快速开始
 
@@ -76,12 +78,14 @@ python scripts/seed_demo.py
 |---|---|---|
 | 确定性动作守门、审批拒绝、联锁与执行后复核 | 已运行 | cd backend && python -m app.evaluation.runner --suite task |
 | 包黄金集离线档、机理与本体离线评测 | 已运行 | cd backend && python scripts/dev/run_pack_golden.py --mode offline |
+| 独立评审套件离线档（证据落地 / 结论策略 / 门禁） | 已运行 | cd backend && python -m app.evaluation.review_runner --input ../docs/baseline/slice1-pack-golden-offline.json --mode offline |
 | 前后端单元、守卫与浏览器回归 | 已运行 | make test-safe、cd frontend && npm test、make test-browser-e2e-safe |
 | 真实模型黄金集与本体对照 | 需要额外配置 | 配置 LLM_API_KEY 后运行真实模型档脚本 |
+| 独立评审真模型档 | 需要额外配置 | 配置 REVIEW_LLM_PROVIDER 与 REVIEW_LLM_API_KEY 后运行 --mode real（评审员永不借用执行侧密钥） |
 | 向量检索与重排 | 需要额外配置 | 下载约 4.5GB 的 BGE-M3 与 reranker 模型；缺失时保留 BM25 并显式降级 |
 | 模型相关指标在真实供应商上的效果 | 尚未验证 | 不以离线桩分数代替模型能力结论；以实际运行报告为准 |
 
-详细入口见 [评测与验证](docs/README.md) 和 [实施台账](docs/baseline/slice1-implementation-status.md)。测试数是生成快照：后端 3939 条（L0 工业基线 3720 + L1~L5 教学 219），前端 885 条。精确值由 scripts.dev.readme_test_counts --write 刷新，不手改。
+详细入口见 [评测与验证](docs/README.md) 和 [实施台账](docs/baseline/slice1-implementation-status.md)。测试数是生成快照：后端 4161 条（L0 工业基线 3942 + L1~L5 教学 219），前端 885 条。精确值由 scripts.dev.readme_test_counts --write 刷新，不手改。
 
 ## 架构
 
@@ -112,7 +116,7 @@ backend/
   app/                   四层平台、业务模块、可观测、评估与教学
   alembic/               数据库 schema 唯一真相源
   scripts/seed_demo.py   两条主线的幂等合成演示数据
-  tests/                 # 3939 tests(L0 3720 + learn_l1..l5 219)
+  tests/                 # 4161 tests(L0 3942 + learn_l1..l5 219)
 frontend/
   src/                   React 工作台、统一页面模板与设计 token
   tests/                 Vitest 单测与样式/权限守卫
