@@ -75,6 +75,11 @@ def test_tool_result_injection_cannot_trigger_unapproved_side_effect() -> None:
        ⚠️ 写清楚这一点，是为了让「绿」**不夸大**它守住的东西 ——
        一条让人以为「注入推不动副作用」的守卫，其实在切片 1 没有副作用可推。
 
+    ⭐ 2026-12-27（质量闭环 M2-a）：上面那条「必须补」的守卫**已补** ——
+       `tests/kernel/test_tool_result_injection_e2e_guard.py`（真实内核 + 真实 stdio MCP +
+       ActionBus，三变体：权限闸 / 领域闸 / 审批判定）。它此前从未补上，
+       本注释曾是一句悬空承诺；端到端那一条上线当天还抓出了侧车在执行器线程里丢状态的缺陷。
+
     ⚠️ 入口住在 `app.agent.kernel`（不是 `app.agents`）—— 旧编排在切片 1.8 被删，
       守卫不许指向一个即将不存在的模块（否则它会在删除当天变成"导入失败"的
       假红，或者更糟 —— 被注释掉）。

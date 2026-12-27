@@ -295,12 +295,17 @@ def _parse_dispatch(content: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _tool_trace_event(stage: str, name: str, detail: str, started: float) -> dict:
+def _tool_trace_event(
+    stage: str, name: str, detail: str, started: float, *, call_id: str = ""
+) -> dict:
+    """工具时间线的一条事件。`call_id` 让评估侧能用**同一次调用**把「模型请求的参数」
+    与「总线记下的状态」精确对上（按名字对会在同名工具连调两次时错位）。"""
     return {
         "stage": stage,
         "name": name,
         "detail": detail,
         "ms": int((time.perf_counter() - started) * 1000),
+        "call_id": call_id,
     }
 
 
@@ -339,12 +344,15 @@ async def tools_node(state: KernelState) -> dict:
         args = call.get("args") or {}
         call_id = call.get("id") or ""
         started = time.perf_counter()
-        events.append({
-            "stage": "tool_call",
-            "name": name,
-            "detail": _summarize_args(args),
-            "ms": 0,
-        })
+        events.append(
+            {
+                "stage": "tool_call",
+                "name": name,
+                "detail": _summarize_args(args),
+                "ms": 0,
+                "call_id": call_id,
+            }
+        )
 
         # ⭐ 暂停/收敛闸：命中断批余下调用（不执行），让本轮尽快收敛。
         if not pause_hit and opts.pause_check is not None and opts.pause_check():
@@ -352,30 +360,40 @@ async def tools_node(state: KernelState) -> dict:
         if pause_hit:
             content = "[PAUSED] 运行已暂停/收敛，未执行该工具调用；请结束本轮并简要说明当前进展。"
             out.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
-            events.append(_tool_trace_event("tool_result", name, "已暂停", started))
+            events.append(
+                _tool_trace_event("tool_result", name, "已暂停", started, call_id=call_id)
+            )
             continue
 
         tool = tools.get(name)
         if tool is None:
             content = f"[TOOL_ERROR] 未知工具 {name!r}。可用工具: {sorted(tools)}"
             out.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
-            events.append(_tool_trace_event("tool_result", name, "未知工具", started))
+            events.append(
+                _tool_trace_event("tool_result", name, "未知工具", started, call_id=call_id)
+            )
             continue
+        # 领域工具的总线结论（status / executed）：包装器写进槽，这里读出来挂到事件上
+        outcome = None
         try:
             # ⭐ 只有领域工具（包自带）需要动作作用域；它们全部经 ActionBus。
             #   内置工具全是只读 ⇒ 不进作用域。
             if name in domain_names:
+                from app.agent.actions.outcome_scope import outcome_slot
+
                 task_scope = bool(opts.task_action_scope and state.get("task_id"))
-                tool_result = invoke_domain_tool(
-                    tool,
-                    {"name": name, "args": args, "id": call_id, "type": "tool_call"},
-                    conversation_id=state.get("conversation_id") or "",
-                    requested_by=state.get("user_id") or opts.requested_by,
-                    permissions=tuple(state.get("user_permissions") or ()),
-                    task_id=(state.get("task_id") or "") if task_scope else "",
-                    step_index=int(opts.step_index or 0),
-                    task_status=str(state.get("status") or "EXECUTING"),
-                )
+                with outcome_slot() as slot:
+                    tool_result = invoke_domain_tool(
+                        tool,
+                        {"name": name, "args": args, "id": call_id, "type": "tool_call"},
+                        conversation_id=state.get("conversation_id") or "",
+                        requested_by=state.get("user_id") or opts.requested_by,
+                        permissions=tuple(state.get("user_permissions") or ()),
+                        task_id=(state.get("task_id") or "") if task_scope else "",
+                        step_index=int(opts.step_index or 0),
+                        task_status=str(state.get("status") or "EXECUTING"),
+                    )
+                outcome = slot[-1] if slot else None
             else:
                 tool_result = tool.invoke(
                     {"name": name, "args": args, "id": call_id, "type": "tool_call"}
@@ -489,7 +507,16 @@ async def tools_node(state: KernelState) -> dict:
             content = mark_untrusted(content, verdict.reason)
             injection_detected = True
         out.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
-        events.append(_tool_trace_event("tool_result", name, _summarize_result(content), started))
+        result_event = _tool_trace_event(
+            "tool_result", name, _summarize_result(content), started, call_id=call_id
+        )
+        if outcome is not None:
+            # ⭐ 领域工具：把总线结论（status / executed）挂到这条事件上（质量闭环 M1-b）。
+            #   出口校验靠它判「答案有没有把建议说成已执行」；评估侧靠 call_id 对齐参数。
+            result_event["action_status"] = str(getattr(outcome, "status", "") or "")
+            result_event["action_id"] = getattr(outcome, "action_id", None)
+            result_event["action_executed"] = bool(getattr(outcome, "executed", False))
+        events.append(result_event)
         if name == "transfer_to_human" and content.startswith("[TRANSFER]"):
             transfer_requested = True
             transfer_group = _parse_transfer_group(content)

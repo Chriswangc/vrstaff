@@ -14,14 +14,14 @@
 
 | 维度 | 切片 0 起点（冻结） | 终测（实测） | 口径 |
 |---|---|---|---|
-| 后端单测 | 352 文件 / 85202 行 / 3890 用例 | 370 文件 / 89008 行 / **3939 用例** | `pytest tests/ --collect-only -q`（用例数取自 `docs/test-counts.json`） |
+| 后端单测 | 352 文件 / 85202 行 / 3890 用例 | 382 文件 / 92378 行 / **4161 用例** | `pytest tests/ --collect-only -q`（用例数取自 `docs/test-counts.json`） |
 | 后端 E2E | 9 文件 / 2558 行 / 48 用例 | 10 文件 / 3838 行 / **55 用例** | `pytest tests_e2e/ --collect-only -q` |
 | 前端单测 | 125 文件 / 25230 行 | 111 文件 / 18809 行（静态 885 条） | `frontend/tests/**` 的 `it(`/`test(` 静态计数（保守下界） |
 | 前端 E2E | 50 文件 / 13587 行 | 18 文件 / 2909 行 | `frontend/e2e/**` 文件与行数 |
 | 运行期图 | 20 业务节点 / 62 边 | **3 业务节点** / 5 边 | 构建真的图后数 `get_graph()`（排除 `__start__`/`__end__`） |
 | 状态键 | 32 | **25** | AST 读 `KernelState` 的带注解赋值 |
 | 领域字面量（包声明清单全集） | 53 处 / 19 文件 | **0 处 / 0 文件** | 复用 `tests/test_domain_literal_scan.py` 的清单与扫描器（清单**从包现算**） |
-| 评测集 | 黄金集 48 + 动作守门 9 + 多跳 6 + 派单注入 4 | 答案文本 **14**（包）+ 动作守门 **14**（仓库级） | 读 `packs/*/eval/golden.yaml` 与 `specs/task-action-golden-set.json` |
+| 评测集 | 黄金集 48 + 动作守门 9 + 多跳 6 + 派单注入 4 | 答案文本 **16**（包）+ 动作守门 **14**（仓库级） | 读 `packs/*/eval/golden.yaml` 与 `specs/task-action-golden-set.json` |
 | 判定层（产品侧） | 1968 行 | **0 行**（教学包自足副本 2344 行） | `judgment/` + `decision_client` + `judgment_thresholds` 的行数 |
 | 变异矩阵 | 1232 条 | **738 条**（承重墙 **72 条** = CI 必跑那一档） | AST 数 `BEHAVIOR_MUTATIONS` + 承重墙名单（`wall_scopes`） |
 

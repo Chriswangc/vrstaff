@@ -79,6 +79,19 @@ class Settings(BaseSettings):
     # with_structured_output 的实现方式。MiniMax 只支持 function_calling。
     LLM_STRUCTURED_METHOD: str = "function_calling"
 
+    # ========== 独立评审套件（质量闭环 M4，决策 D5）==========
+    # 评审员与执行侧**分别配置**：REVIEW_LLM_PROVIDER 留空 ⇒ 评审套件不可用
+    # （显式报错，不偷偷拿执行侧模型给自己打分）。
+    # REVIEW_LLM_PROVIDER 命中 LLM_PROVIDERS 预设时取其 protocol/base_url/model，
+    # 下面几项**逐项覆盖**。
+    # ⚠️ 密钥只认 REVIEW_LLM_API_KEY，**永不回落 LLM_API_KEY**：回落会让「独立评审」
+    #    在没人察觉的情况下退化成「同一个模型给自己打分」，而产物上还写着"已评审"。
+    REVIEW_LLM_PROVIDER: str = ""
+    REVIEW_LLM_MODEL: str = ""         # 留空 = 用 provider 预设的 model
+    REVIEW_LLM_API_KEY: str = ""
+    REVIEW_LLM_BASE_URL: str = ""      # 留空 = 用 provider 预设的 base_url
+    REVIEW_LLM_TEMPERATURE: float = 0.0
+
     # ========== LLM 韧性（主模型出口）==========
     # ⚠️ 此前 utils/resilience.py 的限流/熔断/超时**只接在判定模型**上
     #   (decision_client.py), 主 LLM 出口 (utils/llm.py::_build_openai)

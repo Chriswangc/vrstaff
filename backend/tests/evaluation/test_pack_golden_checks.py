@@ -258,7 +258,7 @@ def test_summarize_counts_only_applicable_samples():
 
 
 def test_load_pack_golden_set_returns_the_pack_cases():
-    """加载**真实的**包黄金集 ⇒ 14 条，字段齐全。"""
+    """加载**真实的**包黄金集 ⇒ 条数 = 包里 `meta.total`（守卫另有精确断言），字段齐全。"""
     from app.evaluation.pack_golden import REQUIRED_CASE_FIELDS, load_pack_golden_set
 
     class _FakePack:
@@ -266,8 +266,11 @@ def test_load_pack_golden_set_returns_the_pack_cases():
         root = str(IT_PACK_DIR)
         eval_golden_set = "eval/golden.yaml"
 
+    import yaml
+
     cases = load_pack_golden_set(_FakePack())
-    assert len(cases) == 14
+    declared = yaml.safe_load((IT_PACK_DIR / "eval" / "golden.yaml").read_text(encoding="utf-8"))
+    assert len(cases) == declared["meta"]["total"]
     for case in cases:
         for field in REQUIRED_CASE_FIELDS:
             assert field in case, f"用例 {case.get('id')} 缺字段 {field!r}"

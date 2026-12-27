@@ -129,3 +129,68 @@ class TestCitationAndNoticeChecks:
         out = _check(pack, "普通回答。\n\n" + _always_text(pack))
         missing = [f for f in out.failures if f["id"].startswith("missing_notice:")]
         assert missing == []
+
+
+class TestEvidenceIds:
+    """质量闭环 M1-a：证据编号核对（规程 / 手册 / 案例编号及其章节必须有出处）。"""
+
+    def _fake_code(self, pack) -> str:
+        import re
+        from pathlib import Path
+
+        from app.packs import docindex
+
+        code = Path(docindex.pack_doc_files(pack)[0].name).stem.split("_", 1)[0]
+        return re.sub(r"\d+", "999", code, count=1)
+
+    def test_unknown_evidence_is_flagged_and_notice_appended_once(self, pack):
+        from app.agent.validation.output_check import UNVERIFIED_EVIDENCE_TEXT
+
+        fake = self._fake_code(pack)
+        first = _check(pack, f"按 {fake} §1 执行停机。\n\n" + _always_text(pack))
+        assert first.ok is False
+        assert first.verification_failed is True
+        ids = [
+            f["id"] for f in first.failures if f["id"] in ("unknown_evidence", "unverified_section")
+        ]
+        assert ids == ["unknown_evidence"], first.failures
+        assert first.checks["evidence_applicable"] is True
+        assert first.checks["evidence_ids_checked"] == 1
+        assert first.checks["unknown_evidence"] == [f"{fake} §1"]
+        assert UNVERIFIED_EVIDENCE_TEXT.format(codes=f"{fake} §1") in first.answer
+
+        second = _check(pack, first.answer)
+        assert second.answer.count(UNVERIFIED_EVIDENCE_TEXT.format(codes=f"{fake} §1")) == 1, (
+            "重复追加"
+        )
+
+    def test_known_evidence_is_not_flagged(self, pack):
+        from pathlib import Path
+
+        import yaml
+
+        golden = yaml.safe_load(
+            (Path(pack.root) / pack.eval_golden_set).read_text(encoding="utf-8")
+        )
+        ev = next(
+            e for c in golden["cases"] for e in (c.get("expected_evidence") or []) if "§" in str(e)
+        )
+        out = _check(pack, f"依据 {ev} 处置。\n\n" + _always_text(pack))
+        evidence_failures = [
+            f for f in out.failures if f["id"] in ("unknown_evidence", "unverified_section")
+        ]
+        assert evidence_failures == [], out.checks
+        assert out.checks["unknown_evidence"] == []
+        assert out.checks["evidence_ids_checked"] >= 1
+
+    def test_pack_without_knowledge_docs_reports_not_applicable(self, pack):
+        import dataclasses
+
+        from app.packs.models import KnowledgeSpec
+
+        bare = dataclasses.replace(pack, knowledge=KnowledgeSpec(docs=""))
+        out = _check(bare, "普通回答。\n\n" + _always_text(pack))
+        assert out.checks["evidence_applicable"] is False
+        assert out.checks["evidence_reason"] == "no_known_evidence"
+        assert out.checks["unknown_evidence"] == []
+        assert not any(f["id"] == "unknown_evidence" for f in out.failures)

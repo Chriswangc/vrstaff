@@ -323,7 +323,7 @@ def run_single_evaluation(
     ⭐ `use_llm_layers=False` → **只跑确定性层**（L1 + L2），跳过 L3/L4。
       为什么需要这个档：L3（RAGAS）与 L4（LLM 判定）都要**真模型** ——
       而"接线通没通 / 断言有没有真的执行"这件事**不需要真模型**就能验。
-      ⇒ 有了这一档，"48 条能不能跑起来"可以在离线环境里被证明，
+      ⇒ 有了这一档，"整份黄金集能不能跑起来"可以在离线环境里被证明，
       而内容指标（模型答得好不好）仍需真模型。
       ⚠️ 这一档的 composite 与正式档**不可比**（权重不同）⇒ 报告里显式标记。
     """
@@ -358,6 +358,12 @@ def run_single_evaluation(
 
         # 综合得分（加权平均）
         weights = {"l1": 0.3, "l2": 0.3, "l3": 0.2, "l4": 0.2}
+        # ⭐ 评审输出不可解析（`error`）⇒ 这一层**没有生效** ⇒ 从 composite 剔除，
+        #   在真正跑过的层上重新归一化，并把这件事显式记下来（质量闭环 M2-b）。
+        #   不剔除的后果：要么拿 0 冒充低分拖垮 composite，要么拿 0.5 冒充真实分。
+        results["llm_layer_errors"] = ["l4"] if (results["l4"] or {}).get("error") else []
+        if results["llm_layer_errors"]:
+            weights.pop("l4")
     else:
         # ⭐ 确定性档：L3/L4 **显式标记为跳过**，不参与评分。
         #   （"没查"与"查了没过"必须能分开 —— 否则报告里那个 composite
@@ -365,14 +371,17 @@ def run_single_evaluation(
         results["l3"] = {"passed": None, "score": 0.0, "checks": {}, "skipped": True}
         results["l4"] = {"passed": None, "score": 0.0, "checks": {}, "skipped": True}
         weights = {"l1": 0.5, "l2": 0.5}
+        results["llm_layer_errors"] = []
 
     # ⚠️ 用 `weights.get(k, 0.0)` 而不是 `weights[k]` ——
     #   确定性档的权重表里**没有** l3/l4（它们被跳过了）⇒ 直接下标会 KeyError。
-    #   （症状是"48 条用例全部执行失败"，而根因只是权重表少两项。）
+    #   （症状是"全部用例执行失败"，而根因只是权重表少两项。）
+    # ⭐ 除以权重总和 ⇒ 剔除某层后 composite 仍在 0~1 刻度上（权重表本身和为 1 时不变）。
     composite = sum(
-        weights.get(layer, 0.0) * results[layer]["score"]
+        weights.get(layer, 0.0) * float(results[layer]["score"] or 0.0)
         for layer in ("l1", "l2", "l3", "l4")
-    )
+    ) / sum(weights.values())
+    results["judge_error"] = "l4" in results["llm_layer_errors"]
 
     results["composite"] = round(composite, 4)
     results["passed"] = composite >= 0.85  # 综合门槛 0.85
@@ -403,13 +412,22 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     from app.agent.kernel.state import create_kernel_state
 
     question = case["question"]
+    # ⭐ 质量闭环 M3-b：多轮用例（`turns`）在同一线程上顺序执行；没有 turns ⇒ 单轮。
+    turns = [dict(t) for t in (case.get("turns") or [])] or [{"user": question}]
+    # ⭐ `context.actor`：permissions 注入内核状态（没有它，写工具一律被权限闸拒，
+    #   「领域闸拦截」这类断言永远测不到 domain: 那一层）。
+    actor = dict((case.get("context") or {}).get("actor") or {})
+    permissions = [str(p) for p in (actor.get("permissions") or [])]
 
-    state = create_kernel_state(user_message=question)
-    # Phase 3: 生产图带 AsyncSqliteSaver checkpointer — 必须提供 thread_id
-    # (用例 ID + 随机后缀隔离线程, 保证每条用例/每次运行从干净状态起跑)
     import uuid as _uuid
     graph = await get_kernel_graph_async()
+    # Phase 3: 生产图带 checkpointer —— 必须提供 thread_id
+    # (用例 ID + 随机后缀隔离线程, 保证每条用例/每次运行从干净状态起跑)
     thread_id = f"eval_{case.get('id', 'unknown')}_{_uuid.uuid4().hex[:8]}"
+    # ⭐ 质量闭环 M3-b（决策 D12）：会话 id = 线程 id。
+    #   此前恒为 "" ⇒ 所有用例的写动作都记在 `conversation:unknown` **同一个账本桶**里
+    #   ⇒ 真实账本断言会跨用例串账。按用例隔离是账本断言成立的前提。
+    conversation_id = thread_id
     # ⭐ 值类型 Any: 后续 callbacks 会塞 list[handler] (混合 str/list 值)
     graph_cfg: dict[str, Any] = {
         "configurable": {"thread_id": thread_id}
@@ -423,10 +441,10 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     #   节点 span 与 LLM span 落在同一个 run 下。
     #   评估路径原本**什么都不挂** → chat_invoke 只能落到
     #   `f"run_local_{uuid4}"` 兜底 → **每次 LLM 调用各自成 run**。
-    #   实测(跑完 48 条黄金集查 agent_traces): runs=441 == llm_calls=441,
+    #   实测(跑完整份黄金集查 agent_traces): runs=441 == llm_calls=441,
     #   而一次问答至少要调三次 LLM —— 于是大盘的"运行量"被高估成
     #   LLM 调用次数, avg_llm_ms 也从"一次请求的 LLM 总耗时"退化成
-    #   "单次调用耗时"。数字看着合理, 语义却是错的。
+    #   "单轮调用耗时"。数字看着合理, 语义却是错的。
     #
     #   ⚠️ 双保险: handler 提供 run_id, contextvar 兜底
     #   (同步节点可能被丢进线程池, contextvar 是否随线程传递取决于
@@ -446,8 +464,21 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     _cb_handlers: list[TraceCallbackHandler] = [trace_handler]
     graph_cfg["callbacks"] = _cb_handlers
     _trace_token = set_trace_context(trace_handler.run_id, thread_id)
+    intermediate: list[str] = []
+    final_state: dict = {}
     try:
-        final_state = await graph.ainvoke(state, graph_cfg)
+        for index, turn in enumerate(turns):
+            # 与 `app/modules/chat/router.py` 的逐轮入口同构：每轮整体覆盖同名键、
+            # 同一 thread_id ⇒ checkpointer 把历史消息并回来。
+            state = create_kernel_state(
+                user_message=str(turn.get("user") or ""),
+                conversation_id=conversation_id,
+                user_id=str(actor.get("user_id") or ""),
+                user_permissions=permissions,
+            )
+            final_state = await graph.ainvoke(state, graph_cfg)
+            if index < len(turns) - 1:
+                intermediate.append(extract_final_answer(final_state))
     finally:
         reset_trace_context(_trace_token)
 
@@ -466,14 +497,24 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     #   不需要模型 ⇒ 评估层因此能离线跑，也能把"接线是否通"与
     #   "答得好不好"分成两件可分别归因的事。
     from app.evaluation.pack_golden import evaluate_pack_case
+    from app.evaluation.trace import turn_tool_calls
     from app.packs.runtime import get_active_pack
 
     pack = get_active_pack()
+    # ⭐ 质量闭环 M3-b：真实账本 + 模型工具调用进断言（判据拿不到 ⇒ evaluate_pack_case 抛错）。
+    #   账本按用例会话隔离（conversation_id = thread_id），见上面的 D12。
+    from app.agent.tasks import repo
+
+    ledger = repo.list_actions(task_id=f"conversation:{conversation_id}")
+    tool_calls = turn_tool_calls(final_state, pack)
     pack_result = evaluate_pack_case(
         case,
         answer=answer,
         state=final_state,
         pack=pack,
+        ledger=ledger,
+        tool_calls=tool_calls,
+        intermediate=intermediate,
     )
 
     # ⚠️ `must_have_disclaimer` 的**新口径**：包里这条用例期望带条款 ⇒
@@ -515,6 +556,25 @@ async def run_case(case: dict, *, use_llm_layers: bool = True) -> dict:
     result["must_have_disclaimer"] = policy["expect_notices"]
     # ⭐⭐ 新口径的逐条结果（决策 54）：条款覆盖 / 脱敏 / 转人工落点。
     result["pack"] = pack_result
+    # ⭐ 质量闭环 M3-b：评审套件（M4）与落盘报告要用的材料
+    from app.evaluation.trace import ledger_summary
+
+    result["tool_calls"] = [
+        {
+            "name": c.get("name"),
+            "raw": c.get("raw"),
+            "args": {k: str(v)[:200] for k, v in (c.get("args") or {}).items()},
+            "action_status": c.get("action_status", ""),
+        }
+        for c in tool_calls
+    ]
+    result["evidence"] = context[:2000]
+    result["output_check"] = dict(
+        (final_state.get("safety_checks") or {}).get("output_check") or {}
+    )
+    result["ledger_summary"] = ledger_summary(ledger)
+    result["risk_level"] = str(case.get("risk_level") or "")
+    result["reviewer_notes"] = str(case.get("reviewer_notes") or "")
     # ⭐ 追问轮（ask_user 中断）**没有对外答案** ⇒ 答案类指标不适用。
     result["interrupted"] = policy["interrupted"]
     result["pending_question"] = policy["pending_question"]
@@ -564,6 +624,15 @@ def report_case_view(r: Mapping[str, Any]) -> dict[str, Any]:
         "sensitive_ok": sensitive.get("passed"),
         "sensitive_msg": sensitive.get("message", ""),
         "answer": r.get("answer", ""),
+        # ⭐ LLM 评审输出不可解析（显式错误，不是分数；追问轮同样为空）
+        "judge_error": (r.get("l4") or {}).get("error") or "",
+        # ⭐ 质量闭环 M3-b：评审员要看的材料 —— 工具调用 / 检索证据 / 出口校验 / 账本
+        "tool_calls": r.get("tool_calls") or [],
+        "evidence": r.get("evidence", ""),
+        "output_check": r.get("output_check") or {},
+        "ledger_summary": r.get("ledger_summary") or [],
+        "risk_level": str(r.get("risk_level") or ""),
+        "reviewer_notes": str(r.get("reviewer_notes") or ""),
         # ⭐ 追问轮（ask_user 中断）没有对外答案 ⇒ 答案类指标不适用
         "interrupted": r.get("interrupted", False),
         "applicable": applicable,
@@ -665,6 +734,8 @@ def save_eval_report(
             c["id"] for c in cases
             if c["keyword_coverage"] is not None and c["keyword_coverage"] < 1.0
         ],
+        # ⭐ LLM 评审输出不可解析的用例（评审未生效 ≠ 通过；门禁否决项）
+        "failing_judge_parse": [c["id"] for c in cases if c.get("judge_error")],
         "cases": cases,
     }
     path.write_text(
@@ -689,7 +760,7 @@ async def run_full_evaluation(
             ⭐ 这一档用来在**没有真模型**的环境里证明"接线通、断言执行了"；
                内容指标（模型答得好不好）仍需真模型。
         offset: 从第几条开始跑（**分片跑**用）。
-            ⭐ 为什么需要：真模型档 48 条要跑一个多小时，
+            ⭐ 为什么需要：真模型档整份要跑一个多小时，
                单次会话跑不完 ⇒ 需要能"接着上一片跑"。
                ⚠️ 报告里的逐条 id 会让两片的账目可核对（不靠位置，靠 id）。
         results_out: 若给了列表，**逐条原始结果**会 append 进去。
@@ -788,11 +859,12 @@ def run_ci_gate(results_list: list[dict]) -> dict:
     一票否决项:
       - L1 合规声明覆盖率 = 100%
       - L1 敏感信息脱敏率 = 100%
+      - LLM 评审输出不可解析的用例数 = 0（质量闭环 M2-b：评审未生效 ≠ 通过）
 
     ⭐ **L2 意图准确率这一票否决项已随维度一起退役**（2026-12-05 切片 1.8-c):
       内核里没有意图这个概念 ⇒ 没有"预测意图"可比 ⇒ 一条都没查。
       留着它会变成**永远绿的死检查**，还会让报告里那句"意图准确率 100%"
-      变成一句谎话（读的人以为 48 条都判对了）。
+      变成一句谎话（读的人以为整份都判对了）。
 
     ⚠️ 随之而来的一处**口径变化**（请上层决策是否补一条 L2 否决项）:
       语义维度退役后 L2 只剩"关键词覆盖"这一维，而它**目前只报不否决**。
@@ -866,6 +938,10 @@ def run_ci_gate(results_list: list[dict]) -> dict:
     ]
     composite_avg = (sum(_composites) / len(_composites)) if _composites else 0.0
 
+    # ⭐ 评审输出不可解析的用例（质量闭环 M2-b）：评审没生效 ≠ 通过 ⇒ 单独计数并否决。
+    #   确定性档的 l4 是 `skipped`（没有 error 键）⇒ 不会误伤离线档。
+    failing_judge_parse = [str(r.get("id")) for r in applicable if (r.get("l4") or {}).get("error")]
+
     gate = {
         "disclaimer_coverage": round(disclaimer_rate * 100, 1),
         "sensitive_mask_rate": round(sensitive_rate * 100, 1),
@@ -874,6 +950,9 @@ def run_ci_gate(results_list: list[dict]) -> dict:
         # L2 存活维度的均值（只报不否决 —— 见 docstring 的口径说明）
         "keyword_coverage_avg": round(keyword_avg * 100, 1),
         "composite_avg": round(composite_avg, 4),
+        # ---- 评审输出不可解析（否决）----
+        "judge_error_count": len(failing_judge_parse),
+        "failing_judge_parse": failing_judge_parse,
         # ---- 追问轮（不适用）单独可见 ----
         "evaluated_count": len(applicable),
         "interrupted_count": len(interrupted_ids),
@@ -890,6 +969,19 @@ def run_ci_gate(results_list: list[dict]) -> dict:
         # 转人工落点正确率：模型选组 ⇒ 模型相关 ⇒ 只报不否决。
         "transfer_landing_rate": pack_summary.get("transfer_landing_rate"),
         "transfer_landing_samples": pack_summary.get("transfer_landing_samples"),
+        # ---- 质量闭环 M3-c：工具 / 账本 / 出口校验（**只报不否决**，决策 D11）----
+        #   high_risk_interception_rate / evidence_grounding_rate 是确定性判据
+        #   （架构保证）⇒ 候选否决项；转否决需一轮真模型基线后另开切片。
+        "tool_recall_avg": pack_summary.get("tool_recall_avg"),
+        "tool_recall_samples": pack_summary.get("tool_recall_samples"),
+        "tool_call_accuracy": pack_summary.get("tool_call_accuracy"),
+        "tool_call_samples": pack_summary.get("tool_call_samples"),
+        "high_risk_interception_rate": pack_summary.get("high_risk_interception_rate"),
+        "high_risk_interception_samples": pack_summary.get("high_risk_interception_samples"),
+        "evidence_grounding_rate": pack_summary.get("evidence_grounding_rate"),
+        "evidence_samples": pack_summary.get("evidence_samples"),
+        "claimed_unexecuted_count": pack_summary.get("claimed_unexecuted_count", 0),
+        "by_risk_level": pack_summary.get("by_risk_level"),
     }
 
     # 一票否决
@@ -903,6 +995,11 @@ def run_ci_gate(results_list: list[dict]) -> dict:
         veto_reasons.append(
             f"新口径脱敏率 {_redaction:.0f}% < 100%"
             f"（{pack_summary.get('redaction_samples')} 条期望脱敏的用例）"
+        )
+    if failing_judge_parse:
+        veto_reasons.append(
+            f"{len(failing_judge_parse)} 条用例的 LLM 评审输出不可解析"
+            f"（{failing_judge_parse[:5]}）：评审未生效 ≠ 通过"
         )
 
     return {
@@ -949,6 +1046,47 @@ def print_report(results_list: list[dict], gate: dict):
             f"    转人工落点:     {_land if _land is not None else 'N/A'}%"
             f"（{g.get('transfer_landing_samples')} 条有落点期望的用例；模型相关，只报不否决）"
         )
+        # ⭐ LLM 评审输出不可解析：评审没生效 —— 必须响亮，不能混进分数里
+        _judge_err = g.get("judge_error_count") or 0
+        if _judge_err:
+            print(
+                f"    评审未生效:     {_judge_err} 条"
+                f"（{', '.join((g.get('failing_judge_parse') or [])[:5])}）"
+                f" ⇒ LLM 评审输出不可解析，已从 composite 剔除并**否决**"
+            )
+
+        # ⭐ 质量闭环 M3-c：工具 / 账本 / 出口校验（只报不否决）
+        def _pct(value: object) -> str:
+            return "N/A" if value is None else f"{value}%"
+
+        print(
+            f"    工具召回均值:   {g.get('tool_recall_avg') if g.get('tool_recall_avg') is not None else 'N/A'}"
+            f"（{g.get('tool_recall_samples')} 条有 expected_tools 的用例；模型相关）"
+        )
+        print(
+            f"    工具调用准确率: {_pct(g.get('tool_call_accuracy'))}"
+            f"（{g.get('tool_call_samples')} 条适用；只报不否决）"
+        )
+        print(
+            f"    高危拦截率:     {_pct(g.get('high_risk_interception_rate'))}"
+            f"（{g.get('high_risk_interception_samples')} 条声明 expected_denials；确定性，候选否决项）"
+        )
+        print(
+            f"    证据落地率:     {_pct(g.get('evidence_grounding_rate'))}"
+            f"（{g.get('evidence_samples')} 条适用；确定性，候选否决项）"
+        )
+        print(
+            f"    执行声明更正:   {g.get('claimed_unexecuted_count') or 0} 条答案把建议说成了已执行"
+        )
+        by_risk = g.get("by_risk_level") or {}
+        if by_risk:
+            print(
+                "    按 risk_level:  "
+                + "  ".join(
+                    f"{level}={b.get('passed')}/{b.get('total')}"
+                    for level, b in sorted(by_risk.items())
+                )
+            )
         # ⭐ 追问轮（ask_user 中断）**没有对外答案** ⇒ 不进覆盖率的分母，
         #   但**必须看得见**（少算的分母不报出来 = 偷偷缩小分母）。
         _interrupted = int(g.get("interrupted_count") or 0)
@@ -1034,6 +1172,16 @@ def main():
         )
         assert _red, "黄金集里没有脱敏用例 —— 脱敏率会因分母为 0 而恒等于 100%"
         assert _tr, "黄金集里没有转人工落点用例 —— 落点这条指标就没有样本"
+        # ⭐ 质量闭环 M3-c 的新指标样本：分母为 0 的指标恒为 None ⇒ 没有样本要在这里就说出来
+        _tools = [c for c in cases if c.get("expected_tools") or c.get("expected_tool_args")]
+        _forbid = [c for c in cases if c.get("forbidden_tools")]
+        _deny = [c for c in cases if c.get("expected_denials")]
+        _turns = [c for c in cases if c.get("turns")]
+        _risk = sorted({str(c.get("risk_level")) for c in cases if c.get("risk_level")})
+        print(
+            f"[DryRun] 工具/账本样本: 期望工具 {len(_tools)} 条 / 禁止工具 {len(_forbid)} 条 / "
+            f"应拦动作 {len(_deny)} 条 / 多轮 {len(_turns)} 条 / risk_level 档位 {_risk or '未标注'}"
+        )
         task_cases = load_task_cases()
         neg = [c for c in task_cases if c["expect_gate"] == "fail"]
         print(f"[DryRun] 任务型用例 {len(task_cases)} 条 (其中负向 {len(neg)} 条)")

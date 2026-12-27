@@ -711,7 +711,13 @@ def mcp_tools_to_langchain(
                这与 P0 修掉的"工具内部 except 掉异常"是同一类谎报的第三种
                形态 —— 异常被吞成文本、失败被吞成成功、现在又来了"失败被
                渲染成成功文本"。所以判断必须在**渲染之前**。
+            ⭐ 先把结论交给侧车（质量闭环 M1-b）: 内核工具节点要拿 status 判
+               「答案有没有把建议说成已执行」。必须在 FAILED 抛错**之前**记 ——
+               失败也是一种状态, 出口校验要知道。
             """
+            from app.agent.actions.outcome_scope import record_outcome
+
+            record_outcome(outcome)
             if outcome.status == "FAILED":
                 raise RuntimeError(outcome.error or outcome.reason)
             return render_outcome(outcome)

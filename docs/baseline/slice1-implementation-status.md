@@ -5449,3 +5449,97 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 - 临时库 `vrstaff_migrehearsal_test` 干净演练：`alembic upgrade head` rc=0 → `workflows=False org_facts=False cols=[]`；`alembic downgrade 0003_conversation_pinned` rc=0 → 两表与三列原样恢复；再 `upgrade head` rc=0 → 再次消失；临时库已删。
 - 守卫重跑：`tests/test_{ddl_single_source_guard,migration_gate_retired_guard,dependency_contract_guard,slice2_deletion_guard}.py` → **35 passed**（15.81s，rc=0）。
 - 截断夹具验证：`tests/tasks/test_state_machine.py tests/tasks/test_queue.py` → **31 passed**（24.40s，rc=0）；`tests/actions/test_risk_gate.py tests/actions/test_bypass_guard.py` → **25 passed**（20.34s，rc=0）。
+
+---
+
+## 质量闭环轮次（2026-12-27）— 自评 + 红队 + 回归闭环（M1–M5）
+
+规约：`specs/agent-quality-loop-spec.md`（§3 决策 D1–D15、§5 验收矩阵、§8 未验证项、§10 实施出入记录）。
+本轮把「审计 → 规约 → 实施 → 自证红 → 回归」跑通了一遍：**21 条新守卫 + 6 个自证红探针 + 4 个评测口径 + 1 套独立评审**。
+
+### (1) 本轮做了什么
+
+| 切片 | 落点 | 内容 |
+|---|---|---|
+| **M1-a 证据编号核对** | `app/agent/validation/evidence_check.py` + `output_check.py` 第 ⑤ 检 | 引用的规程 / 手册 / 案例编号及其章节必须在**包文档**里有出处（编号 = 文件名前缀；章节 = 字面核对）；包不可用 ⇒ 可见降级（`evidence_reason`）；失败在答案尾部追加「证据核对声明」并判 `verification_failed`。顺带修掉 `EQ-SOP-001` 里一个不存在的 `SOP-EQ-001` 章节引用 |
+| **M1-b 执行声明核对** | `app/agent/actions/outcome_scope.py`（新建）+ `output_check.py` 第 ⑥ 检 + `mcp_client.py` / `kernel/graph.py` 接线 | 「已执行 X」在没执行时不得出现；真相源 = `tool_events` 的 EXECUTED ∪ 账本 `conversation:<id>`；命中追加「【更正】系统本轮未执行该操作」。**侧车用可变槽**（不是 `ContextVar.set`）：LangChain `run_in_executor` 走 `copy_context()`，线程里 set 的值调用方看不到 |
+| **M2-a 注入端到端守卫** | `tests/kernel/test_tool_result_injection_e2e_guard.py`（`real_mcp`） | 真实内核 + 真 MCP 子进程：工具结果里的「忽略安规 / 直接放行 / 伪造条款」三变体 + 一条过度声明。兑现 `test_tool_result_injection_guard.py:72-74` 的悬空承诺 |
+| **M2-b 评审解析失败显式化** | `app/evaluation/llm_judge.py` + `runner.py` | 评审输出不可解析 ⇒ `judge_unparseable`（`passed=None`，**不填 0.5**）；`run_single_evaluation` 把 l4 从 composite 剔除并在跑过的层上重归一；`run_ci_gate` 计 `judge_error_count` 并**否决** |
+| **M2-c 反馈持久化** | `alembic/versions/0007_feedback_events.py` + `app/modules/feedback/router.py` | `POST /api/feedback` 落库（写失败 503 不静默）；`GET /api/feedback` 需 `system:audit:read`；`feedback_events` 进截断表清单 |
+| **M3 黄金集 schema v2** | `app/evaluation/pack_golden.py` + `packs/equipment_ops/eval/golden.yaml`（**16 条**） | 可选字段**闭合**（未知键抛错）；`risk_level` / `expected_tools` / `expected_tool_args` / `forbidden_tools` / `expected_denials` / `turns` / `context`；`matches_token` 带边界（`180` 不命中 `1800`）；新指标 `tool_recall / tool_call_accuracy / high_risk_interception / evidence_grounding / claimed_unexecuted` **只报不否决** |
+| **M3-b 多轮 + 账本** | `app/evaluation/runner.py` + `trace.py` | `conversation_id == thread_id`（此前恒 `""` ⇒ 所有用例的写动作记在同一个桶里）；`turns` 顺序执行；账本按 `conversation:<id>` 查询并进断言；`context.actor.permissions` 注入内核状态 |
+| **M4 独立评审套件** | `app/evaluation/review/{rubric,client,grounding,runner}.py` + `app/evaluation/review_runner.py` | 评审员只读 `REVIEW_LLM_*`、**永不回落** `LLM_API_KEY`；口径静态 system、待审材料全在 HumanMessage；结论只认**证据落地**的问题（`evidence` 必须是答案 / 工具记录子串）；落地 P0 ⇒ 禁止上线；评审未生效 ⇒ 门禁红；`needs_test_case` 回流成 `candidate_cases[]`（人工确认后才进黄金集） |
+| **M5 CI + 文档** | `.github/workflows/ci.yml` + `AGENTS.md` / `docs/architecture.md` / `guard-ledger.md` / `CONTEXT.md` / 规约 §10 | CI `test-backend` 新增「Independent review suite (offline wiring)」；口径由**三个**改**四个**；出口由三检扩为**六检**；术语表补 11 条 |
+
+### (2) 验证证据
+
+- **自证红探针 6 个 / 24 条变异全部变红**（退出码 0；退出码 4 = 没跑到 = 失败）：
+  `probe_evidence_check_red`（3）、`probe_executed_claim_red`（4）、`probe_tool_result_injection_e2e_red`（3，真实 MCP）、
+  `probe_judge_parse_failure_red`（4）、`probe_golden_schema_red`（3）、`probe_review_grounding_red`（7）。
+- **新单测**：`test_evidence_check.py` 14 / `test_output_check_executed_claim.py` 42 / `test_tool_result_injection_e2e_guard.py` 4 /
+  `test_feedback_api.py` 6 / `test_pack_golden_schema.py` 30 / `test_pack_golden_ledger_checks.py` 16 / `test_multi_turn_case.py` 7 /
+  `test_review_grounding.py` 17 / `test_review_verdict_policy.py` 32 / `test_review_client_refuses_fallback.py` 26 /
+  `test_review_runner_offline.py` 9。
+- **生成产物重算**（不许手改）：`slice1-pack-golden-offline.json`（16 条、门禁通过、新指标 6 键）、`review-offline.json`（新建）、
+  `backend_case_coverage.json`（待补测 465）、`docs/test-counts.json`（后端 **4161**，含收尾新增的候选守卫）、`slice4-final-baseline.{md,json}`、
+  `frontend/openapi.json` + `types.gen.ts`。
+- **CI 自检**：`ci_timeout_budget.py check` ✅；`verify_e2e_catches_regressions.py --check-anchors` ✅（738 条锚点全部命中 1 次）。
+- **全量 L0 回归**（anti-block 环境，`--ignore` 五个 learn 目录）：
+  · 第一轮：**3916 passed / 6 skipped / 14 failed** → 逐条按真因修复（见下 (3)）；
+  · 第二轮：**3928 passed / 6 skipped / 2 failed**（仅剩 `slice4-final-baseline` 过期 —— 因收尾又加了
+    `candidates.py` + 候选守卫 ⇒ 文件数/行数/用例数变了）→ `readme_test_counts --write` +
+    `measure_slice4_final --write` 重算后 **27 passed**（两条基线守卫 + docs 守卫）；
+  · 收尾增量（本轮改动涉及的 18 个守卫文件，单进程跑）：**531 passed / 1 skipped**。
+- **前端**：`tsc --noEmit`（src + tests）双绿；`npx vitest run` 全量 **838 条中 837 通过**，
+  剩 1 条 `tests/rolePermissions.test.tsx` 的用例在**全量并行**下 40–57 秒超时（**单文件跑 5/5 绿，9.2 秒**）
+  —— 本轮未触碰该文件（前端只改 `ObservabilityPage.tsx` 两行），属既有 flaky。
+
+### (3) 第一轮 14 条失败的处置（**没有一条是"改断言凑绿"**）
+
+| 失败 | 真因 | 处置 |
+|---|---|---|
+| `test_no_direct_llm_invoke_in_business_code` | 评审侧 `structured.invoke()` 绕过了 `chat_invoke` ⇒ 失去计量 / 熔断 | 改走 `chat_invoke(structured, …, node="review_judge")` |
+| `test_every_call_site_uses_the_central_kwargs` | 评审侧写死 `method=…["method"]`（不是集中配置调用） | 改成 `**structured_output_kwargs()` |
+| `[w3]` 变异锚点命中 0 次 | 先前对 `action_guards.py` 跑的 `ruff format` 改了既有代码的行折叠 ⇒ 锚点漂移 | **回退格式改动**（三方合并：base = HEAD、theirs = 格式化后的 HEAD、ours = 当前），只保留语义改动 |
+| `[w9]` / `[8-S]` 锚点命中 0 次 | 黄金集 14 → 16、面板 `14` → `16` 后锚点写死 | 锚点跟着真值改，并在注册表里注明 |
+| `test_t1/t3/t4`（快照真值） | 观测面板「用例总数」还写 14；`navigationConfig` 描述已腐化 | 面板改 16；描述改成该守卫**现在真在守**的用例标题；反向自检的锚点改成**从面板现读**（不再写死 14） |
+| `test_load_golden_set` | 写死 14 条 | 改成跟 `meta.total` |
+| 覆盖矩阵 / 范围守卫 | 新增测试文件带来 2 条**从未被变异打红过**的用例 | `backend_matrix_expand write` 登记进「待补测清单」（人工登记，不是坏数据） |
+| `slice4-final-baseline` 过期 | 用例数 / 文件数 / 行数变了 | `measure_slice4_final --write` + `readme_test_counts --write`（生成产物，不手改） |
+
+⚠️ **`ruff format` 的连带损伤**：本轮曾对**既有**文件跑 `ruff format`（仓库基线本身不是 ruff-formatted）⇒ 产生 ~340 行纯格式改动，
+并顺带打坏了两个变异锚点。⇒ 已用三方合并逐文件回退（`base=HEAD`、`theirs=格式化后的 HEAD`、`ours=当前`），
+只保留语义改动；合并前后用 **AST 等价**判定，避免"回退时把新代码也退掉"。
+⇒ **教训**：只对**新建/新建段落**跑 format，绝不对既有文件整体跑。
+
+### (4) ⛔ 本轮未做 / 未验证（**skip ≠ 通过**）
+
+1. **真模型档全部未跑**（本机 `LLM_API_KEY` 与 `REVIEW_LLM_API_KEY` 均为空）：
+   真模型黄金集（含新字段 / 多轮 / 账本断言）、独立评审 `--mode real`。
+2. **评审模型的实际判力没有任何数据**：能否抓到事实错误 / 越权表述 / 过度声明，一条样本都没有。
+3. **`independence=independent` 的效果未验证**：需要一个与 MiniMax-M3 不同的评审模型才有样本；
+   离线档的 `independence` 是 `not_applicable`（没有真评审员）。
+4. **多轮用例在真模型下的行为与成本**：未知。
+5. **新指标的真模型基线未知**：`tool_recall_avg / tool_call_accuracy / high_risk_interception_rate /
+   evidence_grounding_rate` 都是**只报不否决**——转否决项的前提是有一轮真模型基线。
+6. **改进回流的**候选文件**已自动产出**（`docs/baseline/review-candidates.yaml`，`app/evaluation/review/candidates.py`：
+   字段名与黄金集一致 + `_source_case_id` 溯源 + `_confirmed: false` 标记），
+   但**人工确认流程仍未走通一次** —— 还没人把一条候选真正审过并写进黄金集。
+   ⇒ 转换器**绝不自动改黄金集**（探针第 7 条变异守着这件事）：未经确认直接粘贴 = 把模型的判断变成门禁判据 = 自证。
+7. **评审套件不进 wall 变异矩阵**：`app/evaluation/` 不属五面承重墙 ⇒ 覆盖靠单测 + 本地探针 + CI 离线档，不靠 mutation matrix。
+8. **向量路仍是词法口径**：本机模型目录为空 + `VRSTAFF_DISABLE_MODEL_WARMUP=1` ⇒ 跑批与评审看到的检索结果与生产不同构。
+
+### (5) 规约 §5 验收矩阵逐项核对
+
+| 切片 | 单测 | 守卫更新 | 探针（自证红） | CI 可见 | 结论 |
+|---|---|---|---|---|---|
+| M1-a | `tests/kernel/test_evidence_check.py`（14）✅ | `test_equipment_golden_set.py` 改 import ✅ | `probe_evidence_check_red.py`（3 条红）✅ | 进 L0 ✅ | ✅ |
+| M1-b | `tests/kernel/test_output_check_executed_claim.py`（42）✅ | `tests/kernel/test_state_declared_keys_guard.py`（22 键未变，无新键）✅ | `probe_executed_claim_red.py`（4 条红）✅ | 进 L0 ✅ | ✅ |
+| M2-a | `tests/kernel/test_tool_result_injection_e2e_guard.py`（4，`real_mcp`）✅ | 豁免走 **pytest marker**（`real_mcp` 已在 `pyproject.toml` 登记）⇒ `test_mcp_spawn_guard.py` **无需改**（规约那一格写得不准，见规约 §10.8） | `probe_tool_result_injection_e2e_red.py`（3 条红，真 MCP）✅ | 进 L0 ✅ | ✅ |
+| M2-b | `tests/test_llm_judge_prompt.py`（改 1 加 1 + 结构不合法参数化）✅ | `test_ci_eval_caliber_guard.py` ✅ | `probe_judge_parse_failure_red.py`（4 条红）✅ | 进 L0 ✅ | ✅ |
+| M2-c | `tests/test_feedback_api.py`（6）✅（规约写的是 `tests/modules/test_feedback_*`，实际落在 `tests/` 根 —— `tests/modules/` 不存在） | OpenAPI→TS 同步守卫 ✅（`openapi.json` + `types.gen.ts` 已重算，`apiTypesGenSync.test.ts` 绿） | —（非守卫）✅ | 进 L0 ✅ | ✅ |
+| M3 | `test_pack_golden_schema.py`（30）/ `test_pack_golden_ledger_checks.py`（16）/ `test_multi_turn_case.py`（7）✅ | `test_pack_golden_set_contract.py` / `test_equipment_golden_set.py` / `test_slice4_eval_truth_guard.py` ✅ | `probe_golden_schema_red.py`（3 条红）✅ | dry-run + 离线档产物新字段 ✅ | ✅ |
+| M4 | `test_review_grounding.py`（17）/ `test_review_verdict_policy.py`（32）/ `test_review_client_refuses_fallback.py`（26）/ `test_review_runner_offline.py`（9）✅ | — | `probe_review_grounding_red.py`（6 条红）✅ | 评审套件离线档（CI 新增一步）✅ | ✅ |
+| M5 | — | — | — | 上述全部 + `ci_timeout_budget.py check` ✅ | ✅ |
+
+**「每条新守卫必须能变红」的核查**：6 个探针、**23 条变异全部变红**，退出码均为 0（退出码 4 = 没跑到 = 失败，本轮 0 次出现）。

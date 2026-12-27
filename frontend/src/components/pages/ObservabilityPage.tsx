@@ -349,7 +349,7 @@ export const GOLDEN_SNAPSHOT = {
   metrics: [
     // ⭐ `key` 是**稳定语义键** —— 断言靠它定位, 不靠中文文案
     //   (AGENTS.md: 不写死业务文案)。改 label 不会让守卫假红。
-    { key: 'total', label: '用例总数', value: '14' },
+    { key: 'total', label: '用例总数', value: '16' },
     { key: 'threshold', label: '意图门禁', value: '≥95% (只算非对抗档)' },
   ],
   cases: [
@@ -420,7 +420,7 @@ export const GUARD_SNAPSHOT = [
   'PASS  tokenContrast.test.ts      --brand-text 在各表面 ≥ 4.5:1',
   'PASS  tokensGenSync.test.ts      生成物的每个值与 tokens.css 逐字一致 (不陈旧)',
   'PASS  viewsRegistry.test.ts      恰好覆盖现有 35 个页面',
-  'PASS  navigationConfig.test.ts   35 个现有页面每个恰好出现一次，没有死入口',
+  'PASS  navigationConfig.test.ts   所有页面只属于一个业务域，域内没有重复入口',
   'PASS  themeToggle.test.tsx       顶栏不再有主题切换钮 —— 单主题 (SPEC §4.2)',
   'PASS  demoBadgeGuard.test.tsx    渲染出可断言的角标 (data-testid)',
   'PASS  notificationBell.test.tsx  点击铃铛打开通知抽屉，不改变页面 URL',

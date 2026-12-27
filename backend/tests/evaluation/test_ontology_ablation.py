@@ -17,11 +17,9 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]

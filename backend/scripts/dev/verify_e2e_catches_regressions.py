@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -117,7 +118,13 @@ def _run(
     env["PYTHONUTF8"] = "1"
     # ⭐ 批次 7-Y: 让 pytest 能 import 到「落精确 nodeid」的插件, 并告诉它
     #   把名单写到哪。⚠️ PYTHONPATH 只**追加**（不覆盖）⇒ 外部环境不受影响。
-    probe_path = Path(os.environ.get("TEMP") or ".") / f"vrstaff_case_probe_{os.getpid()}.json"
+    # ⚠️⚠️ 2026-12-27: 落盘目录**不能**只看 `os.environ["TEMP"]` ——
+    #   macOS 上没有 TEMP 变量（只有 TMPDIR）⇒ 探针名单会落到 **cwd**
+    #   ⇒ 每次跑完在仓库里留一个 `vrstaff_case_probe_<pid>.json` 残留
+    #   （本轮就留了 3 个）。⇒ 改用 `tempfile.gettempdir()`（跨平台正确），
+    #   并保留 TEMP 优先（Windows 习惯）。
+    _probe_dir = Path(os.environ.get("TEMP") or os.environ.get("TMPDIR") or tempfile.gettempdir())
+    probe_path = _probe_dir / f"vrstaff_case_probe_{os.getpid()}.json"
     env["VRSTAFF_CASE_PROBE_OUT"] = str(probe_path)
     env["PYTHONPATH"] = os.pathsep.join(
         [str(CASE_PROBE_DIR), env.get("PYTHONPATH", "")]
@@ -5073,7 +5080,9 @@ def main() -> int:
         (
             "[w9] 文档数字守卫：AGENTS.md 的黄金集条数与包黄金集不符",
             BACKEND_ROOT.parent / "AGENTS.md",
-            r"14(?= 条（`eval/golden\.yaml`）)",
+            # ⚠️ 2026-12-27 质量闭环 M3：包黄金集 v2 为 16 条；锚点不再要求紧跟右括号
+            #   （那一行现在带着 v2 字段说明）。
+            r"16(?= 条（`eval/golden\.yaml`)",
             r"9",
             ["tests/test_slice4_docs_guard.py"],
         ),
@@ -7520,7 +7529,8 @@ def _now() -> datetime:
             #     两条是独立实现, 互不顶替。
             r"[8-S] 快照里的用例总数与金标集真值脱节(面板在拿过期数字当现状)",
             BACKEND_ROOT.parent / "frontend" / "src" / "components" / "pages" / "ObservabilityPage.tsx",
-            r"label: '用例总数', value: '14'",
+            # ⚠️ 2026-12-27 质量闭环 M3：包黄金集 v2 为 16 条（锚点跟着面板与真值走）。
+            r"label: '用例总数', value: '16'",
             "label: '用例总数', value: '47'",
             [
                 "tests/test_observability_snapshot_truth.py",

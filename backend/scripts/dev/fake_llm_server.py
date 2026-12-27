@@ -36,10 +36,11 @@
 import json
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 #: 假 LLM 自报身份。langchain-openai 会打 /v1/models 之外的路径,
 #: 这里保持字段形状与真实端点一致即可, 不需要真模型。
@@ -176,8 +177,10 @@ class ScriptedTextReply:
 
     #: 出现在 **system 提示词**里的特征串（用它识别"这条请求是干什么的"）
     marker: str
-    #: 直接回的正文 —— 必须是调用方期待的**原文格式**（这里是抽取 JSON）
-    text: str
+    #: 直接回的正文 —— 必须是调用方期待的**原文格式**（这里是抽取 JSON）。
+    #: 也可以给一个 `(body) -> str` 的函数：按**本次请求**现算正文（质量闭环 M4：
+    #: 评审离线档要从真实的待审回答里截一段当"落地证据"，静态串做不到）。
+    text: str | Callable[[dict], str]
 
 
 def _extraction_marker() -> str:
@@ -737,7 +740,7 @@ def _derive_reply(body: dict, text_replies: list[ScriptedTextReply] | None = Non
     """
     rule = _match_text_reply(body, text_replies)
     if rule is not None:
-        return rule.text
+        return rule.text(body) if callable(rule.text) else rule.text
     for msg in reversed(body.get("messages") or []):
         if msg.get("role") == "user":
             content = msg.get("content")
@@ -1006,18 +1009,24 @@ class FakeLLMServer:
         self._text_replies = (
             text_replies if text_replies is not None else default_text_replies()
         )
-        self._handler = type(
-            "_BoundHandler",
-            (_Handler,),
-            {
-                "scripts": self._scripts,
-                "text_replies": self._text_replies,
-                "calls": [],
-                "last_body": {},
-                # ⭐ 统计(默认空 dict —— 每个 server 实例一份, 不共享)
-                "stats": {},
-                "stats_path": stats_path,
-            },
+        # ⭐ `type(name, bases, dict)` 在类型检查器眼里只是裸 `type` ⇒ 显式标注成
+        #   `type[_Handler]`，否则下面的 `.calls` / `.stats` 属性访问在 mypy 下报错
+        #   （这个脚本此前只被测试 import，mypy 不跟；评审套件离线档从 app/ 延迟 import 它之后才暴露）。
+        self._handler: type[_Handler] = cast(
+            "type[_Handler]",
+            type(
+                "_BoundHandler",
+                (_Handler,),
+                {
+                    "scripts": self._scripts,
+                    "text_replies": self._text_replies,
+                    "calls": [],
+                    "last_body": {},
+                    # ⭐ 统计(默认空 dict —— 每个 server 实例一份, 不共享)
+                    "stats": {},
+                    "stats_path": stats_path,
+                },
+            ),
         )
         self._httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler)
         self._thread = threading.Thread(

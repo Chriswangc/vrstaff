@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import yaml
 
 
 def test_run_single_evaluation_calls_all_layers(monkeypatch):
@@ -178,14 +179,20 @@ def test_main_dry_run(capsys):
 
 
 def test_load_golden_set():
-    """load_golden_set 读的是**包声明的那份 yaml**（规约决策 53）。"""
+    """load_golden_set 读的是**包声明的那份 yaml**（规约决策 53）。
+
+    ⚠️ 条数跟包里的 `meta.total`，不写死 —— 黄金集 v2 起是 16 条（质量闭环 M3 加了 2 条）。
+    """
     from app.evaluation import runner
     from app.packs.loader import assert_valid_pack, load_pack
 
     repo_root = Path(__file__).resolve().parents[2]
     pack = assert_valid_pack(load_pack(str(repo_root / "packs" / "equipment_ops")))
     out = runner.load_golden_set(pack)
-    assert len(out) == 14
+    declared = yaml.safe_load(
+        (repo_root / "packs" / "equipment_ops" / "eval" / "golden.yaml").read_text(encoding="utf-8")
+    )
+    assert len(out) == declared["meta"]["total"] == 16
     assert out[0]["id"] == "EQ-G-001"
 
 

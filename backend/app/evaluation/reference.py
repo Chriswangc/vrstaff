@@ -88,11 +88,16 @@ def evaluate_keyword_coverage(answer: str, must_include: list[str]) -> float:
 
     返回:
         覆盖率 (0-1)
+
+    ⭐ 判据 = `pack_golden.matches_token`（质量闭环 M3-d 起带边界）：
+       与包黄金集的 must_include 是**同一份**实现，不自己写裸子串。
     """
+    from app.evaluation.pack_golden import matches_token
+
     if not must_include:
         return 1.0
 
-    covered = sum(1 for kw in must_include if kw.lower() in answer.lower())
+    covered = sum(1 for kw in must_include if matches_token(answer, kw))
     return covered / len(must_include)
 
 

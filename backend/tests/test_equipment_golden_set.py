@@ -13,11 +13,9 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
@@ -46,11 +44,10 @@ def _pack():
 
 
 def _doc_texts() -> dict[str, str]:
-    docs: dict[str, str] = {}
-    for path in sorted((PACK_DIR / "knowledge").glob("*.md")):
-        code = path.name.split("_", 1)[0]
-        docs[code] = path.read_text(encoding="utf-8")
-    return docs
+    """文档编号 → 正文。⭐ 与运行时出口校验**同一份来源**（`evidence_check.known_evidence`）。"""
+    from app.agent.validation.evidence_check import known_evidence
+
+    return known_evidence(_pack())
 
 
 def test_pack_declares_golden_set_and_loader_reads_it() -> None:
@@ -99,25 +96,14 @@ def test_notice_ids_and_transfer_groups_exist_in_pack() -> None:
 
 
 def _evidence_grounded(ev: str, docs: dict[str, str]) -> tuple[bool, str]:
-    """证据编号 `EQ-XXX §1.2` / `EQ-CASE-006 案例一` 是否有出处。"""
-    parts = ev.split()
-    code = parts[0]
-    if code not in docs:
-        return False, f"{code} 不是包内文档编号"
-    text = docs[code]
-    if len(parts) == 1:
-        return True, ""
-    tail = parts[1]
-    if tail.startswith("§"):
-        section = tail.lstrip("§")
-        heading = re.search(rf"(?m)^#{{2,}}\s*{re.escape(section)}(?:\.|\s)", text)
-        clause = re.search(rf"(?m)^{re.escape(section)}(?:\s|$)", text)
-        if heading or clause:
-            return True, ""
-        return False, f"{code} 里找不到章节 {section}"
-    if tail in text:
-        return True, ""
-    return False, f"{code} 里找不到「{tail}」"
+    """证据编号 `EQ-XXX §1.2` / `EQ-CASE-006 案例一` 是否有出处。
+
+    ⭐ 判据只有一份：产品侧 `evidence_check.is_grounded`（运行时出口校验同款）。
+       这里曾经自带一份实现 —— 两份判据迟早漂成「黄金集认为有出处、出口认为没有」。
+    """
+    from app.agent.validation.evidence_check import is_grounded
+
+    return is_grounded(ev, docs)
 
 
 def test_expected_evidence_is_grounded_in_pack_documents() -> None:

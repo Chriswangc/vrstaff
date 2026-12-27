@@ -1344,6 +1344,12 @@
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
+      "file": "tests/actions/test_resume.py",
+      "case": "TestResumeDomainGateFailClosed::test_unresolvable_contract_action_is_denied_not_executed",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 7 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
       "case": "TestTerminalTaskGuard::test_no_resume_after_terminal",
       "file": "tests/actions/test_resume.py",
       "kind": "pending",
@@ -2164,6 +2170,12 @@
       "file": "tests/tasks/test_display_names.py",
       "kind": "pending",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/tasks/test_superagent_patrol_observability_guard.py",
+      "case": "test_patrol_round_wires_reconcile_verifications",
+      "kind": "pending",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "case": "test_absent_role_ids_keeps_roles",
@@ -4166,6 +4178,11 @@
     },
     {
       "file": "tests/actions/test_resume.py",
+      "case": "TestResumeDomainGateFailClosed::test_unresolvable_contract_action_is_denied_not_executed",
+      "reason": "8-AF 登记待补测：本文件 7 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/actions/test_resume.py",
       "case": "TestTerminalTaskGuard::test_no_resume_after_terminal",
       "reason": "8-AF 登记待补测：本文件 6 条用例里，1 条已被实测证明（7X∪8Y 合并证据集），1 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
@@ -4848,6 +4865,11 @@
       "file": "tests/tasks/test_display_names.py",
       "case": "TestGraphTotalNodeCount::test_n6_total_uses_the_same_visibility_predicate",
       "reason": "8-AF 登记待补测：本文件 24 条用例里，17 条已被实测证明（7X∪8Y 合并证据集），12 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
+    },
+    {
+      "file": "tests/tasks/test_superagent_patrol_observability_guard.py",
+      "case": "test_patrol_round_wires_reconcile_verifications",
+      "reason": "8-AF 登记待补测：本文件 6 条用例里，5 条已被实测证明（7X∪8Y 合并证据集），5 条有专属变异登记；这一条至今**没有任何变异打红过** ⇒ 它断言的性质还没有人证明。补测办法：写一条冲着它来的专属变异（挂到这个测试文件）并登记进清单。"
     },
     {
       "file": "tests/test_admin_user_update_semantics.py",

@@ -432,15 +432,107 @@
         "title": "Decision",
         "type": "object"
       },
+      "FeedbackAck": {
+        "description": "POST 的回执：`received=True` 向后兼容旧契约；`id` 是落库行 id（可用来对账）",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "received": {
+            "default": true,
+            "title": "Received",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FeedbackAck",
+        "type": "object"
+      },
+      "FeedbackEvent": {
+        "properties": {
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "rating": {
+            "title": "Rating",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "message_id",
+          "conversation_id",
+          "rating",
+          "comment",
+          "created_at"
+        ],
+        "title": "FeedbackEvent",
+        "type": "object"
+      },
+      "FeedbackPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackEvent"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "FeedbackPage",
+        "type": "object"
+      },
       "FeedbackRequest": {
         "description": "反馈请求",
         "properties": {
           "comment": {
             "default": "",
+            "maxLength": 2000,
             "title": "Comment",
             "type": "string"
           },
+          "conversation_id": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Conversation Id",
+            "type": "string"
+          },
           "message_id": {
+            "maxLength": 200,
+            "minLength": 1,
             "title": "Message Id",
             "type": "string"
           },
@@ -6120,8 +6212,69 @@
       }
     },
     "/api/feedback": {
+      "get": {
+        "description": "反馈列表（triage 入口）：按赞/踩过滤，最新的在前。需要审计读权限。",
+        "operationId": "list_feedback_api_feedback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rating",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(up|down)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rating"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Feedback",
+        "tags": [
+          "feedback"
+        ]
+      },
       "post": {
-        "description": "提交反馈\n\n当前 Demo 版本仅记录日志，不持久化。\n生产环境可存入数据库用于分析。\n\n⚠️ 2026-11-04 (波次三): 此前是全站唯一无鉴权端点 —— 匿名可无限刷日志\n  (噪声注入); 且非法 rating 返回 `200 + received:False`, 前端拿到的是\n  模糊信号。现在: 挂登录依赖; 非法 rating 回 422 (FastAPI 校验语义)。",
+        "description": "提交反馈（落库）。\n\n非法 rating 回 422；落库失败回 503（「没存上」不能说成「收到了」）。",
         "operationId": "submit_feedback_api_feedback_post",
         "requestBody": {
           "content": {
@@ -6137,7 +6290,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackAck"
+                }
               }
             },
             "description": "Successful Response"

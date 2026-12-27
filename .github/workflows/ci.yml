@@ -146,7 +146,8 @@ jobs:
       # ⭐ 答案文本套件 · **结构档**（2026-12-07 切片 4 · 4-4b 改口径）:
       #   真相源 = **领域包** `packs/<id>/eval/golden.yaml`（规约决策 53
       #   「评估集随包走」）—— 不是仓库级 json（那份已在 4-4a 删除）。
-      #   ⚠️ `--dry-run` 只验**结构**（48 条的字段齐不齐、负向用例在不在）
+      #   ⚠️ `--dry-run` 只验**结构**（条数的字段齐不齐、负向用例在不在；
+      #   精确条数跟包里的 `meta.total` ⇒ 质量闭环 M3 后是 16 条）
       #   ⇒ 它**不证明**"包里那份黄金集真的被执行器消费、断言真的执行了"
       #   ⇒ 那半截由**下面的离线档跑批**补上。
       - name: Run Golden Set dry-run (structure only)
@@ -155,7 +156,7 @@ jobs:
           python -m app.evaluation.runner --dry-run
 
       # ⭐ 答案文本套件 · **离线档跑批**（2026-12-07 切片 4 · 4-4b 新增）:
-      #   48 条**真的跑一遍**（假 LLM ⇒ 确定性、秒级、不花钱、不需要真模型）
+      #   整份**真的跑一遍**（假 LLM ⇒ 确定性、秒级、不花钱、不需要真模型）
       #   ⇒ 「包里那份黄金集被执行器消费」在 CI 里**有证据**了,
       #     且**确定性判据**（脱敏率 —— 一票否决那一档）在 CI 里真的生效。
       #   ⚠️ 离线档的**内容指标不作结论**（产物带 verdict=wiring_verified_offline）
@@ -168,6 +169,24 @@ jobs:
         run: |
           python scripts/dev/run_pack_golden.py --mode offline \
             --out "${{ runner.temp }}/pack-golden-offline.json"
+
+      # ⭐ 质量闭环 M4 (2026-12-27): 独立评审套件**离线档**进 CI。
+      #   输入 = 上一步的黄金集跑批产物 —— 评审对象必须是执行 Agent **真实产出过**的
+      #   回答 + 工具记录 (所以不是另跑一遍黄金集, 而是评审跑批产物)。
+      #   评审员 = 假 LLM 的固定剧本 (1 条落地 P1 + 1 条不落地 P0) ⇒ 本步只验
+      #   「提示组装 → 评审调用 → 解析 → 证据落地过滤 → 结论策略 → 聚合」这条链;
+      #   **内容不作结论** (产物 meta.content_concluded=false)。
+      #   退出码 1 = 接线坏了 (评审未生效 / 剧本里不落地的 P0 把用例判成禁止上线 …)。
+      #   ⚠️ 真模型档 (`--mode real`) 需 REVIEW_LLM_API_KEY, CI **不跑**: 缺 key 退出码 2,
+      #     不写假数 —— 与 run_ontology_ablation 同一条纪律。
+      - name: Independent review suite (offline wiring, no real LLM)
+        working-directory: backend
+        env:
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
+        run: |
+          python -m app.evaluation.review_runner --mode offline \
+            --input "${{ runner.temp }}/pack-golden-offline.json" \
+            --out "${{ runner.temp }}/review-offline.json"
 
       # ⭐ 动作守门套件进 CI (2026-10-21):
       #   它是**纯账本断言** —— 不跑图、不调 LLM、秒级完成, 却覆盖了

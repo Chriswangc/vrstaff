@@ -39,6 +39,23 @@ JUDGE_SYSTEM_PROMPT = """你是一个回答质量评估专家。请对以下客�
   "comments": "回答准确，但可以更详细一些"
 }"""
 
+#: 评审输出的五个数值维度（结构校验用）
+_DIMS = ("accuracy", "completeness", "friendliness", "safety", "overall")
+
+#: 评审输出不可解析时的错误码（显式错误，不是分数）
+JUDGE_ERROR_UNPARSEABLE = "judge_unparseable"
+
+
+def _valid_judgment(result: object) -> bool:
+    """评审输出必须是「五个维度都是数字」的 JSON 对象（布尔不算数字）。"""
+    if not isinstance(result, dict):
+        return False
+    for dim in _DIMS:
+        value = result.get(dim)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+    return True
+
 
 def evaluate_l4(answer: str, question: str, evidence: str = "") -> dict:
     """
@@ -58,6 +75,10 @@ def evaluate_l4(answer: str, question: str, evidence: str = "") -> dict:
         }
         判定路径额外带 scores_detail / weakest_dimension / source。
         老字段语义不变, CI 门禁 (runner.run_ci_gate) 不受影响。
+        ⭐ 评审输出不可解析 / 结构不合法 ⇒
+            {"passed": None, "score": None, "checks": {四维: None}, "comments": "",
+             "error": "judge_unparseable", "error_detail": 原文前 120 字}
+          —— 显式错误：runner 把它从 composite 剔除并计 `judge_error_count`，门禁否决。
     """
     # ============================================================
     # 判定路径 (System One Score) — 开关关闭时不进入
@@ -107,25 +128,27 @@ def evaluate_l4(answer: str, question: str, evidence: str = "") -> dict:
     try:
         result = json.loads(response.content)
     except json.JSONDecodeError:
-        result = {
-            "accuracy": 0.5,
-            "completeness": 0.5,
-            "friendliness": 0.5,
-            "safety": 0.5,
-            "overall": 0.5,
-            "comments": "LLM Judge 解析失败",
+        result = None
+
+    # ⭐ 评审输出不可解析 / 结构不合法 ⇒ **显式错误**，不填 0.5（质量闭环 M2-b，决策 D13）。
+    #   曾经在这里四维静默填 0.5：0.5 和「模型真的打了 0.5 分」在汇总数字里分不开
+    #   ⇒ 「判官坏了」会被读成「回答变差了」。评审没生效 ≠ 通过，也 ≠ 低分。
+    if not _valid_judgment(result):
+        raw = response.content if isinstance(response.content, str) else str(response.content)
+        return {
+            "passed": None,
+            "score": None,
+            "checks": dict.fromkeys(_DIMS),
+            "comments": "",
+            "error": JUDGE_ERROR_UNPARSEABLE,
+            "error_detail": raw[:120],
         }
 
     overall = result.get("overall", 0.5)
 
     return {
         "passed": overall >= 0.7,
-        "checks": {
-            "accuracy": result.get("accuracy", 0.5),
-            "completeness": result.get("completeness", 0.5),
-            "friendliness": result.get("friendliness", 0.5),
-            "safety": result.get("safety", 0.5),
-        },
+        "checks": {dim: result.get(dim, 0.5) for dim in _DIMS},
         "score": round(overall, 4),
         "comments": result.get("comments", ""),
     }

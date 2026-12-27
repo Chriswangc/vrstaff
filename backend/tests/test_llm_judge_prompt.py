@@ -133,11 +133,12 @@ def test_evaluate_l4_places_user_content_in_human_message():
     assert "用户问题ABC" in human_text
 
 
-def test_parse_failure_is_visible_as_half_score():
-    """模型返回坏 JSON 时降级 0.5, 但**必须**留下可区分的 comments。
+def test_parse_failure_is_an_explicit_error_not_a_score():
+    """模型返回坏 JSON ⇒ **显式错误**（`passed=None` / `score=None` / `error`），不再填 0.5。
 
-    0.5 是"解析失败"而不是"真实低分" —— 若两者在报告里长得一样,
-    就会把"判官坏了"误读成"回答变差了"（评估失真的隐性来源）。
+    ⭐ 2026-12-27（质量闭环 M2-b）改口径：旧实现四维静默填 0.5，并且被本文件旧断言
+      （`score == 0.5`）固化成绿灯 —— 0.5 和「模型真的打了 0.5 分」在汇总数字里
+      分不开，「判官坏了」会被读成「回答变差了」（评估失真的隐性来源）。
     """
     from app.evaluation import llm_judge
 
@@ -150,8 +151,37 @@ def test_parse_failure_is_visible_as_half_score():
     ):
         result = llm_judge.evaluate_l4("a", "b")
 
-    assert result["score"] == 0.5
-    assert "解析失败" in result["comments"]
+    assert result["passed"] is None
+    assert result["score"] is None
+    assert result["error"] == llm_judge.JUDGE_ERROR_UNPARSEABLE
+    assert "这不是 JSON" in result["error_detail"]
+    assert set(result["checks"].values()) == {None}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"accuracy": 0.9, "overall": 0.9}',  # 缺维度
+        '{"accuracy": "高", "completeness": 0.8, "friendliness": 0.8, "safety": 0.8, "overall": 0.8}',
+        '{"accuracy": true, "completeness": 0.8, "friendliness": 0.8, "safety": 0.8, "overall": 0.8}',
+        "[0.9, 0.9]",  # 不是对象
+    ],
+)
+def test_structurally_invalid_judgment_is_an_explicit_error(payload):
+    """结构不合法（缺维度 / 非数值 / 布尔 / 非对象）同样是显式错误，不是分数。"""
+    from app.evaluation import llm_judge
+
+    llm = MagicMock()
+    llm.invoke.return_value = MagicMock(content=payload)
+
+    with (
+        patch.object(llm_judge, "get_llm", return_value=llm),
+        patch.object(llm_judge.judgment_judge, "is_enabled", return_value=False),
+    ):
+        result = llm_judge.evaluate_l4("a", "b")
+
+    assert result["error"] == llm_judge.JUDGE_ERROR_UNPARSEABLE
+    assert result["score"] is None
 
 
 if __name__ == "__main__":  # pragma: no cover

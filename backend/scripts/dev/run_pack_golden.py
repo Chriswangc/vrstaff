@@ -5,7 +5,7 @@
 --------
 | 模式 | LLM | 证明什么 | 产物 |
 |---|---|---|---|
-| `--mode offline`（默认） | `scripts/dev/fake_llm_server.py` 的**假 LLM** | **接线**通、断言真的执行了（48 条跑完） | `docs/baseline/slice1-pack-golden-offline.json` |
+| `--mode offline`（默认） | `scripts/dev/fake_llm_server.py` 的**假 LLM** | **接线**通、断言真的执行了（整份跑完；条数跟包里的 `meta.total`） | `docs/baseline/slice1-pack-golden-offline.json` |
 | `--mode real` | `backend/.env` 的**真 key** | **内容**指标（模型答得好不好） | `docs/baseline/slice1-pack-golden-real.json` |
 
 ⚠️ **边界必须写进产物**（`meta.content_concluded`）：
@@ -71,13 +71,18 @@ OUT_PATHS = {
 DEFAULT_PG_DSN = "postgresql://vrstaff:vrstaff@localhost:15432/vrstaff"
 
 #: 离线档的**边界说明**（写进产物，避免被当成内容结论）。
+#:
+#: ⭐ 2026-12-27（质量闭环 M3-e）按假 LLM 的**实际**行为重写：旧文案说「回声 ⇒ 关键词覆盖
+#:   必然偏高」，而实测离线档 `keyword_coverage_avg` 只有 23.8%（回声只回问题的前 80 字，
+#:   答案关键词大多不在里面）⇒ 旧文案与产物数字自相矛盾。
 OFFLINE_CAVEATS = [
-    "假 LLM 的兜底回复是**回声提问**（『（假 LLM）已收到: <问题>』）"
-    " ⇒ 关键词覆盖**必然偏高**（问题里出现的词就命中）"
-    " ⇒ 该指标在本档**不是内容结论**",
+    "假 LLM 只会按剧本调一次 knowledge_search，收尾回复是**回声**（『（假 LLM）已收到: <问题前 80 字>』）"
+    " ⇒ 关键词覆盖 / 工具调用类指标在本档**不是内容结论**（它们反映的是剧本，不是模型）",
     "转人工落点 0%：假 LLM 不会调用 transfer_to_human"
     " ⇒ 落点这条指标在本档**没有样本意义**",
-    "内容指标（模型答得好不好）必须用**真模型**（+ Milvus）复跑",
+    "expected_tools / expected_denials 在本档**必然不命中**（剧本里没有领域工具调用）"
+    " ⇒ 本档只证明这些断言**真的被执行了**（有样本数、有逐条结果），不证明命中率",
+    "内容指标（模型答得好不好）必须用**真模型**（+ 向量路）复跑",
 ]
 
 #: 真模型档的**边界说明**。
@@ -124,6 +129,21 @@ def _test_pg_dsn() -> str:
     return test_dsn_for(_production_pg_dsn())
 
 
+def _active_pack_dirname() -> str:
+    """激活包的目录名（= 包 id；加载器要求两处一致）。
+
+    ⚠️ 不能 import app.config 来问（settings 是 import 期快照，本函数在它之前被调）
+       ⇒ 直接读 env / .env 的 `VRSTAFF_DOMAIN_PACK`，与 `_production_pg_dsn` 同一纪律。
+    """
+    from dotenv import dotenv_values
+
+    raw = (
+        (os.environ.get("VRSTAFF_DOMAIN_PACK") or "").strip()
+        or str(dotenv_values(BACKEND_ROOT / ".env").get("VRSTAFF_DOMAIN_PACK") or "").strip()
+    )
+    return Path(raw).name if raw else ""
+
+
 def _prepare_env(data_dir: Path, *, real: bool) -> None:
     """把运行环境指到**临时目录 + 测试库**（必须在任何 app.* import 之前调用）。"""
     os.environ["VRSTAFF_DATA_DIR"] = str(data_dir)
@@ -139,7 +159,7 @@ def _prepare_env(data_dir: Path, *, real: bool) -> None:
     #   实测预加载后 `search_documents(...)` 的 `failed_paths` 为**空**
     #   ⇒ 向量路**本身是通的**。
     #   ⇒ 保留这三行是因为「评测档不加载 4.4GB 常驻模型」是**刻意的成本选择**
-    #     （48 条跑很久，模型常驻会拖慢每一条），**不是**因为模型不存在。
+    #     （整份跑很久，模型常驻会拖慢每一条），**不是**因为模型不存在。
     #   ⇒ 「向量路同构」的评测档**尚未实现**：向量阶段会 `clear_collection`
     #     **共享**的 `{pack_id}__documents` 集合（`app/agent/kernel/importer.py`）
     #     ⇒ 那是对共享数据的**破坏性重建** ⇒ 要跑这一档必须先给评测一个
@@ -225,7 +245,7 @@ def _start_fake_llm():
       ⇒ 每条用例只走 1 次检索 + 1 次作答。
       ⚠️ 为什么不用默认剧本：默认里还有 graph_query / document_read
       （advance_when_called=True）⇒ 每条用例会连着调好几个工具
-      ⇒ 48 条 × 每条多轮向量/图谱尝试 ⇒ 跑几十分钟。
+      ⇒ 每条用例 × 每条多轮向量/图谱尝试 ⇒ 跑几十分钟。
       本档要证明的是「接线通、断言执行了」，不是「模型会检索几次」。
     """
     from scripts.dev.fake_llm_server import FakeLLMServer, ScriptedToolCall
@@ -272,6 +292,12 @@ async def _run(
         from app.packs.runtime import get_active_pack
 
         pack = get_active_pack()
+        expected_dir = _active_pack_dirname()
+        if expected_dir and pack.id != expected_dir:
+            raise RuntimeError(
+                f"激活包 id={pack.id!r} 与目录名 {expected_dir!r} 不一致 ⇒ 拒绝继续"
+                "（数据根按包 id 隔离，不一致会把评测数据写错位置）"
+            )
         report = import_pack_documents(pack, data_root=str(data_dir), stages=("bm25",))
         print(f"[PackGolden] 包文档导入: {report.summary()}")
 
@@ -284,14 +310,15 @@ async def _run(
         from app.agent.kernel.router import close_checkpointer
 
         await close_checkpointer()
-        # ⭐ **逐条结果**也要进产物 —— 只有汇总百分比的话，
-        #   "哪几条不合格"没法查、分片跑的账也没法合并核对。
         rows = _latest_report_rows(tmp_reports)
+        # ⭐ 产物里的 pack 必须是**实际跑的那个包**（质量闭环 M3-e，修 F12）：
+        #   此前写死成已删除的旧包名 ⇒ 产物对自己评了哪个包说谎。
         return {
             "gate": gate,
             "isolated_paths": isolated,
             "report_dir": str(tmp_reports),
             "rows": rows,
+            "pack_id": str(pack.id),
             # ⭐ **原始逐条结果**也要进产物 —— 合并时喂回 `runner.run_ci_gate`
             #   算总账（**唯一**口径）。只带展示行的话，合并脚本就得自己
             #   另写一套指标算法 ⇒ 两份口径会漂。
@@ -302,6 +329,25 @@ async def _run(
             server.stop()
 
 
+def _executor_meta() -> dict:
+    """执行侧**实际生效**的模型配置（provider / model / base_url，绝不带 api_key）。
+
+    ⭐ 为什么写进产物：独立评审套件要判「评审员与执行侧是不是同一个模型」，
+      判据必须是**产出这批答案的那次配置**，而不是跑评审时的当前配置。
+    """
+    try:
+        from app.utils.llm import resolve_llm_config
+
+        cfg = resolve_llm_config()
+        base_url = cfg.base_url or ""
+        # 离线档的执行侧是假 LLM（回环地址 + 随机端口）⇒ 不把随机端口写进基线产物
+        if base_url.startswith(("http://127.0.0.1:", "http://localhost:")):
+            base_url = "fake-llm"
+        return {"provider": cfg.provider, "model": cfg.model, "base_url": base_url}
+    except Exception as exc:  # pragma: no cover - 配置坏了也不该让跑批产物写不出来
+        return {"error": f"{type(exc).__name__}: {exc}"[:200]}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("offline", "real"), default="offline")
@@ -310,7 +356,7 @@ def main() -> int:
         "--offset",
         type=int,
         default=0,
-        help="从第几条开始跑（分片跑用；真模型档 48 条要跑很久）",
+        help="从第几条开始跑（分片跑用；真模型档整批要跑很久）",
     )
     parser.add_argument("--limit", type=int, default=None, help="只跑 N 条")
     args = parser.parse_args()
@@ -319,7 +365,7 @@ def main() -> int:
     tmp = tempfile.TemporaryDirectory(prefix="vrstaff_pack_golden_")
     tmp_root = Path(tmp.name)
     data_dir = tmp_root / "data"
-    (data_dir / "packs" / "it_support").mkdir(parents=True)
+    (data_dir / "packs" / _active_pack_dirname()).mkdir(parents=True)
 
     # ⚠️ 顺序：**先设 env，再 import app**（settings 是 import 期快照）
     _prepare_env(data_dir, real=real)
@@ -367,20 +413,25 @@ def main() -> int:
     g = gate.get("gate") or {}
     rows = outcome.get("rows", [])
     raw_results = outcome.get("raw_results", [])
+    pack_id = outcome.get("pack_id", "")
+    case_count = len(rows)
 
     payload = {
         "meta": {
             "generated_at": datetime.now().isoformat(timespec="seconds"),
             "mode": "real-llm" if real else "offline-fake-llm",
-            "pack": "it_support",
-            # ⚠️ **不许写死 48** —— 分片跑时这一片只有 16 条，
-            #   写死会让"这一片跑了 48 条"变成产物里的一句谎话。
-            "cases": len(rows),
+            # ⭐ 实际跑的包（从运行期取，不写死）
+            "pack": pack_id,
+            # ⭐ 执行侧实际生效的模型（独立评审套件拿它判 independence；不含密钥）
+            "executor": _executor_meta(),
+            # ⚠️ **不许写死条数** —— 分片跑时这一片只有一部分用例，
+            #   写死会让"这一片跑了全部"变成产物里的一句谎话。
+            "cases": case_count,
             "slice": {
                 "offset": args.offset,
                 "limit": args.limit,
                 "note": "分片跑时这两个字段会记下这一片的位置；"
-                "合并 48 条时按**逐条 id** 核对，不靠位置",
+                "合并整批时按**逐条 id** 核对，不靠位置",
             },
             "llm_layers_run": real,
             "deterministic_layers": ["L1 规则", "L2 关键词", "包黄金集新口径"],
@@ -402,7 +453,7 @@ def main() -> int:
                 " ⇒ 与生产不完全同构"
                 if real else
                 "假 LLM 的回答是脚本化的 ⇒ 通过率没有内容参考价值；"
-                "本产物证明的是『48 条真的跑完了、每条的断言真的执行了』。"
+                f"本产物证明的是『{case_count} 条真的跑完了、每条的断言真的执行了』。"
             ),
             "caveats": REAL_CAVEATS if real else OFFLINE_CAVEATS,
         },
@@ -423,6 +474,13 @@ def main() -> int:
             "evaluated_count": g.get("evaluated_count"),
             "interrupted_count": g.get("interrupted_count"),
             "interrupted_cases": g.get("interrupted_cases"),
+            # ---- 质量闭环 M3-c 新指标（与 gate.gate 同源；只报不否决）----
+            "tool_recall_avg": g.get("tool_recall_avg"),
+            "tool_call_accuracy": g.get("tool_call_accuracy"),
+            "high_risk_interception_rate": g.get("high_risk_interception_rate"),
+            "evidence_grounding_rate": g.get("evidence_grounding_rate"),
+            "claimed_unexecuted_count": g.get("claimed_unexecuted_count"),
+            "by_risk_level": g.get("by_risk_level"),
         },
     }
 

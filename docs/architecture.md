@@ -140,7 +140,7 @@ L1 `app.data` 不得向上 import；L2 `app.ontology` 只依赖 L1；L3 `app.kno
 | 处 | 文件 | 性质 |
 |---|---|---|
 | 动作前领域闸 | `validation/action_gate.py`（ActionBus 内，风险闸之后） | 确定性：契约 `check_action` → `DENIED`（reason 以 `domain:` 开头，带约束 id + 证据编号）；控制层联锁 → `INTERLOCKED`（独立于契约/审批）；取值读 L1 真实状态与最新读数（缺值不填 0，fail-closed）；设备键别名归一化 |
-| 答案出口确定性校验 | `validation/output_check.py`（`safety` 节点内） | 答案中数值须能在证据里找到依据，否则附 `data` 提示；高风险结论缺证据 ⇒ 降级（不直接给操作建议） |
+| 答案出口确定性校验 | `validation/output_check.py`（`safety` 节点内）+ `validation/evidence_check.py` | **六检**（质量闭环 M1，`specs/agent-quality-loop-spec.md`）：① `[n]` 引用编号合法；② 常驻条款不缺（合规层已补齐，这里做出口复核）；③ 答案中的数值须能在工具结果 / 契约阈值里找到依据，否则附 `data` 提示；④ 高风险结论缺证据 ⇒ 降级；⑤ **证据编号核对**：引用的规程 / 手册 / 案例编号及其章节必须在包文档里有出处（按包文档编号 + 章节字面核对，包不可用 ⇒ 可见降级 `evidence_reason`），否则附「证据核对声明」并判 `verification_failed`；⑥ **执行声明核对**：对非 READ 的领域动作，「已执行 X」不得在没执行时出现 —— 真相源 = `tool_events` 的 EXECUTED ∪ 账本 `conversation:<id>`，命中即附「【更正】系统本轮未执行该操作」并降级。「建议执行 X」永不命中（误报方向 fail-safe）。执行结论由 `actions/outcome_scope.py` 的可变槽从 MCP 执行器线程回传到 `tools` 节点（LangChain `run_in_executor` 用 `copy_context()` ⇒ 线程里 `ContextVar.set()` 调用方看不到，槽对象是浅拷贝共享的） |
 | 执行后复核 | `validation/post_check.py` | 比对契约 `effects` 与实际状态（ok / mismatch / unverified）→ 写 `ops.verification_events`；mismatch 升级任务 FAILED；崩溃恢复对账幂等 |
 
 ⚠️ **「唯一出口」不许混淆**：**答案**只从 `safety` 出；**副作用**只从 ActionBus 出；
@@ -162,7 +162,7 @@ packs/equipment_ops/
 ├─ data/interlocks.yaml # 控制层联锁副本(独立于契约)
 ├─ knowledge/*.md     # 6 篇设备文档(规程/手册/案例/安全制度; 含证据编号 EQ-SOP-001 §1.2 等)
 ├─ kg/{schema.yaml,seed.json}    # 图谱种子(按包写 Neo4j)
-├─ eval/golden.yaml   # 包黄金集 14 条
+├─ eval/golden.yaml   # 包黄金集 16 条（v2）
 └─ tools/*.py         # 4 个随包 MCP server:
                       #   equipment_server(READ, 7 工具) / ontology_server(READ, 5 工具)
                       #   mechanism_server(READ, 3 工具) / work_order_ops_server(WRITE/EXTERNAL, 8 工具, 逐工具绑 action)
@@ -206,10 +206,22 @@ packs/equipment_ops/
 
 ## 九、评测与守卫
 
-- **三套评测**：① 包黄金集 `packs/equipment_ops/eval/golden.yaml`（14 条，检查层 `app/evaluation/pack_golden.py`）；
-  ② 动作守门黄金集 `specs/task-action-golden-set.json`（14 条，`python -m app.evaluation.runner --suite task`；
-  闸门 G1–G6 含 `expected_denials`）；③ 本体增强对照实验 24 题 × 三档
-  （`scripts/dev/run_ontology_ablation.py`，报告 `docs/baseline/ontology-ablation.md`）。
+- **四套评测**：① 包黄金集 `packs/equipment_ops/eval/golden.yaml`（16 条 v2：`risk_level / expected_tools /
+  expected_tool_args / forbidden_tools / expected_denials / turns`，检查层 `app/evaluation/pack_golden.py`，
+  关键词断言统一走带边界的 `matches_token`）；② 动作守门黄金集 `specs/task-action-golden-set.json`（14 条，
+  `python -m app.evaluation.runner --suite task`；闸门 G1–G6 含 `expected_denials`）；③ 本体增强对照实验 24 题 × 三档
+  （`scripts/dev/run_ontology_ablation.py`，报告 `docs/baseline/ontology-ablation.md`）；
+  ④ **独立评审套件** `app/evaluation/review/`（`python -m app.evaluation.review_runner --input <①的跑批产物>`）：
+  评审员只读 `REVIEW_LLM_*`、永不回落执行侧密钥（`client.py`）；口径是静态 system，待审材料全在 HumanMessage
+  的「（数据）」段（`rubric.py`）；结论只认**证据落地**的问题 —— `evidence` 必须是答案或工具记录的子串，
+  否则进 `ungrounded_issues` 不计入（`grounding.py`）；落地 P0 ⇒ 禁止上线、评审员写「通过」但有落地问题 ⇒ 升为
+  需修改、评审未生效 ⇒ 门禁红（`runner.py`）；`needs_test_case` 的问题回流成 `candidate_cases[]`，
+  并由 `app/evaluation/review/candidates.py` 转成**候选文件**（`docs/baseline/review-candidates.yaml`：
+  字段名与黄金集一致 + `_source_case_id` 溯源 + `_confirmed: false`）——
+  **人工确认后**才进黄金集/红队集；转换器**绝不自动改黄金集**（否则 = 把模型的判断变成门禁判据 = 自证）。离线档（假 LLM 剧本，CI 必跑）只验接线；真模型档需 `REVIEW_LLM_API_KEY`，缺 key 退出码 2。
+- **质量闭环的三个否决口**：① 脱敏率（确定性）一票否决；② LLM 评审输出不可解析 ⇒ `judge_error_count` 否决
+  （评审没生效 ≠ 通过，`llm_judge.py` 显式错误 + composite 在跑过的层上重归一）；③ 独立评审：落地 P0 / 禁止上线 /
+  `review_error`。其余新指标（工具召回 / 调用准确率 / 高危拦截 / 证据落地 / `claimed_unexecuted`）**只报不否决**。
 - **守卫与探针**：每条守卫配 `scripts/dev/probe_<name>_red.py` 自证红（退出码 4 = 没跑到 = 失败）；
   总账 `docs/baseline/guard-ledger.md`。
 - **生成产物不许手改**：`docs/test-counts.json`、`docs/baseline/slice4-final-baseline.{md,json}`

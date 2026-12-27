@@ -41,6 +41,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -180,9 +181,16 @@ def test_t5_every_pass_row_on_the_panel_is_parsed():
 
 
 def test_t6_reverse_broken_golden_total_is_caught():
-    """反向: 把「用例总数」改成一个错的数 ⇒ 必须报 `golden_total`。"""
+    """反向: 把「用例总数」改成一个错的数 ⇒ 必须报 `golden_total`。
+
+    ⚠️ 现值**从面板上现读**，不写死：黄金集条数一变（14 → 16 …）写死的锚点就漂移，
+      这条反向自检会在「什么都没坏」的时候红。
+    """
+    src = _page_src()
+    found = re.search(r"label: '用例总数', value: '(\d+)'", src)
+    assert found, "面板上找不到「用例总数」这一项 ⇒ 反向自检的锚点漂移了"
     broken = _replace_once(
-        _page_src(), "label: '用例总数', value: '14'", "label: '用例总数', value: '15'"
+        src, found.group(0), f"label: '用例总数', value: '{int(found.group(1)) + 1}'"
     )
     vs = rp.snapshot_claim_violations(
         _claims(broken), golden_total=_golden_truth(), guard_titles=None

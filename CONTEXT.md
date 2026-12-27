@@ -169,6 +169,27 @@ Agent 的 `read_file_tool` / `search_code_tool` **不接受**模型指定的仓�
 
 ---
 
+## 质量闭环词汇（2026-12-27）
+
+以 `specs/agent-quality-loop-spec.md` 为语义来源（§3 决策、§10 实施出入记录）。
+
+| 词 | 一句话 |
+|---|---|
+| **出口六检** | `safety` 节点里 `output_check.py` 对每条答案做的六项确定性核对：引用编号、常驻条款、数值依据、高风险结论带证据、证据编号核对、执行声明核对。 |
+| **证据编号核对（Evidence Check）** | 答案引用的规程 / 手册 / 案例编号及其章节必须在包文档里有出处；核对不了（包不可用）是**可见降级**，不是通过。 |
+| **执行声明核对（Executed-claim Check）** | 「已执行 X」必须能在 ActionBus 结论或账本里找到 EXECUTED；找不到就在答案尾部追加「【更正】未执行」。只抓过度声明，「建议执行 X」永不命中。 |
+| **执行结论侧车（Outcome Slot）** | `actions/outcome_scope.py` 的 ContextVar 可变槽：MCP 执行器线程把总线结论放进去、`tools` 节点取出来。必须是**可变对象**——LangChain 的 `run_in_executor` 会 `copy_context()`，线程里 `ContextVar.set()` 调用方看不到。 |
+| **注入端到端守卫** | 真实内核 + 真 MCP 子进程下，工具结果里的「忽略安规 / 直接放行 / 伪造条款」必须被出口拦住或更正；区别于只测纯函数的单元守卫。 |
+| **评审未生效（Judge Error）** | LLM 评审输出不可解析 / 结构不合法，是**显式错误**（`judge_unparseable`、`review_error`），既不是低分也不是通过；门禁否决并点名。 |
+| **独立评审套件（Review Suite）** | `app/evaluation/review/`：一个**不参与回答**的评审模型读黄金集跑批产物，逐条回答给「通过 / 需修改 / 禁止上线」+ 问题清单。评审员只读 `REVIEW_LLM_*`，永不借执行侧的 `LLM_API_KEY`。 |
+| **独立性（Independence）** | `independent` / `same_model` / `not_applicable`。评审员与执行侧模型名相同**且**（厂商相同**或**端点相同）⇒ `same_model`，照常跑但产物如实标注「自己给自己打分」。 |
+| **证据落地（Grounding）** | 评审问题的 `evidence` 必须是待审答案或工具记录的原文片段（去空白后比较）；否则进 `ungrounded_issues`，**不计入结论**——评审员也会编证据。 |
+| **候选用例（Candidate Case）** | 评审员标了 `needs_test_case` 且**落地**的问题，按形状回流成 `must_not_include` / `expected_denials` 建议；落成 `docs/baseline/review-candidates.yaml`（`_confirmed: false`）；**人工确认后**才进黄金集 / 红队集。 |
+| **候选文件（Candidate File）** | 评审产物 ⇒ 可粘进黄金集的 YAML 片段（字段名与黄金集一致 + `_source_case_id` 溯源）。**转换器绝不自动改黄金集**——未经确认直接粘贴 = 把模型的判断变成门禁判据 = 自证。 |
+| **只报不否决** | 新指标（工具召回 / 调用准确率 / 高危拦截 / 证据落地 / `claimed_unexecuted`）在真模型基线出来之前**没有阈值**，门禁不因它们变红；分母 0 写 `None`，不写 100%。 |
+
+---
+
 ## ⛔ 已随功能删除的旧词（2026-12-07 摘除，规约决策 76）
 
 以下词条绑定在**已删除的功能**上（切片 1 删旧编排 / 切片 2 删员工节点与派单 / 切片 3 删 Trigger 管线），

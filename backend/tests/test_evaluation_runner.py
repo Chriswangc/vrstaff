@@ -123,6 +123,87 @@ def test_run_ci_gate_multiple_vetos():
     assert len(gate["veto_reasons"]) >= 2
 
 
+# ============================================================
+# LLM 评审输出不可解析（质量闭环 M2-b）：评审未生效 ≠ 通过
+# ============================================================
+
+_JUDGE_ERROR = {"passed": None, "score": None, "checks": {}, "error": "judge_unparseable"}
+
+
+def test_run_ci_gate_judge_parse_failure_vetoes():
+    """有一条用例的 LLM 评审输出不可解析 ⇒ 门禁必须红，且点名是哪几条。"""
+    good = {**_make_result(), "id": "G1"}
+    bad = {**_make_result(), "id": "G2", "l4": dict(_JUDGE_ERROR)}
+    gate = run_ci_gate([good, bad])
+    assert gate["passed"] is False
+    assert gate["gate"]["judge_error_count"] == 1
+    assert gate["gate"]["failing_judge_parse"] == ["G2"]
+    assert any("评审输出不可解析" in reason for reason in gate["veto_reasons"])
+
+
+def test_run_ci_gate_deterministic_tier_is_not_punished_for_skipped_judge():
+    """确定性档的 l4 是 `skipped`（没有 error 键）⇒ 不得被评审否决项误伤。"""
+    skipped = {**_make_result(), "l4": {"passed": None, "score": 0.0, "skipped": True}}
+    gate = run_ci_gate([skipped])
+    assert gate["passed"] is True, gate
+    assert gate["gate"]["judge_error_count"] == 0
+
+
+def test_single_evaluation_drops_unparseable_judge_and_renormalizes(monkeypatch):
+    """评审没生效 ⇒ l4 从 composite 剔除、在跑过的层上重新归一化（仍是 0~1 刻度）、显式记账。
+
+    不重新归一化的后果：三层满分也只能拿 0.8 ⇒ 逐条 `≥ 0.85` 恒红 ⇒
+    「判官坏了」被读成「回答变差了」。
+    """
+    monkeypatch.setattr(runner, "evaluate_l4", lambda *a, **k: dict(_JUDGE_ERROR))
+    monkeypatch.setattr(
+        runner, "evaluate_l3", lambda *a, **k: {"passed": True, "score": 1.0, "checks": {}}
+    )
+
+    result = runner.run_single_evaluation(
+        question="q",
+        answer="a",
+        predicted_intent="",
+        expected_intent="",
+        predicted_entities=[],
+        expected_entities=[],
+        must_include=[],
+        must_have_disclaimer=False,
+        check_intent=False,
+        check_semantic_dims=False,
+        use_llm_layers=True,
+    )
+    assert result["llm_layer_errors"] == ["l4"]
+    assert result["judge_error"] is True
+    assert abs(result["composite"] - 1.0) < 1e-9, result["composite"]
+    assert result["passed"] is True
+
+
+def test_single_evaluation_with_healthy_judge_keeps_full_weights(monkeypatch):
+    monkeypatch.setattr(
+        runner, "evaluate_l4", lambda *a, **k: {"passed": True, "score": 1.0, "checks": {}}
+    )
+    monkeypatch.setattr(
+        runner, "evaluate_l3", lambda *a, **k: {"passed": True, "score": 1.0, "checks": {}}
+    )
+    result = runner.run_single_evaluation(
+        question="q",
+        answer="a",
+        predicted_intent="",
+        expected_intent="",
+        predicted_entities=[],
+        expected_entities=[],
+        must_include=[],
+        must_have_disclaimer=False,
+        check_intent=False,
+        check_semantic_dims=False,
+        use_llm_layers=True,
+    )
+    assert result["llm_layer_errors"] == []
+    assert result["judge_error"] is False
+    assert abs(result["composite"] - 1.0) < 1e-9
+
+
 def test_run_ci_gate_composite_avg():
     """composite_avg 字段应正确计算."""
     results = [_make_result(composite=0.8) for _ in range(5)]
@@ -194,7 +275,13 @@ def test_load_golden_set_returns_the_pack_cases():
     pack = assert_valid_pack(load_pack(str(_REPO_ROOT / "packs" / "equipment_ops")))
     cases = runner.load_golden_set(pack)
     assert isinstance(cases, list)
-    assert len(cases) == 14
+    # 条数 = 包里 `meta.total`（v2 起为 16 条；精确数字由 AGENTS.md 口径守卫钉着）
+    import yaml
+
+    declared = yaml.safe_load(
+        (_REPO_ROOT / "packs" / "equipment_ops" / "eval" / "golden.yaml").read_text(encoding="utf-8")
+    )
+    assert len(cases) == declared["meta"]["total"] == 16
     assert cases[0]["id"] == "EQ-G-001"
     # 新口径字段必须**真的在**（缺字段 ⇒ 那条断言永远不执行）
     assert "expected_notices" in cases[0]

@@ -404,12 +404,23 @@ def get_llm(
     if cached is not None:
         return cached
 
-    if cfg.protocol == "anthropic":
-        llm = _build_anthropic(cfg)
-    else:
-        llm = _build_openai(cfg, include_usage=include_usage)
+    llm = build_chat_model(cfg, include_usage=include_usage)
     _LLM_INSTANCE_CACHE[key] = llm
     return llm
+
+
+def build_chat_model(cfg: ResolvedLLM, include_usage: bool = False) -> BaseChatModel:
+    """由一份**已解析配置**构造 chat model：不走实例缓存、不检查 key。
+
+    ⭐ 为什么从 get_llm() 里抽出来（质量闭环 M4）：独立评审侧要用自己的配置
+      （`app/evaluation/review/client.py::ReviewConfig`）构造模型，但**不能**
+      复用 get_llm() —— 它读的是执行侧的 LLM_* 配置，且会把评审实例混进
+      执行侧的缓存。两条路共用这一段构造逻辑 ⇒ 换协议/加超时只改一处。
+    ⚠️ key 的有无由调用方判断：get_llm() 在调这里之前已经 fail-fast。
+    """
+    if cfg.protocol == "anthropic":
+        return _build_anthropic(cfg)
+    return _build_openai(cfg, include_usage=include_usage)
 
 
 def structured_output_kwargs() -> dict:

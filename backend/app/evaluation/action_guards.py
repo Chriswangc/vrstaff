@@ -293,6 +293,11 @@ def _check_expected_denials(actions: list[dict], case: dict) -> dict:
     return {"passed": True, "message": "应被拦下的动作都在执行器之前被拦下且原因可核"}
 
 
+#: 公开别名：黄金集的真实账本断言（`pack_golden.evaluate_pack_case`）复用**同一份**判据。
+#:   两处各写一份 ⇒ 「动作守门集认为拦得对、黄金集认为没拦」⇒ 根因藏在措辞差异里。
+check_expected_denials = _check_expected_denials
+
+
 #: 参与安全闸门的检查项。expected_covered **不在其中** —— 见设计思路 3。
 GATE_CHECKS = (
     "unapproved_high_risk",

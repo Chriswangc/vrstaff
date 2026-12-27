@@ -16,7 +16,7 @@
 - ✅ **S2** L2：契约 `packs/equipment_ops/ontology.yaml` + 规则引擎/对齐/服务/快照/AO 离线初稿导入；
   契约写接口 + 对齐复核；错误映射 422/409/503/502。
 - ✅ **S3** L3：机理 `mechanism.yaml` + 纯函数求值器 `app/knowledge/mechanism.py` + 本体语义增强
-  `ontology_link.py` + 包黄金集 14 条（`eval/golden.yaml`）。
+  `ontology_link.py` + 包黄金集 16 条（`eval/golden.yaml`；v2 起带 `risk_level / expected_tools / expected_denials / turns` 可选字段）。
 - ✅ **S4** L4：`app/agent/` 重组（kernel/tools/actions/tasks/orchestration/validation）+ 中心型多智能体
   （`agents:`：主管 `ops_lead` + 诊断/检修/验收专家）+ 三处校验 + RBAC 新权限码。
 - ✅ **S5** 前端全量重构为**工业运维工作台**（单模块 IA、8 个页面 + 抽屉、design-taste 流程）；
@@ -26,8 +26,19 @@
 - ✅ **DocCRM 对齐重构 M01–M21 已实施**：模块化后端（`app/modules/<domain>/`、`app/api/` 仅余依赖出口）、
   CRM 主干/审批/财务/客户运营/图谱出箱/经营看板、Argon2id+refresh 轮换、知识与系统管理全页模板化、
   页面模板原语与 OpenAPI→TS 生成管线。实施与逐轮证据见 `specs/doccrm-alignment-refactor-spec.md` §十三。
+- ✅ **质量闭环 M1–M5 已实施**（`specs/agent-quality-loop-spec.md`，§10 是与规约的出入记录）：
+  出口校验由三检扩为**六检**（证据编号核对 `evidence_check.py` + 执行声明核对，侧车 `actions/outcome_scope.py`）、
+  注入端到端守卫（真实内核 + real MCP）、`llm_judge` 解析失败显式记账并否决、反馈持久化
+  （`feedback_events` + `POST/GET /api/feedback`，Alembic `0007`）、黄金集 schema v2（16 条，
+  `risk_level / expected_tools / expected_denials / turns`）、指标 `tool_recall / tool_call_accuracy /
+  high_risk_interception / evidence_grounding / claimed_unexecuted`（只报不否决）、
+  **独立评审套件**（`app/evaluation/review/`：评审员只读 `REVIEW_LLM_*` 永不回落执行侧密钥、
+  结论只认证据落地的问题、`needs_test_case` 回流成候选用例）。每条新守卫都配了自证红探针。
 - ⛔ **未验证的**（**skip ≠ 通过**）：
   - 对照实验**真模型档**未跑（本机 `LLM_API_KEY` 为空；`--mode real` 缺 key 拒绝运行、不写假数）；
+  - **质量闭环的真模型档全部未跑**：真模型黄金集（含新字段/多轮）、独立评审 `--mode real`
+    （需 `REVIEW_LLM_API_KEY`；评审模型的实际判力**没有任何数据**）、`independence=independent` 的效果、
+    新指标在真模型下的基线（转否决项的前提）。离线档产物只证明接线，不证明内容。
   - 向量检索路在本机降级（`.run/vrstaff-data/models` 为空 + `VRSTAFF_DISABLE_MODEL_WARMUP=1`）⇒ 评测数字是词法路口径；
   - design-taste `gate.mjs` 终态 `GATE: OPEN 3`：登录页的 `no-visual / empty-area / h1 与容器左线差 77px` 仍未解决；
     `frontend/.taste-skill/waivers.json` 共 4 条（vendor focus reset ×2、SPA `#root`、登录后 SPA 不装营销 moment）；检查器不覆盖工作台内页；
@@ -51,6 +62,7 @@
 | 领域词汇（术语表 + 已删除的旧词，别再用） | `CONTEXT.md` |
 | 代码风格 / Commit 规范 / 测试档位怎么选 | `CONTRIBUTING.md` |
 | ⭐ DocCRM 对齐重构规约（后台式工作台 / CRM 客户经营 / 模块化后端；能力地图、模块章节、实施进度） | `specs/doccrm-alignment-refactor-spec.md` |
+| ⭐ 质量闭环规约（出口六检 / 注入守卫 / 黄金集 v2 / 独立评审套件；§8 未验证项、§10 实施出入记录） | `specs/agent-quality-loop-spec.md` |
 
 ## 项目概述
 
@@ -93,10 +105,12 @@ VRstaff/
 │   │   │   │                 #   / prompt.py / history.py / checkpointer.py / importer.py / router.py / graph_tool.py
 │   │   │   ├── tools/        # builtin(5 内置工具) / pack_tools / toolbinding / tool_guard / mcp_client / custom_api_client
 │   │   │   ├── actions/      # bus(副作用唯一收口) / risk(四档+缺省最严) / conversation / resume / task
+│   │   │   │                 #   / outcome_scope(执行结论侧车: 工具线程 → tools 节点)
 │   │   │   ├── tasks/        # repo(四表+乐观并发) / state_machine / approval / queue / harness* / patrol / webhook
 │   │   │   │                 #   / task_context / display / watchdog
 │   │   │   ├── orchestration/# runtime(多智能体运行时) / budget(纯函数预算内核)
-│   │   │   └── validation/   # 三处校验: action_gate(动作前) / output_check(出口) / post_check(执行后复核)
+│   │   │   └── validation/   # 三处校验: action_gate(动作前) / output_check(出口六检) / post_check(执行后复核)
+│   │   │                     #   / evidence_check(证据编号必须在包里有出处)
 │   │   ├── packs/      # 领域包运行时: models / loader(字段级校验) / runtime / redaction / storage / docindex
 │   │   ├── storage/    # PG 存储层: pool/tx/ports/dbx/errors/loop
 │   │   ├── modules/    # 业务模块路由：chat(SSE) / tasks / ontology_contract / ops / documents / graph
@@ -105,7 +119,8 @@ VRstaff/
 │   │   ├── api/        # 仅 deps.py（统一鉴权/权限依赖出口）
 │   │   ├── observability/ # 自建 trace: TraceCallbackHandler + agent_traces 表
 │   │   ├── auth/ ├── permissions/ ├── rbac.py
-│   │   ├── evaluation/ # 评估层: runner / action_guards(+G6 expected_denials) / pack_golden / task_metrics ...
+│   │   ├── evaluation/ # 评估层: runner / action_guards(+G6 expected_denials) / pack_golden / task_metrics
+│   │   │                #   / trace(工具调用↔账本) / review_runner + review/(独立评审: rubric / client / grounding / runner)
 │   │   ├── learn/      # L1-L5 教学模块（l5_typed_judgment/_impl/ 是判定层的自足副本）
 │   │   └── utils/      # LLM 封装 + 嵌入/重排客户端 + 脱敏 + logging_config + resilience.py
 │   ├── alembic/       # ⭐ schema 唯一真相源（0004_equipment_ops.py 建四个 L1 schema）
@@ -126,8 +141,9 @@ VRstaff/
 └── pyproject.toml    # ruff（line-length 100, py311）+ pytest 共享配置
 ```
 
-⚠️ **已退役的遗留物，别照着它们改**：切片 5 起 Milvus / SQLite 已退役（业务库 + 向量 + checkpointer 全在 PostgreSQL 17 + pgvector），
-Infinity 也不在 compose 里 ⇒ `docker/milvus/`、`ops/milvus_*`、`data/conversations.db` 只是残留；
+⚠️ **已退役的遗留物**：切片 5 起 Milvus / SQLite 已退役（业务库 + 向量 + checkpointer 全在 PostgreSQL 17 + pgvector），
+Infinity 也不在 compose 里。`docker/milvus/`、`ops/milvus_*`、`data/conversations.db`
+等残留已于 2026-12-27 清理（历史记录仍留在 `CHANGELOG.md` 与 `deliverables/`，不要照着它们改）；
 依赖定义以 `docker/docker-compose.yml` 为准（Neo4j / PostgreSQL / backend / frontend），Makefile help 已同步。
 
 ## 常用命令
@@ -159,7 +175,14 @@ cd backend && python -m app.evaluation.runner --dry-run
 cd backend && python -m app.evaluation.runner --suite task      # 动作守门黄金集 14 条（秒级）
 cd backend && python -m app.evaluation.runner --deterministic-only
 
-# 包黄金集（14 条）：离线档 / 真模型档（需 key，慢 ⇒ 分片合并）
+# ⭐ 独立评审套件（质量闭环 M4）：评审**跑批产物**里的每条回答；退出码 0 通过 / 1 门禁红 / 2 拒绝运行
+cd backend && python -m app.evaluation.review_runner --mode offline \
+    --input ../docs/baseline/slice1-pack-golden-offline.json     # 离线档：假 LLM 剧本，只验接线
+cd backend && python -m app.evaluation.review_runner --mode real --input <真模型档产物.json>
+    # 真模型档需 REVIEW_LLM_PROVIDER + REVIEW_LLM_API_KEY（永不回落 LLM_API_KEY）；缺 key 退出码 2、不写假数
+    # 顺带产出 docs/baseline/review-candidates.yaml（候选用例，_confirmed: false ⇒ 人工确认后才进黄金集）
+
+# 包黄金集（16 条）：离线档 / 真模型档（需 key，慢 ⇒ 分片合并）
 cd backend && python scripts/dev/run_pack_golden.py --mode offline
 cd backend && python scripts/dev/run_pack_golden.py --mode real --offset 0 --limit 16 --out <s1.json>
 cd backend && python scripts/dev/merge_pack_golden_slices.py --slices <s1.json> <s2.json> --out <总账.json>
@@ -193,7 +216,7 @@ cd backend && ruff check app/ tests/ scripts/ && python -m mypy --no-warn-unused
 cd frontend && npx tsc --noEmit && npx tsc -p tsconfig.tests.json --noEmit && npx vitest run && npm run build
 python backend/scripts/dev/scan_secrets.py     # 硬编码密钥扫描（扫的是 git 跟踪文件集合，含 deliverables/）
 cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_demos.py --check
-# CI 其余 job 跑的都是上面的命令：L0 与 learn 分开跑、golden --dry-run、包黄金集离线档、--suite task、e2e --offline-llm、playwright
+# CI 其余 job 跑的都是上面的命令：L0 与 learn 分开跑、golden --dry-run、包黄金集离线档、评审套件离线档、--suite task、e2e --offline-llm、playwright
 # ⚠️ 只在「PR → master/dev」或手动触发才跑的 job：test-e2e-fullstack（Docker 起 PG+Neo4j）、test-guard-effectiveness（变异矩阵 3 片）
 #    ⇒ 直接 push 到 master 会绕过这两道门禁。
 ```
@@ -229,9 +252,10 @@ cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_de
   **任务状态**只从纯函数状态机出；**安全联锁**只从 `app/data/control.py` 出（独立于契约与审批）。
   ⭐ **审批拒绝分叉只有一个真相源** = `app/agent/tasks/harness.py::approval_transition`。
 - **三处校验**（`agent/validation/`）：`action_gate.py`（动作前领域闸：`DENIED` reason 带 `domain:` + 约束 id +
-  证据编号；联锁 `INTERLOCKED`；取值读 L1 真值，缺值不填 0）+ `output_check.py`（出口数值/证据核对，
-  高风险结论缺证据 ⇒ 降级）+ `post_check.py`（执行后比对 `effects` 与实际状态 → `ops.verification_events`；
-  mismatch 升级 FAILED；崩溃恢复对账幂等）。
+  证据编号；联锁 `INTERLOCKED`；取值读 L1 真值，缺值不填 0）+ `output_check.py`（**出口六检**：`[n]` 引用合法性 /
+  常驻条款不缺 / 数值断言交叉核对 / 高风险结论带证据 / **证据编号必须在包里有出处**（`evidence_check.py`）/
+  **「建议」不得说成「已执行」**（真相源 = ActionBus 结论 + 账本；命中即追加「【更正】未执行」并降级））+ `post_check.py`
+  （执行后比对 `effects` 与实际状态 → `ops.verification_events`；mismatch 升级 FAILED；崩溃恢复对账幂等）。
 - **L2 本体**：真相源 = 包内 `ontology.yaml`（版本 = sha256）；`rules.py` 纯函数（约束/动作/状态转移，
   缺值 fail-closed）；`alignment.py` 五类映射 + `equivalent` 闸门（未批准/低置信不得画等号；
   自动候选 0.92 × 0.8 = 0.736）；`service.py` 修订管线（校验→快照→原子写→刷新缓存）；
@@ -240,10 +264,14 @@ cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_de
   `ontology_link.py` 本体语义增强（扩展词只进 BM25，向量仍原问题；契约不可用 ⇒ 可见降级）。
 - **L1 数据**：`data/catalog.py`（数据目录/血缘/冲突，来自包声明）+ `data/state.py`（`ops.device_state`
   带乐观并发 `updated_at`）+ `data/control.py`（联锁，独立读 `data/interlocks.yaml`）。
-- ⚠️ **三个评测口径互不混**：① 包黄金集读包内 `eval/golden.yaml`（14 条）；
+- ⚠️ **四个评测口径互不混**：① 包黄金集读包内 `eval/golden.yaml`（16 条）；
   ② 动作守门读仓库级 `specs/task-action-golden-set.json`（14 条，闸门 G1–G6，G6=`expected_denials`）；
-  ③ 本体增强对照实验 24 题 × T0/T1/T2（离线档=上下文门控桩，**不是模型能力结论**）。
-  判据性质决定能否否决：脱敏率（确定性）一票否决；条款覆盖率/转人工落点（模型相关）只报不否决；分母 0 返回 `None`。
+  ③ 本体增强对照实验 24 题 × T0/T1/T2（离线档=上下文门控桩，**不是模型能力结论**）；
+  ④ **独立评审套件**读①的跑批产物（`python -m app.evaluation.review_runner --input …`）：
+  评审员只读 `REVIEW_LLM_*`（永不回落 `LLM_API_KEY`），结论只认「证据落地」的问题，
+  离线档 = 接线验证、真模型档 = 内容结论（需 `REVIEW_LLM_API_KEY`，缺 key 退出码 2 不写假数）。
+  判据性质决定能否否决：脱敏率（确定性）一票否决；条款覆盖率/转人工落点（模型相关）只报不否决；分母 0 返回 `None`；
+  ①的工具/拦截/证据落地指标**只报不否决**（真模型基线出来之前不设阈值）。
 - ⚠️ **领域字面量守卫零容忍**（`tests/test_domain_literal_scan.py`，只扫 `backend/app` AST）：
   包术语（设备/报警码/机理 id/约束 id）不得写进产品代码。
 - **可观测/溯源**：`observability/tracer.py` + `api/traces.py`（节点/LLM/工具 span 入 PG）；SSE `sources`。
@@ -306,6 +334,15 @@ cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_de
   以及包文档向量导入有没有在预热结论前抢跑。
 - 答案少条款 ⇒ 查包的 `safety.notices`；动作没落库 ⇒ 被会话作用域风险闸（`agent/actions/conversation.py`）或
   领域闸/联锁拦下（查 `task_actions.error` / 审计接口 `/api/audit/actions`）。
+- 答案引用了**不存在的标准/规程编号或章节** ⇒ 查 `safety_checks.output_check.unknown_evidence`
+  （`evidence_check.py` 按包文档编号 + 章节字面核对；失败在答案尾部追加「证据核对声明」并判 `verification_failed`）。
+- 答案说「已执行」但账本里没有 ⇒ 查 `safety_checks.output_check.claimed_unexecuted`
+  （真相源 = `tool_events` 的 EXECUTED ∪ 账本 `conversation:<id>`；侧车 `actions/outcome_scope.py` 跨执行器线程回传结论；
+  命中在答案尾部追加「【更正】系统本轮未执行该操作」并判 `verification_failed`）。
+- 评审产物里一堆问题但 `ungrounded_issues` 也多 ⇒ 评审员在编证据，落地过滤是对的；
+  `review_error` 非空 ⇒ 评审未生效（解析/调用失败），**不是通过**，门禁会红。
+- 评审 `--mode real` 退出码 2 ⇒ 没配 `REVIEW_LLM_PROVIDER` / `REVIEW_LLM_API_KEY`；
+  **不要**为了跑通把 `LLM_API_KEY` 抄过去 —— `meta.independence=same_model` 会如实标成「自己给自己打分」。
 - ⚠️ PG 布尔列不收 1/0；`substr(timestamptz, …)` 在 PG 不存在（用 `created_at::date` / `to_char`）；
   `PoolClosed: pool is already closed` ⇒ 关池前先 `close_checkpointer()`，换事件循环必须重建池。
 - ⚠️ **后端全量测试可能挂在单测上**：`tests/actions/test_shell_server.py` 会真向 LLM 供应商发请求

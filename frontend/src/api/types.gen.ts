@@ -1544,18 +1544,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Feedback
+         * @description 反馈列表（triage 入口）：按赞/踩过滤，最新的在前。需要审计读权限。
+         */
+        get: operations["list_feedback_api_feedback_get"];
         put?: never;
         /**
          * Submit Feedback
-         * @description 提交反馈
+         * @description 提交反馈（落库）。
          *
-         *     当前 Demo 版本仅记录日志，不持久化。
-         *     生产环境可存入数据库用于分析。
-         *
-         *     ⚠️ 2026-11-04 (波次三): 此前是全站唯一无鉴权端点 —— 匿名可无限刷日志
-         *       (噪声注入); 且非法 rating 返回 `200 + received:False`, 前端拿到的是
-         *       模糊信号。现在: 挂登录依赖; 非法 rating 回 422 (FastAPI 校验语义)。
+         *     非法 rating 回 422；落库失败回 503（「没存上」不能说成「收到了」）。
          */
         post: operations["submit_feedback_api_feedback_post"];
         delete?: never;
@@ -2829,6 +2828,43 @@ export interface components {
             note: string;
         };
         /**
+         * FeedbackAck
+         * @description POST 的回执：`received=True` 向后兼容旧契约；`id` 是落库行 id（可用来对账）
+         */
+        FeedbackAck: {
+            /** Id */
+            id: number;
+            /**
+             * Received
+             * @default true
+             */
+            received: boolean;
+        };
+        /** FeedbackEvent */
+        FeedbackEvent: {
+            /** Comment */
+            comment: string;
+            /** Conversation Id */
+            conversation_id: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Message Id */
+            message_id: string;
+            /** Rating */
+            rating: string;
+            /** User Id */
+            user_id: string;
+        };
+        /** FeedbackPage */
+        FeedbackPage: {
+            /** Items */
+            items: components["schemas"]["FeedbackEvent"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * FeedbackRequest
          * @description 反馈请求
          */
@@ -2838,6 +2874,11 @@ export interface components {
              * @default
              */
             comment: string;
+            /**
+             * Conversation Id
+             * @default
+             */
+            conversation_id: string;
             /** Message Id */
             message_id: string;
             /** Rating */
@@ -6518,6 +6559,38 @@ export interface operations {
             };
         };
     };
+    list_feedback_api_feedback_get: {
+        parameters: {
+            query?: {
+                rating?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     submit_feedback_api_feedback_post: {
         parameters: {
             query?: never;
@@ -6537,7 +6610,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["FeedbackAck"];
                 };
             };
             /** @description Validation Error */

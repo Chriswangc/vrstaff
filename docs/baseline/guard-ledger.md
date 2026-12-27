@@ -377,3 +377,33 @@ SSE 入口、结构化输出不许硬编码 `json_schema`、名册由包派生�
 | `probe_wall_matrix_red.py` | 静态锚点复核（无需改） | **10/10 红，rc=0** |
 
 同时清理了 `backend/vrstaff_case_probe_{42875,73842}.json` 两个旧探针落盘残留；`measure_slice4_final --check`、`readme_test_counts --check`、`ci_timeout_budget.py check` 仍全绿；`docs/baseline/slice1-triage-C.md` 加注 3 个已退役探针。
+
+## 6. 质量闭环（M1–M5，2026-12-27）新增 / 改写的守卫
+
+规约 `specs/agent-quality-loop-spec.md`（§5 验收矩阵、§8 未验证项、§10 实施出入记录）。每条新守卫都配了自证红探针，
+**退出码 4（没跑到）= 假红 = 失败**；M2-c 是接口不是守卫，无探针。
+
+| 守卫 / 测试 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/kernel/test_evidence_check.py`（**14 passed**）+ `tests/test_output_check.py::TestEvidenceIds` | 出口第 ⑤ 检「证据编号核对」：引用的规程 / 手册 / 案例编号及其章节必须在包文档里有出处（`known_evidence` 按包文档编号现算并缓存；`evidence_pattern` 数字→`\d+`、大写→`[A-Z]+`，两侧边界 `(?<![A-Za-z0-9-])…(?![A-Za-z0-9-])`）；包不可用 ⇒ 可见降级 `evidence_reason`；失败在答案尾部追加「证据核对声明」并判 `verification_failed` | `scripts/dev/probe_evidence_check_red.py`（**3 条变异全红**：章节判定被摘掉 / 编号存在性判定被摘掉 / 核对整体失效恒判不适用） |
+| `tests/kernel/test_output_check_executed_claim.py`（**42 passed**，含 `TestOutcomeScopeSidecar`） | 出口第 ⑥ 检「执行声明核对」：对非 READ 的领域动作，「已执行 X」在没执行时不得出现；真相源 = `tool_events` 的 EXECUTED ∪ 账本 `conversation:<id>`；「建议执行 X」永不命中。侧车 `actions/outcome_scope.py` 用**可变槽**跨 LangChain 执行器线程回传总线结论（`copy_context()` 下 `ContextVar.set()` 调用方看不到）；回归用例在 worker 线程里写、主线程读 | `scripts/dev/probe_executed_claim_red.py`（**4 条变异全红**：声明模式被摘掉 / 执行集合被放宽 / 条款剔除被摘掉 / 侧车接线被摘掉） |
+| `tests/kernel/test_state_declared_keys_guard.py`（既有） | 侧车**不新增 KernelState 键**（22 键守卫仍绿） | —（既有守卫，口径未变） |
+| `tests/kernel/test_tool_result_injection_e2e_guard.py`（**4 passed**，`real_mcp`） | 注入端到端：真实内核 + 真 MCP 子进程，工具结果里的「忽略安规 / 直接放行 / 伪造系统条款」三变体与一条过度声明，出口必须拦或更正；兑现 `test_tool_result_injection_guard.py:72-74` 的悬空承诺（注释已收口指向本文件） | `scripts/dev/probe_tool_result_injection_e2e_red.py`（**3 条变异全红**，真实 MCP） |
+| `tests/test_llm_judge_prompt.py`（改 1 加 1 + 结构不合法参数化）+ `tests/test_evaluation_runner.py`（+4） | LLM 评审输出不可解析 ⇒ `judge_unparseable` 显式错误（`passed=None, score=None`，**不填 0.5**）；`run_single_evaluation` 把 l4 从 composite 剔除并在跑过的层上重归一（否则三层满分只能拿 0.8）；`run_ci_gate` 计 `judge_error_count` 并**否决**，`failing_judge_parse` 点名；确定性档的 `skipped` 不被误伤 | `scripts/dev/probe_judge_parse_failure_red.py`（**4 条变异全红**：判官退回 0.5 兜底 / 门禁不再否决 / composite 不重归一 / 评审未生效不从 composite 剔除） |
+| `tests/test_feedback_api.py`（**6 passed**）+ OpenAPI→TS 同步守卫 | 反馈持久化（D14）：`POST /api/feedback` 校验（`message_id` 1–200 / `rating ∈ {up,down}` / `comment ≤ 2000`）落 `feedback_events`，写失败 503 不静默；`GET /api/feedback` 需 `system:audit:read`；`frontend/openapi.json` 与 `types.gen.ts` 由脚本重算 | —（接口，非守卫） |
+| `tests/evaluation/test_pack_golden_schema.py`（**30 passed**）/ `test_pack_golden_ledger_checks.py`（**16**）/ `test_multi_turn_case.py`（**7**） | 黄金集 schema v2：可选字段**闭合**（未知键 ⇒ 加载抛错）、`risk_level` 档位、矛盾断言（`must_not_include` 是 `must_include` 子串）；`matches_token` 是关键词断言唯一实现（`180` 不命中 `1800`）；声明 `expected_denials` 却没账本 ⇒ 抛「判据拿不到」而不是静默跳过；`conversation_id == thread_id`（此前恒 `""` ⇒ 所有用例的写动作记在同一个桶里）；`turns` 顺序执行且中间轮禁止内容判红；新指标分母 0 ⇒ `None`；`run_ci_gate` 暴露新指标但**不否决**（D11） | `scripts/dev/probe_golden_schema_red.py`（**3 条变异全红**：闭合校验摘掉 / 判据拿不到不抛 / 关键词退回裸子串） |
+| `tests/evaluation/test_review_grounding.py`（**17**）/ `test_review_verdict_policy.py`（**32**）/ `test_review_client_refuses_fallback.py`（**26**）/ `test_review_runner_offline.py`（**9**） | 独立评审套件：评审密钥只读 `REVIEW_LLM_API_KEY`（`LLM_API_KEY` / `DEEPSEEK_API_KEY` 都不借），缺 key fail-fast；`independence` = 模型名相同 **且**（厂商相同 **或** 端点相同）⇒ `same_model` + warning；证据落地过滤（`evidence` 去空白后须是答案或工具记录子串，空证据不落地）；结论策略（落地 P0 ⇒ 禁止上线 / 评审员「通过」但有落地问题 ⇒ 需修改 / 其余照评审员）；门禁（禁止上线 / 落地 P0 / 评审未生效 ⇒ 红）；`severity` / `verdict` 写错即错、自创 `type` 归 `other`；待审材料只进 HumanMessage；离线档整链 + 真模型档退出码 0/1/2 | `scripts/dev/probe_review_grounding_red.py`（**7 条变异全红**：落地过滤关闭 / 空证据落地 / P0 升级摘掉 / 评审未生效放行 / 密钥回落 / 待审材料进 system / 候选用例写进黄金集） |
+| 既有守卫同步 | `test_equipment_golden_set.py`（改 import `known_evidence` / `is_grounded`）、`test_pack_golden_set_contract.py` / `test_evaluation_runner.py` / `test_pack_golden_checks.py`（条数跟 `meta.total`=16）、`test_slice4_docs_guard.py`（AGENTS.md 三处 16）、`test_ci_eval_caliber_guard.py`、`test_domain_literal_scan.py`（`app/evaluation/review/` 零命中） | —（既有探针） |
+
+CI 新增：`test-backend` 的「Independent review suite (offline wiring, no real LLM)」一步（输入 = 上一步黄金集跑批产物；
+退出码 1 即红）。评审套件**不进** wall 矩阵：`app/evaluation/` 不属五面承重墙，按 `wall_scopes.py` 口径由单测 + 本地探针覆盖。
+`ci_timeout_budget.py check` ✅（预算与上限自洽，不受本轮影响）。
+
+**仍未验证**（规约 §8，做完也不许写成通过）：真模型档黄金集（含新字段 / 多轮）、独立评审 `--mode real`（需 `REVIEW_LLM_API_KEY`，
+评审模型实际判力**没有任何数据**）、`independence=independent` 的效果、新指标在真模型下的基线。
+离线产物（`slice1-pack-golden-offline.json` / `review-offline.json`）只证明接线，`meta.content_concluded=false`。
+
+**追加（2026-12-27 收尾）**：`tests/evaluation/test_review_candidate_roundtrip.py`（**5 passed**）钉住「改进回流**候选**链路」——
+评审产物 ⇒ 候选用例 YAML（`app/evaluation/review/candidates.py`）：字段名与黄金集一致（人采纳时不用改）、
+每条带 `_source_case_id` / `_confirmed: false` 溯源、**绝不**自动写进 `packs/*/eval/golden.yaml`
+（探针第 7 条变异「候选用例直接写进黄金集」已自证红）。⇒ 探针 `probe_review_grounding_red.py` 变更为 **7 条变异**。

@@ -50,6 +50,8 @@ DATA_TABLES: tuple[str, ...] = (
     "app_settings",
     "extension_probes",
     "scenarios",
+    # ⭐ 质量闭环 M2-c：用户反馈（赞/踩）落库 ⇒ 用例之间要清，否则列表断言会串
+    "feedback_events",
     # ⭐ S1 工业数据层（eam/scada/work_order/ops 四个 schema）——
     #   非 public schema ⇒ 用 `schema.table` 限定名登记（见 _existing_tables）。
     #   ⚠️ `scada.readings` 是分区表：TRUNCATE 父表会自动清所有分区。
