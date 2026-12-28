@@ -247,4 +247,10 @@ def invoke_review(llm: BaseChatModel, messages: list[BaseMessage]) -> ReviewVerd
     verdict = verdict_from_text(text)
     if verdict is not None:
         return verdict
-    raise ReviewUnparseable(repr(text[:120]) if text else "（模型没有返回任何正文）")
+    reason = repr(text[:120]) if text else "（模型没有返回任何正文）"
+    err = out.get("parsing_error") if isinstance(out, dict) else None
+    if err:
+        # ⚠️ 工具调用到了但结构校验没过（如 issues 写成坏 JSON 字符串）——
+        #   把校验错挂上，排障时不用再拿模型原始响应去猜。
+        reason = f"{reason}；{str(err)[:160]}"
+    raise ReviewUnparseable(reason)

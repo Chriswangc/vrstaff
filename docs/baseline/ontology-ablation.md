@@ -70,6 +70,10 @@
    需要真模型数字时：配置 `LLM_API_KEY` 后执行
    `cd backend && python scripts/dev/run_ontology_ablation.py --mode real`，
    产物为 `docs/baseline/ontology-ablation-real.json`（含 `meta.model` 与运行时间）。
+   - **2026-12-28 补记（尝试跑过，仍被阻塞）**：本机配置了真实端点（qwen3.5:2b / 4b，~4k tokens 上下文）后执行
+     `--mode real`：T0（1242 字符）/ T1（3028 字符）可跑，**T2 上下文 24558 字符**被端点拒绝
+     （400「prompt is longer than the context length」）⇒ 脚本在 T2 抛错退出（rc=1），**未落盘**。
+     ⇒ 真模型档仍**未验证**；换更长上下文的模型后可重跑。
 3. 查询类真值来自**开发库当前种子**（`scripts/seed_equipment_ops.py`：12 台设备 / 24 测点 /
    读数、报警、工单、巡检种子）。读数类极值（Q08）随种子时点变化，但脚本每次现算真值 ⇒ 与库一致；
    重灌种子后重跑离线档即可刷新产物。

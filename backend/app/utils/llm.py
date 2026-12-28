@@ -346,6 +346,9 @@ def _llm_cache_key(cfg: ResolvedLLM, include_usage: bool = False) -> tuple:
         cfg.provider, cfg.protocol, cfg.base_url, cfg.api_key,
         cfg.model, cfg.temperature, cfg.max_tokens,
         include_usage,
+        # ⭐ 推理强度也进键：它是在 _build_openai 里读 settings 的实例维度
+        #   （少这个维度 ⇒ 改了 LLM_REASONING_EFFORT 还拿回旧实例 ⇒ 静默失效）
+        (settings.LLM_REASONING_EFFORT or "").strip(),
     )
 
 
@@ -484,6 +487,10 @@ def _build_openai(cfg: ResolvedLLM, include_usage: bool = False) -> BaseChatMode
         #   并**永久降级**(见 _is_bad_request_error / _USAGE_UNSUPPORTED)。
         stream_usage=include_usage,
         extra_body=_thinking_extra_body(cfg.provider),
+        # ⭐ 推理强度（OpenAI 标准字段）：留空 = 不传（走端点默认）。
+        #   部分 qwen 代理不显式传 reasoning_effort="none" 时只吐思考内容、
+        #   流式正文 content 为空 ⇒ 见 settings.LLM_REASONING_EFFORT 的注释。
+        reasoning_effort=(settings.LLM_REASONING_EFFORT or "").strip() or None,
         # ⚠️ 超时与重试 (2026-10-21): 此前这两个参数**没传** → 走 SDK 默认值
         #   (超时 ~600s、2 次重试)。上游挂死时一个请求能拖到分钟级, 而且
         #   没有任何"快速失败"的闸。

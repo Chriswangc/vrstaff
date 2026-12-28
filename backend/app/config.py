@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     #    而 langchain 的 with_structured_output 默认走 json_schema 严格模式,
     #    MiniMax 不支持 response_format → 必然解析失败。两个都要设。
     LLM_THINKING: str = "off"   # off | split
+    # OpenAI 兼容端点的推理强度（如 "none" / "low" / "medium" / "high"）。
+    # 留空 = 请求里不带该字段（走端点默认）。
+    # ⚠️ 部分推理模型 / 兼容代理不显式传 reasoning_effort="none" 时只吐思考内容、
+    #    流式正文 content 为空（实测 qwen3.5 代理）⇒ 这类端点把它设为 none。
+    #    它不是 MiniMax 私有参数，任何 OpenAI 兼容端点都认这个标准字段。
+    LLM_REASONING_EFFORT: str = ""
     # with_structured_output 的实现方式。MiniMax 只支持 function_calling。
     LLM_STRUCTURED_METHOD: str = "function_calling"
 

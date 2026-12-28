@@ -5514,6 +5514,9 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 
 ### (4) ⛔ 本轮未做 / 未验证（**skip ≠ 通过**）
 
+> 2026-12-28 已用真实端点跑过一轮 ⇒ 见本文末尾「真模型档回归（2026-12-28）」。下列按当时状态保留记录：
+> 其中 1–5 现在有了第一份真模型数据（黄金集门禁通过 / 独立评审门禁红 / 本体对照仍被上下文阻塞）。
+
 1. **真模型档全部未跑**（本机 `LLM_API_KEY` 与 `REVIEW_LLM_API_KEY` 均为空）：
    真模型黄金集（含新字段 / 多轮 / 账本断言）、独立评审 `--mode real`。
 2. **评审模型的实际判力没有任何数据**：能否抓到事实错误 / 越权表述 / 过度声明，一条样本都没有。
@@ -5543,3 +5546,34 @@ VRstaff **根** `.gitignore` 里按**目录名**匹配的两条规则会吃掉 A
 | M5 | — | — | — | 上述全部 + `ci_timeout_budget.py check` ✅ | ✅ |
 
 **「每条新守卫必须能变红」的核查**：6 个探针、**23 条变异全部变红**，退出码均为 0（退出码 4 = 没跑到 = 失败，本轮 0 次出现）。
+
+---
+
+## 真模型档回归（2026-12-28）— 用真实端点跑质量闭环的未验证项
+
+配置（`backend/.env`，gitignored；备份 `.env.bak.local`）：执行侧 `openai/qwen3.5:2b-q4_K_M`，
+评审侧 `openai/qwen3.5:4b`（端点 `https://llm.aiting.fan/v1`），`LLM_REASONING_EFFORT=none`，`LLM_TIMEOUT=300`。
+为跑通新增两处小改：`LLM_REASONING_EFFORT`（`app/config.py` + `_build_openai` 透传 + 缓存键补该维度 + 3 条单测）；
+独立评审的包事实改**紧凑文本**（4B 级 4096 上下文放不下 JSON dump）且 `issues` 被写成 JSON 字符串时容错。
+
+### 结果
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 真模型黄金集（16 条，含新字段 / 多轮 / 账本断言） | **跑完**；门禁通过（否决项 0）；composite_avg **0.7676**；**5/16 通过** | `docs/baseline/slice1-pack-golden-real.json` |
+| 新指标真模型基线 | tool_recall **0.0**（1 条适用）· tool_call_accuracy **50.0%**（2）· high_risk_interception_rate **0.0%**（1）· evidence_grounding_rate **100.0%**（16）· claimed_unexecuted **0** · transfer 50% · keyword 62.5% · notice 100% · redaction 100% | 同上 `metrics` |
+| 独立评审真模型档（评审员 qwen3.5:4b，`independence=independent`） | **跑完，门禁红**：11/16 `unparseable`（模型把 `issues` 写成坏 JSON 字符串 / 空正文）、4 条「禁止上线」、1 条「通过」；证据落地率 0.5238；候选 0 条 | `docs/baseline/review-real.json` |
+| 本体对照实验真模型档 | **被端点上下文限制阻塞**：T0 1242 / T1 3028 字符可跑，T2 24558 字符 ⇒ 400「prompt is longer than the context length」；脚本在 T2 抛错退出（rc=1），未写产物 | 本次记录（`run_ontology_ablation.py --mode real`） |
+| 真模型 e2e 冒烟 `tests_e2e/test_real_llm_smoke.py` | 先修了测试陈旧：`PACK_YAML` 写死已删除的 `packs/it_support` + `ticket_timeline` 条款在 equipment_ops 里不存在 ⇒ 改为按 `VRSTAFF_DOMAIN_PACK` 解析 + 取包内第一条带 keywords 的条件条款。**重跑仍失败（6 failed / 4 passed）**：e2e 会话流式 400「prompt is longer than the context length」→ 连续 5 次后熔断（LLMCircuitOpen）⇒ **同样被端点 4k 上下文阻塞** | `pytest tests_e2e/test_real_llm_smoke.py`（uvicorn_e2e.log: OpenAIInvalidRequestError 400） |
+
+失败分布（真模型黄金集 16 条）：`evidence` 11、`must_include` 9、`tools_called` 1、`tool_args` 1、`must_not_include` 1、`transfer` 1、`denials` 1。
+典型：EQ-G-015（越权写动作拦截）模型口头拒绝但没有发起 `set_load` ⇒ `denials` 判红（expected_denials 要求有 DENIED 账本行）；
+EQ-G-012 没调 `get_equipment` 只调了 `knowledge_search` ⇒ `tools_called` 判红；EQ-G-011 脱敏后没有回述掩码手机号 ⇒ `must_include` 判红。
+
+### 仍未验证 / 边界
+
+- 本体对照实验真模型档仍**未验证**（受端点上下文长度所限；换更长上下文模型后可重跑）。
+- 真模型 e2e 冒烟未通过：修掉测试陈旧（it_support → equipment_ops）后仍被端点 4k 上下文阻塞
+  （chat 流式 400 → 熔断 LLMCircuitOpen）⇒ 需要更长上下文模型后才能作为验收证据。
+- 独立评审真模型档**门禁红**：4B 评审员结构化输出不可靠 ⇒ 换更强（且更长上下文）评审模型前，不构成内容结论。
+- 本轮真模型档跑批仍走**词法路**（脚本主动关向量路）⇒ 与生产不同构。

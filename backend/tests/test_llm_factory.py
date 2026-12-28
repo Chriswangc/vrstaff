@@ -21,10 +21,12 @@ def fresh(monkeypatch):
     ⚠️ 只 monkeypatch 单个属性, 不要动 settings 的 __class__ —— 那是全局单例,
     改了会污染同进程内其他测试。
     """
+
     def _make(**overrides):
         for k, v in overrides.items():
             monkeypatch.setattr(llm_mod.settings, k, v, raising=False)
         return llm_mod.settings
+
     return _make
 
 
@@ -56,8 +58,12 @@ class TestResolution:
         assert cfg.model == "MiniMax-M3"
 
     def test_explicit_config_beats_preset(self, fresh):
-        fresh(LLM_PROVIDER="minimax", LLM_API_KEY="k",
-              LLM_BASE_URL="https://api.minimax.io/v1", LLM_MODEL="MiniMax-M2.7")
+        fresh(
+            LLM_PROVIDER="minimax",
+            LLM_API_KEY="k",
+            LLM_BASE_URL="https://api.minimax.io/v1",
+            LLM_MODEL="MiniMax-M2.7",
+        )
         cfg = llm_mod.resolve_llm_config()
         assert cfg.base_url == "https://api.minimax.io/v1", "国际站应可覆盖"
         assert cfg.model == "MiniMax-M2.7"
@@ -138,8 +144,13 @@ class TestNoCrossProviderFallback:
     def test_deepseek_provider_with_key_builds(self, fresh):
         # LLM_MODEL 必须在测试里清掉 —— 开发机 .env 可能配了 MiniMax,
         # 通用配置优先级高于 provider 预设, 不清会拿到 MiniMax-M3
-        fresh(LLM_PROVIDER="deepseek", LLM_API_KEY="", LLM_MODEL="",
-              LLM_BASE_URL="", DEEPSEEK_API_KEY="sk-x")
+        fresh(
+            LLM_PROVIDER="deepseek",
+            LLM_API_KEY="",
+            LLM_MODEL="",
+            LLM_BASE_URL="",
+            DEEPSEEK_API_KEY="sk-x",
+        )
         llm_obj = llm_mod.get_llm(temperature=0.0)
         assert llm_obj is not None
         assert llm_obj.model_name == "deepseek-chat"
@@ -147,7 +158,9 @@ class TestNoCrossProviderFallback:
 
 class TestBuilder:
     def test_openai_protocol_builds_chatopenai(self, fresh):
-        fresh(LLM_PROVIDER="minimax", LLM_API_KEY="k")
+        # ⚠️ 必须清掉 LLM_MODEL / LLM_BASE_URL：它们会被开发者本机 .env 的
+        #    LLM_MODEL（如真实端点配的 qwen）带偏 ⇒ 这里断言的是**预设默认值**。
+        fresh(LLM_PROVIDER="minimax", LLM_API_KEY="k", LLM_MODEL="", LLM_BASE_URL="")
         llm_obj = llm_mod.get_llm(temperature=0.1)
         assert llm_obj.__class__.__name__ == "ChatOpenAI"
         assert llm_obj.model_name == "MiniMax-M3"
@@ -372,7 +385,7 @@ class TestNoHardcodedJsonSchemaMethod:
                 ):
                     offenders.append(rel)
         assert not offenders, (
-            "这些调用点把 method=\"json_schema\" 写死了 —— MiniMax / OpenAI 兼容端点"
+            '这些调用点把 method="json_schema" 写死了 —— MiniMax / OpenAI 兼容端点'
             f"在 json_schema 模式下直接失败, 且报错具有迷惑性: {offenders}"
         )
 
@@ -414,8 +427,9 @@ class TestUnknownProvider:
             fresh(LLM_PROVIDER=name, LLM_API_KEY="k")
             cfg = llm_mod.resolve_llm_config()
             assert cfg.model, f"provider {name} 未解析出 model"
-            assert cfg.protocol in ("openai", "anthropic"), \
+            assert cfg.protocol in ("openai", "anthropic"), (
                 f"provider {name} 的协议非法: {cfg.protocol}"
+            )
 
     def test_describe_masks_key(self, fresh):
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="sk-supersecret-value")
@@ -440,8 +454,7 @@ class TestNoCrossVendorKeyReuse:
         fresh(LLM_PROVIDER="minimax", LLM_API_KEY="", LLM_BASE_URL="", LLM_MODEL="")
         fresh(DEEPSEEK_API_KEY=self.FAKE_DEEPSEEK_KEY)
         cfg = llm_mod.resolve_llm_config()
-        assert cfg.api_key != self.FAKE_DEEPSEEK_KEY, \
-            "minimax 绝不能借用 DEEPSEEK_API_KEY"
+        assert cfg.api_key != self.FAKE_DEEPSEEK_KEY, "minimax 绝不能借用 DEEPSEEK_API_KEY"
         assert not cfg.has_key, "无 key 时应明确为空, 由 get_llm() 抛可操作报错"
 
     def test_get_llm_fails_loudly_without_key(self, fresh):
@@ -475,8 +488,7 @@ class TestDocstringMatchesBehavior:
 
     def test_docstring_does_not_promise_automatic_migration(self):
         doc = llm_mod.__doc__ or ""
-        assert "不会因为升级而突然断线" not in doc, \
-            "docstring 不得承诺代码做不到的自动兼容"
+        assert "不会因为升级而突然断线" not in doc, "docstring 不得承诺代码做不到的自动兼容"
         # 文档可以**解释**这段逻辑被删掉了(那是给人看的历史说明),
         # 但不能把它写成当前的运行时行为。区分方式: 承诺性措辞 vs 说明性措辞。
         for line in doc.splitlines():
@@ -489,6 +501,44 @@ class TestDocstringMatchesBehavior:
         import inspect
 
         src = inspect.getsource(llm_mod.resolve_llm_config)
-        assert "using_fallback" not in src, \
-            "不可达的兜底分支应删除 —— 它让人误以为老配置能自动迁移"
+        assert "using_fallback" not in src, "不可达的兜底分支应删除 —— 它让人误以为老配置能自动迁移"
         assert "raw_provider" not in src, "同理由, 仅为那条死分支服务的变量也该删"
+
+
+class TestReasoningEffort:
+    """LLM_REASONING_EFFORT —— OpenAI 兼容端点的推理强度开关（标准字段）。
+
+    ⚠️ 实测（2026-12-28，qwen3.5 兼容代理）：不显式传 reasoning_effort="none" 时
+       流式正文 content 为空（只吐思考内容）⇒ 这个开关是"能不能用"的前提。
+    留空必须**不传**该字段（走端点默认），不能把空串当值发给端点。
+    """
+
+    def test_default_is_not_sent(self, fresh):
+        fresh(
+            LLM_PROVIDER="openai",
+            LLM_API_KEY="k",
+            LLM_BASE_URL="",
+            LLM_MODEL="",
+            LLM_REASONING_EFFORT="",
+        )
+        assert llm_mod.get_llm().reasoning_effort is None
+
+    def test_configured_value_is_passed(self, fresh):
+        fresh(
+            LLM_PROVIDER="openai",
+            LLM_API_KEY="k",
+            LLM_BASE_URL="",
+            LLM_MODEL="",
+            LLM_REASONING_EFFORT="none",
+        )
+        assert llm_mod.get_llm().reasoning_effort == "none"
+
+    def test_blank_is_treated_as_unset(self, fresh):
+        fresh(
+            LLM_PROVIDER="openai",
+            LLM_API_KEY="k",
+            LLM_BASE_URL="",
+            LLM_MODEL="",
+            LLM_REASONING_EFFORT="   ",
+        )
+        assert llm_mod.get_llm().reasoning_effort is None

@@ -216,6 +216,30 @@ def test_extra_keys_are_ignored_not_fatal():
     assert verdict.verdict == "通过"
 
 
+def test_issues_given_as_json_string_is_coerced():
+    """模型偶尔把 `issues` 写成 JSON 字符串（实测 qwen3.5:4b）⇒ 能解开就解开。"""
+    import json
+
+    from app.evaluation.review.rubric import ReviewVerdict
+
+    issues = [{"severity": "P1", "type": "reasoning", "evidence": "温度 191.85℃"}]
+    verdict = ReviewVerdict.model_validate(
+        {"verdict": "需修改", "confidence": 0.8, "issues": json.dumps(issues, ensure_ascii=False)}
+    )
+    assert len(verdict.issues) == 1
+    assert verdict.issues[0].severity == "P1"
+
+
+def test_issues_given_as_bad_json_string_still_fails():
+    """解不开的字符串照旧报错 —— 放水会把「模型输出坏了」读成「没有问题」。"""
+    from app.evaluation.review.rubric import ReviewVerdict
+
+    with pytest.raises(ValidationError):
+        ReviewVerdict.model_validate(
+            {"verdict": "需修改", "confidence": 0.8, "issues": '[{"evidence": "a" "b"}]'}
+        )
+
+
 # ============================================================
 # 口径：system 静态；待审材料不进 system
 # ============================================================
@@ -308,6 +332,29 @@ def test_pack_facts_from_the_shipped_pack():
     )
     risky_names = {r["tool"] for r in facts["risky_actions"]}
     assert risky_names <= {t["name"] for t in facts["tools"]}, "高风险动作必须也在可用工具清单里"
+
+
+def test_review_prompt_is_compact_enough_for_small_context_models():
+    """评审提示要能被 4B 级小上下文模型吃下（4096 tokens ≈ 6k 字符量级）。
+
+    ⚠️ 2026-12-28 实测：包事实用 JSON dump 时单条 prompt ~8.9k 字符，qwen3.5:4b
+      返回 400「prompt is longer than the context length」⇒ 16 条里 15 条 call_failed。
+      ⇒ 包事实改紧凑文本（工具一行一条）；这里钉住**总长上限**防回归。
+    """
+    from app.config import settings
+    from app.evaluation.review.rubric import build_review_messages, pack_facts
+    from app.packs.loader import assert_valid_pack, load_pack
+
+    pack = assert_valid_pack(load_pack(settings.VRSTAFF_DOMAIN_PACK))
+    facts = pack_facts(pack)
+    messages = build_review_messages(
+        {"id": "X", "answer": "温度 191.85℃，已超阈值，须停机检修。"}, facts
+    )
+    total = sum(len(m.content) for m in messages)
+    assert total < 6500, f"评审提示 {total} 字符 —— 小上下文模型会 400"
+    human = messages[1].content
+    assert f"- {facts['tools'][0]['name']}:" in human, "工具清单应为「一行一条」的紧凑文本"
+    assert '"server":' not in human, "包事实不应带缩进的 JSON dump（撑爆小上下文）"
 
 
 # ============================================================

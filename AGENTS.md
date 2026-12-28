@@ -35,10 +35,13 @@
   **独立评审套件**（`app/evaluation/review/`：评审员只读 `REVIEW_LLM_*` 永不回落执行侧密钥、
   结论只认证据落地的问题、`needs_test_case` 回流成候选用例）。每条新守卫都配了自证红探针。
 - ⛔ **未验证的**（**skip ≠ 通过**）：
-  - 对照实验**真模型档**未跑（本机 `LLM_API_KEY` 为空；`--mode real` 缺 key 拒绝运行、不写假数）；
-  - **质量闭环的真模型档全部未跑**：真模型黄金集（含新字段/多轮）、独立评审 `--mode real`
-    （需 `REVIEW_LLM_API_KEY`；评审模型的实际判力**没有任何数据**）、`independence=independent` 的效果、
-    新指标在真模型下的基线（转否决项的前提）。离线档产物只证明接线，不证明内容。
+  - 真模型档 2026-12-28 已用真实端点跑过一轮（`backend/.env` 执行侧 `qwen3.5:2b-q4_K_M`、评审侧 `qwen3.5:4b`，
+    `LLM_REASONING_EFFORT=none`；详见台账「真模型档回归」）：
+    真模型黄金集 **跑完**（门禁通过，composite 0.7676，5/16 通过，新指标基线在 `slice1-pack-golden-real.json`）；
+    独立评审 `--mode real` **跑完但门禁红**（4B 评审员 11/16 unparseable、4 禁止上线、1 通过 ⇒ 不构成内容结论）；
+    本体对照**真模型档仍被端点上下文限制阻塞**（T2 24558 字符 > 端点 ~4k tokens 上限 ⇒ 400）；
+    真模型 e2e 冒烟**失败**（先修了测试陈旧：`PACK_YAML` 指向已删除的 `packs/it_support` → 按 `VRSTAFF_DOMAIN_PACK` 解析；
+    重跑仍 6 failed / 4 passed：chat 流式 400「prompt is longer than the context length」→ 熔断 ⇒ 同样被 4k 上下文阻塞）。
   - 向量检索路在本机降级（`.run/vrstaff-data/models` 为空 + `VRSTAFF_DISABLE_MODEL_WARMUP=1`）⇒ 评测数字是词法路口径；
   - design-taste `gate.mjs` 终态 `GATE: OPEN 3`：登录页的 `no-visual / empty-area / h1 与容器左线差 77px` 仍未解决；
     `frontend/.taste-skill/waivers.json` 共 4 条（vendor focus reset ×2、SPA `#root`、登录后 SPA 不装营销 moment）；检查器不覆盖工作台内页；

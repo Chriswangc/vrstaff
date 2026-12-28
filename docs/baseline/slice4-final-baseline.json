@@ -3,13 +3,13 @@
     "cases": 55,
     "cases_source": "pytest tests_e2e/ --collect-only -q",
     "files": 10,
-    "lines": 3838
+    "lines": 3870
   },
   "backend_unit": {
-    "cases": 4161,
+    "cases": 4167,
     "cases_source": "docs/test-counts.json（既有生成产物，单一真相源）",
     "files": 382,
-    "lines": 92378
+    "lines": 92475
   },
   "domain_literals": {
     "details": [],

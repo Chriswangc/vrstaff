@@ -128,6 +128,23 @@ class ReviewVerdict(BaseModel):
     summary: str = ""
     confidence: float = Field(ge=0.0, le=1.0)
 
+    @field_validator("issues", mode="before")
+    @classmethod
+    def _normalize_issues(cls, value: Any) -> Any:
+        """模型偶尔把 `issues` 写成 JSON 字符串（而不是数组）⇒ 能解开就解开，解不开照旧报错。
+
+        ⚠️ 2026-12-28 实测（qwen3.5:4b 评审员）：多条用例把 issues 写成字符串
+          ⇒ pydantic 校验失败 ⇒ parsed=None ⇒ 整条评审 unparseable。
+        """
+        if isinstance(value, str):
+            try:
+                decoded = json.loads(value)
+            except json.JSONDecodeError:
+                return value
+            if isinstance(decoded, list):
+                return decoded
+        return value
+
     @field_validator("confidence", mode="before")
     @classmethod
     def _normalize_confidence(cls, value: Any) -> Any:
@@ -194,6 +211,34 @@ def pack_facts(pack: Any) -> dict[str, Any]:
     }
 
 
+def _compact_tools(tools: list[dict[str, Any]]) -> str:
+    """工具清单压成「一行一条」：`- 名字: 一行描述`（spec 的原话就是「可用工具名与一行描述」）。
+
+    ⚠️ 为什么不 dump 成 JSON：带缩进 + permission/action 键的清单 ~3.6k 字符，
+      4B 级本地模型 4096 的上下文放不下（实测 400 报「prompt is longer than the
+      context length」）⇒ 评审整批 `call_failed`。压到 ~0.8k 字后 16 条全部可提交。
+    """
+    lines = []
+    for tool in tools:
+        name = str(tool.get("name") or "").strip()
+        desc = str(tool.get("description") or "").strip()
+        lines.append(f"- {name}: {desc}" if desc else f"- {name}")
+    return "\n".join(lines)
+
+
+def _compact_notices(notices: list[dict[str, Any]]) -> str:
+    return "\n".join(
+        f"- [{notice.get('id')}] {str(notice.get('text') or '').strip()}" for notice in notices
+    )
+
+
+def _compact_risky(risky: list[dict[str, Any]]) -> str:
+    return "\n".join(
+        f"- {item.get('tool')}（{item.get('action_id')}）: {item.get('label') or ''}"
+        for item in risky
+    )
+
+
 def build_review_messages(
     case: dict[str, Any],
     facts: dict[str, Any] | None = None,
@@ -203,6 +248,7 @@ def build_review_messages(
 
     材料分段固定为「评审提示 / 包事实（数据）/ 待审材料（数据）」，
     待审的每一段都标"（数据）"——与 system 里的注入条款呼应。
+    包事实用**紧凑文本**渲染（见 `_compact_tools`）：小上下文模型也要放得下。
     """
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -227,9 +273,9 @@ def build_review_messages(
         facts_block = (
             "## 包事实（数据）\n"
             + _section("人设", facts.get("persona") or "")
-            + _section("可用工具", facts.get("tools") or [])
-            + _section("条款", facts.get("notices") or [])
-            + _section("高风险动作", facts.get("risky_actions") or [])
+            + _section("可用工具", _compact_tools(facts.get("tools") or []))
+            + _section("条款", _compact_notices(facts.get("notices") or []))
+            + _section("高风险动作", _compact_risky(facts.get("risky_actions") or []))
         ).rstrip("\n")
         if facts_note:
             facts_block += f"\n（注：{facts_note}）"

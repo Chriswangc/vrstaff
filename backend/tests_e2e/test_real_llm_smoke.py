@@ -98,7 +98,26 @@ pytestmark = [
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
-PACK_YAML = REPO_ROOT / "packs" / "it_support" / "pack.yaml"
+
+
+def _active_pack_dir() -> Path:
+    """当前激活的领域包目录（`VRSTAFF_DOMAIN_PACK` → 包目录名）。
+
+    ⚠️ 2026-12-28：本文件原写死 `packs/it_support`（S1 前旧包，已删除）⇒
+      真模型冒烟整档 FileNotFoundError。改为按当前激活包解析。
+    """
+    raw = os.environ.get("VRSTAFF_DOMAIN_PACK", "").strip()
+    if not raw:
+        try:
+            from app.config import settings
+
+            raw = str(settings.VRSTAFF_DOMAIN_PACK or "")
+        except Exception:  # pragma: no cover - 读不到配置时退回当前出厂包
+            raw = "packs/equipment_ops"
+    return REPO_ROOT / "packs" / Path(raw.replace("\\", "/")).name
+
+
+PACK_YAML = _active_pack_dir() / "pack.yaml"
 
 
 # ============================================================
@@ -141,6 +160,17 @@ def _conditional_notice(notice_id: str) -> str:
         if n.get("id") == notice_id:
             return n.get("text") or ""
     return ""
+
+
+def _first_conditional_notice() -> tuple[str, str, str]:
+    """包里第一条**带 keywords 的条件条款**（id, text, 第一个 keyword）。"""
+    pack = _pack()
+    for n in ((pack.get("safety") or {}).get("notices") or []):
+        keywords = n.get("keywords") or []
+        if n.get("always") or not keywords:
+            continue
+        return str(n.get("id") or ""), str(n.get("text") or ""), str(keywords[0])
+    return "", "", ""
 
 
 def _confidential() -> dict:
@@ -470,22 +500,24 @@ class TestRealLlmSmoke:
         assert hotline in answer, f"转人工文案里没有热线 {hotline}"
         _record("03_transfer_handoff", hotline=hotline)
 
-    # ---------- ④ 条件条款（工单时效） ----------
+    # ---------- ④ 条件条款（问句命中的那条） ----------
     def test_04_ticket_question_triggers_conditional_notice(self, admin_client, e2e_server):
-        """④ 问「工单时效」⇒ 必须带上包声明的**工单时效条款**。
+        """④ 问句命中某条**条件条款**的关键词 ⇒ 必须带上该条款。
 
         ⚠️ 条件条款的关键词兜底命中**问题或正文** ⇒ 问了就该出现。
+        ⚠️ 2026-12-28：原用 `ticket_timeline`（S1 旧包的条款 id）—— equipment_ops 没有该条款；
+          改为从当前包声明里挑第一条带 keywords 的条件条款（equipment_ops 是 data_check）。
         """
-        notice = _conditional_notice("ticket_timeline")
-        assert notice, "包里没有 ticket_timeline 条款 ⇒ 守卫失明"
+        notice_id, notice, keyword = _first_conditional_notice()
+        assert notice_id and keyword, "包里没有带 keywords 的条件条款 ⇒ 守卫失明"
         _events, answer = _ask(
-            admin_client, e2e_server, "工单提交后多久能响应？", _new_conversation_id(),
+            admin_client, e2e_server, f"请说明 {keyword} 相关的处置要求", _new_conversation_id(),
             case="04_conditional_notice",
         )
         assert _norm(notice) in _norm(answer), (
-            "问工单时效却没给时效条款 —— 用户拿不到承诺"
+            f"问句命中条件条款 {notice_id} 的关键词却没给该条款 —— 用户拿不到声明"
         )
-        _record("04_conditional_notice", notice_id="ticket_timeline")
+        _record("04_conditional_notice", notice_id=notice_id)
 
     # ---------- ⑤ 脱敏（断言「不出现原文」） ----------
     def test_05_sensitive_numbers_never_appear_raw(self, admin_client, e2e_server):
