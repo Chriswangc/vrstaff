@@ -275,13 +275,14 @@ def test_load_golden_set_returns_the_pack_cases():
     pack = assert_valid_pack(load_pack(str(_REPO_ROOT / "packs" / "equipment_ops")))
     cases = runner.load_golden_set(pack)
     assert isinstance(cases, list)
-    # 条数 = 包里 `meta.total`（v2 起为 16 条；精确数字由 AGENTS.md 口径守卫钉着）
+    # 条数 = 包里 `meta.total`（精确数字由 package 契约守卫与 AGENTS.md 口径守卫钉着）
     import yaml
 
     declared = yaml.safe_load(
         (_REPO_ROOT / "packs" / "equipment_ops" / "eval" / "golden.yaml").read_text(encoding="utf-8")
     )
-    assert len(cases) == declared["meta"]["total"] == 16
+    assert len(cases) == declared["meta"]["total"]
+    assert declared["meta"]["total"] > 16
     assert cases[0]["id"] == "EQ-G-001"
     # 新口径字段必须**真的在**（缺字段 ⇒ 那条断言永远不执行）
     assert "expected_notices" in cases[0]

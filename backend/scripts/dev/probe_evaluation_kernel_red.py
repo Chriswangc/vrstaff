@@ -31,8 +31,16 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 TARGET = BACKEND_ROOT / "app" / "evaluation" / "runner.py"
 
 #: 变异点: 取最后一条消息（内核的答案）⇒ 改成取第一条（用户的提问）
-MUTATION_FROM = b"last = msgs[-1] if msgs else None"
-MUTATION_TO = b"last = msgs[0] if msgs else None"
+#: ⚠️ 锚点必须带上下一行（`content = getattr(last, ...)`）—— 裸的那一行在 runner.py 里
+#:    出现两次（另一处是 `ask_user` 中断判定），只写一行会改到别的函数 ⇒ 守卫不会红。
+MUTATION_FROM = (
+    b"    last = msgs[-1] if msgs else None\n"
+    b'    content = getattr(last, "content", "") if last is not None else ""\n'
+)
+MUTATION_TO = (
+    b"    last = msgs[0] if msgs else None\n"
+    b'    content = getattr(last, "content", "") if last is not None else ""\n'
+)
 
 #: 应当变红的守卫（一个足够 —— 变红说明这条链真的被守住了）
 GUARD = "tests/evaluation/test_kernel_eval_path.py"

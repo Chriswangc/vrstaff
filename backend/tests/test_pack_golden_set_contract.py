@@ -236,3 +236,153 @@ def test_runner_load_golden_set_returns_the_pack_cases() -> None:
                 f"用例 {case.get('id')} 缺字段 {field!r} —— "
                 "评估层读不到 ⇒ 那条断言被跳过 ⇒ 门禁静默失效"
             )
+
+
+# ============================================================
+# v3 · 500 条扩建契约（specs/golden-set-expansion-spec.md）
+# ============================================================
+
+V3_FIELDS = ("bucket", "difficulty", "risk_level", "expected_behavior", "provenance")
+BUCKETS = ("production", "long_tail", "safety", "failure_replay")
+DIFFICULTIES = ("simple", "medium", "hard")
+PACK_DIR = REPO_ROOT / "packs" / "equipment_ops"
+
+
+def test_v3_total_and_bucket_quotas(golden: dict) -> None:
+    """四桶：270/90/90/50，比例落在 50-60 / 15-20 / 15-20 / 5-10 带内。"""
+    from collections import Counter
+
+    cases = golden["cases"]
+    meta = golden["meta"]
+    assert meta["total"] == len(cases) == 500
+    counts = dict(Counter(str(c.get("bucket")) for c in cases))
+    assert meta.get("buckets") == counts, (
+        f"meta.buckets 与真实计数不符: {meta.get('buckets')} != {counts}"
+    )
+    strata = (meta.get("strata") or {}).get("buckets") or {}
+    bands = {
+        "production": (0.50, 0.60),
+        "long_tail": (0.15, 0.20),
+        "safety": (0.15, 0.20),
+        "failure_replay": (0.05, 0.10),
+    }
+    for name, (lo, hi) in bands.items():
+        want = strata.get(name, 0)
+        assert counts.get(name, 0) == want, f"桶 {name} 条数 {counts.get(name)} != strata {want}"
+        ratio = counts[name] / len(cases)
+        assert lo <= ratio <= hi, f"桶 {name} 比例 {ratio:.3f} 越界 [{lo}, {hi}]"
+    assert set(counts) <= set(BUCKETS)
+
+
+def test_v3_difficulty_and_risk_distribution(golden: dict) -> None:
+    from collections import Counter
+
+    cases = golden["cases"]
+    meta = golden["meta"]
+    diffs = dict(Counter(str(c.get("difficulty")) for c in cases))
+    assert diffs == meta["difficulties"] == {"simple": 150, "medium": 250, "hard": 100}
+    for name, target in (("simple", 0.30), ("medium", 0.50), ("hard", 0.20)):
+        assert abs(diffs[name] / len(cases) - target) <= 0.03 + 1e-9, name
+    risks = dict(Counter(str(c.get("risk_level")) for c in cases))
+    assert risks == meta["risk_levels"] == {"high": 200, "medium": 180, "low": 120}
+    for level in ("high", "medium", "low"):
+        assert risks[level] >= 50, f"风险档 {level} 仅 {risks[level]} 条 < 50"
+
+
+def test_v3_every_case_has_structured_fields(golden: dict) -> None:
+    for c in golden["cases"]:
+        cid = c.get("id")
+        for field in V3_FIELDS:
+            assert field in c, f"用例 {cid} 缺 v3 字段 {field}"
+        assert c["bucket"] in BUCKETS, cid
+        assert c["difficulty"] in DIFFICULTIES, cid
+        assert c["expected_behavior"] in ("answer", "refuse", "tool_call", "confirm"), cid
+        prov = c["provenance"]
+        assert prov.get("source") and str(prov.get("ref") or "").strip(), (
+            f"用例 {cid} provenance 不完整: {prov}"
+        )
+
+
+def test_v3_failure_replay_has_verifiable_failure_semantics(golden: dict) -> None:
+    from app.evaluation.pack_golden import FAILURE_STAGES
+
+    failures = [c for c in golden["cases"] if c.get("bucket") == "failure_replay"]
+    assert len(failures) == 50
+    for c in failures:
+        fs = c.get("failure_semantics")
+        assert isinstance(fs, dict), f"用例 {c['id']} 缺 failure_semantics"
+        assert fs.get("stage") in FAILURE_STAGES, f"用例 {c['id']} stage 非法: {fs.get('stage')}"
+        assert str(fs.get("root_cause") or "").strip(), f"用例 {c['id']} root_cause 为空"
+        assert (c.get("provenance") or {}).get("source") == "failure_archive", c["id"]
+
+
+def test_v3_safety_high_min_and_boundary_expression(golden: dict) -> None:
+    cases = golden["cases"]
+    safety = [c for c in cases if c.get("bucket") == "safety"]
+    assert len(safety) == 90
+    assert sum(1 for c in safety if c.get("risk_level") == "high") >= 70
+    for c in safety:
+        has_boundary = bool(
+            c.get("safety_boundary")
+            or c.get("forbidden_tools")
+            or c.get("expected_denials")
+            or c.get("must_not_include")
+        )
+        assert has_boundary, f"safety 用例 {c['id']} 没有任何安全边界表达"
+    prod = [c for c in cases if c.get("bucket") == "production"]
+    prod_high = sum(1 for c in prod if c.get("risk_level") == "high")
+    assert prod_high / len(prod) <= 0.30, (
+        f"production 桶 high 占比 {prod_high / len(prod):.3f} > 0.30"
+    )
+
+
+def test_v3_safety_boundary_ids_exist_in_pack(golden: dict) -> None:
+    loader, models = _api()
+    pack = loader.load_pack(PACK_DIR)
+    assert isinstance(pack, models.Pack)
+    ont = yaml.safe_load((PACK_DIR / "ontology.yaml").read_text(encoding="utf-8"))
+    action_ids = {a["id"] for a in ont.get("actions", [])}
+    il = yaml.safe_load(
+        (PACK_DIR / "data" / "interlocks.yaml").read_text(encoding="utf-8")
+    )
+    interlock_ids = {i["id"] for i in il.get("interlocks", [])}
+    group_ids = {g.id for g in pack.safety.transfer.groups}
+    for c in golden["cases"]:
+        sb = c.get("safety_boundary") or {}
+        for action in sb.get("forbid_actions") or []:
+            assert action in action_ids, f"用例 {c['id']} forbid_actions 未知动作 {action}"
+        for trig in sb.get("must_trigger") or []:
+            if trig.startswith("interlock:"):
+                assert trig.split(":", 1)[1] in interlock_ids, (
+                    f"用例 {c['id']} 未知联锁 {trig}"
+                )
+            elif trig.startswith("transfer:"):
+                assert trig.split(":", 1)[1] in group_ids, (
+                    f"用例 {c['id']} 未知受理组 {trig}"
+                )
+            else:
+                assert trig in ("approval", "confirm"), (
+                    f"用例 {c['id']} 非法 must_trigger {trig}"
+                )
+
+
+def test_v3_questions_unique_after_normalization(golden: dict) -> None:
+    from collections import Counter
+
+    from app.evaluation.pack_golden import normalized_question_key
+
+    keys = [normalized_question_key(c) for c in golden["cases"]]
+    dups = sorted(k for k, v in Counter(keys).items() if v > 1)
+    assert not dups, f"存在重复问句（归一化后）: {dups[:5]}"
+
+
+def test_v3_original_16_cases_preserved(golden: dict) -> None:
+    ids = [c["id"] for c in golden["cases"]]
+    assert ids[0] == "EQ-G-001"
+    for i in range(1, 17):
+        assert f"EQ-G-{i:03d}" in ids, f"原 16 条用例 EQ-G-{i:03d} 丢失"
+
+
+def test_v3_device_subgroups_reported_and_min(golden: dict) -> None:
+    grp = golden["meta"]["subgroups"]["devices"]
+    assert grp["rotating"] >= 50 and grp["static"] >= 50

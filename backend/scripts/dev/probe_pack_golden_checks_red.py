@@ -124,7 +124,7 @@ MUTATIONS = [
         "关键词检查恒真（缺词/出现禁词都不算）",
         "app/evaluation/pack_golden.py",
         [(
-            "    lack = [w for w in must_include if w not in text]\n",
+            "    lack = [w for w in must_include if not matches_token(text, w)]\n",
             "    lack = []  # 变异: 关键词检查恒真\n",
         )],
         "test_must_include_and_must_not_include",

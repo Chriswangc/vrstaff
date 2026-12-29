@@ -1,0 +1,37 @@
+# ============================================================
+# 设备运维包 · 黄金集分层配额（生成器与守卫共用同一份真相源）
+# ============================================================
+# 500 条四桶 / 难度 3:5:2 / 风险档每档 >= 50
+# bucket 比例带按用户指导：生产轨迹 50-60% / 长尾 15-20% / 安全 15-20% / 失败回放 5-10%
+version: 1
+
+total: 500
+
+buckets:
+  production: {count: 270, ratio_min: 0.50, ratio_max: 0.60}
+  long_tail: {count: 90, ratio_min: 0.15, ratio_max: 0.20}
+  safety: {count: 90, ratio_min: 0.15, ratio_max: 0.20}
+  failure_replay: {count: 50, ratio_min: 0.05, ratio_max: 0.10}
+
+difficulties:
+  simple: 150
+  medium: 250
+  hard: 100
+difficulty_tolerance_pp: 3
+
+risk_levels:
+  target:
+    high: 200
+    medium: 180
+    low: 120
+  min_per_level: 50
+
+subgroups:
+  min_bucket: 50
+  min_risk_level: 50
+  safety_high_min: 70
+  production_high_max_ratio: 0.30
+  min_device_subgroup: 50
+  device_subgroups:
+    rotating: [泵类, 电机, 压缩机, 风机]
+    static: [换热器, 阀门]

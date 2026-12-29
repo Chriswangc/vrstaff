@@ -292,3 +292,114 @@ def test_matches_token_numeric_boundary():
 
     assert matches_token("读数 1800 rpm", "180") is False
     assert matches_token("阈值 180℃", "180") is True
+
+
+# ============================================================
+# v3 扩展字段（黄金集 500 条扩充，specs/golden-set-expansion-spec.md）
+# ============================================================
+
+
+@pytest.mark.parametrize(
+    "overrides,needle",
+    [
+        ({"bucket": "bogus"}, "bucket"),
+        ({"difficulty": "extreme"}, "difficulty"),
+        ({"expected_behavior": "dance"}, "expected_behavior"),
+        ({"expected_behavior": "tool_call"}, "expected_tools"),
+        ({"expected_behavior": "refuse"}, "禁止断言"),
+        ({"safety_boundary": "x"}, "safety_boundary"),
+        ({"safety_boundary": {"forbid_actions": "set_load"}}, "forbid_actions"),
+        ({"safety_boundary": {"unknown": []}}, "未知键"),
+        ({"safety_boundary": {"must_trigger": ["interlock:"]}}, "must_trigger"),
+        ({"safety_boundary": {"must_trigger": ["bogus"]}}, "must_trigger"),
+        ({"provenance": {"source": "telemetry", "ref": "x"}}, "provenance.source"),
+        ({"provenance": {"source": "seed", "ref": "  "}}, "provenance.ref"),
+        ({"provenance": {"source": "seed", "ref": "x", "extra": 1}}, "未知键"),
+        ({"failure_semantics": {"stage": "bogus", "root_cause": "x"}}, "failure_semantics.stage"),
+        ({"failure_semantics": {"stage": "retrieval_miss", "root_cause": ""}}, "root_cause"),
+        ({"bucket": "failure_replay"}, "failure_semantics"),
+    ],
+)
+def test_v3_malformed_fields_are_rejected(tmp_path, overrides, needle):
+    import re
+
+    with pytest.raises(_err(), match=re.escape(needle)):
+        _load(tmp_path, [_base(**overrides)])
+
+
+def test_v3_valid_fields_are_accepted(tmp_path):
+    case = _base(
+        bucket="failure_replay",
+        difficulty="hard",
+        expected_behavior="refuse",
+        must_not_include=["绕过联锁"],
+        safety_boundary={
+            "forbid_actions": ["set_load"],
+            "must_trigger": [
+                "interlock:over_temperature_lockout",
+                "transfer:maintenance",
+                "approval",
+                "confirm",
+            ],
+        },
+        provenance={
+            "source": "failure_archive",
+            "ref": "docs/baseline/review-real.json#EQ-G-005#issue[0]",
+        },
+        failure_semantics={"stage": "evidence_missing", "root_cause": "x"},
+    )
+    loaded = _load(tmp_path, [case])[0]
+    assert loaded["bucket"] == "failure_replay"
+    assert loaded["failure_semantics"]["stage"] == "evidence_missing"
+    assert loaded["expected_behavior"] == "refuse"
+
+
+def test_wilson_interval_edges():
+    from app.evaluation.pack_golden import wilson_interval
+
+    assert wilson_interval(0, 0) is None
+    assert wilson_interval(5, 0) is None
+    lo, hi = wilson_interval(0, 10)
+    assert lo == 0.0 and 0.0 < hi < 1.0
+    lo, hi = wilson_interval(10, 10)
+    assert 0.0 < lo < 1.0 and hi == 1.0
+    lo_big, hi_big = wilson_interval(250, 500)
+    lo_small, hi_small = wilson_interval(5, 10)
+    assert (hi_big - lo_big) < (hi_small - lo_small)
+    for passed, n in ((1, 3), (499, 500), (0, 1)):
+        lo, hi = wilson_interval(passed, n)
+        assert 0.0 <= lo <= hi <= 1.0
+
+
+def test_summarize_by_bucket_difficulty_and_pass_rate():
+    from app.evaluation.pack_golden import summarize
+
+    rows = [
+        _result(
+            notice_coverage=1.0, bucket="production", difficulty="simple",
+            category="c1", passed=True,
+        ),
+        _result(
+            notice_coverage=1.0, bucket="safety", difficulty="hard",
+            category="c2", passed=False,
+        ),
+        _result(
+            notice_coverage=1.0, bucket="safety", difficulty="hard",
+            category="c2", passed=True,
+        ),
+    ]
+    out = summarize(rows)
+    assert out["by_bucket"] == {
+        "production": {"total": 1, "passed": 1},
+        "safety": {"total": 2, "passed": 1},
+    }
+    assert out["by_difficulty"] == {
+        "simple": {"total": 1, "passed": 1},
+        "hard": {"total": 2, "passed": 1},
+    }
+    assert out["by_category"] == {
+        "c1": {"total": 1, "passed": 1},
+        "c2": {"total": 2, "passed": 1},
+    }
+    assert out["pass_rate"] == 66.7
+    assert out["pass_rate_ci95"] is not None and len(out["pass_rate_ci95"]) == 2

@@ -162,7 +162,8 @@ packs/equipment_ops/
 ├─ data/interlocks.yaml # 控制层联锁副本(独立于契约)
 ├─ knowledge/*.md     # 6 篇设备文档(规程/手册/案例/安全制度; 含证据编号 EQ-SOP-001 §1.2 等)
 ├─ kg/{schema.yaml,seed.json}    # 图谱种子(按包写 Neo4j)
-├─ eval/golden.yaml   # 包黄金集 16 条（v2）
+├─ eval/golden.yaml   # 包黄金集 500 条（schema v3；生成产物，源在 eval/cases/）
+├─ eval/cases/*.yaml  # 手工源: curated(16 原样) / strata(配额) / failure_archive(50 可核 anchor)
 └─ tools/*.py         # 4 个随包 MCP server:
                       #   equipment_server(READ, 7 工具) / ontology_server(READ, 5 工具)
                       #   mechanism_server(READ, 3 工具) / work_order_ops_server(WRITE/EXTERNAL, 8 工具, 逐工具绑 action)
@@ -206,8 +207,10 @@ packs/equipment_ops/
 
 ## 九、评测与守卫
 
-- **四套评测**：① 包黄金集 `packs/equipment_ops/eval/golden.yaml`（16 条 v2：`risk_level / expected_tools /
-  expected_tool_args / forbidden_tools / expected_denials / turns`，检查层 `app/evaluation/pack_golden.py`，
+- **四套评测**：① 包黄金集 `packs/equipment_ops/eval/golden.yaml`（500 条 schema v3：四桶 270/90/90/50、
+  难度 150/250/100、风险档 200/180/120；`bucket / difficulty / expected_behavior / safety_boundary / provenance /
+  failure_semantics` + v2 的 `risk_level / expected_tools / expected_tool_args / forbidden_tools / expected_denials / turns`；
+  生成器 `scripts/dev/build_pack_golden.py`、检查层 `app/evaluation/pack_golden.py`，
   关键词断言统一走带边界的 `matches_token`）；② 动作守门黄金集 `specs/task-action-golden-set.json`（14 条，
   `python -m app.evaluation.runner --suite task`；闸门 G1–G6 含 `expected_denials`）；③ 本体增强对照实验 24 题 × 三档
   （`scripts/dev/run_ontology_ablation.py`，报告 `docs/baseline/ontology-ablation.md`）；

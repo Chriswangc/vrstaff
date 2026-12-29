@@ -37,6 +37,7 @@ import argparse
 import asyncio
 import json
 import sys
+from collections import Counter
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -750,12 +751,15 @@ async def run_full_evaluation(
     use_llm_layers: bool = True,
     offset: int = 0,
     results_out: list[dict] | None = None,
+    cases: list[dict] | None = None,
 ) -> dict:
     """
     运行完整黄金评估集
 
     参数:
         limit: 只跑前 N 条（快速冒烟用）
+        cases: 预选用例子集（`run_pack_golden.py --ci-sample N` 传分层子集）。
+            ⚠️ 传了就**不再重新读盘**（避免两套过滤逻辑）；offset/limit 仍在其上叠加。
         use_llm_layers: False = **确定性档**（跳过 L3 RAGAS / L4 LLM 判定）。
             ⭐ 这一档用来在**没有真模型**的环境里证明"接线通、断言执行了"；
                内容指标（模型答得好不好）仍需真模型。
@@ -773,7 +777,7 @@ async def run_full_evaluation(
     返回:
         CI 门禁结论 {"passed": bool, "gate": {...}, "veto_reasons": [...]}
     """
-    cases = load_golden_set()
+    cases = list(cases) if cases is not None else load_golden_set()
     if offset:
         cases = cases[offset:]
     if limit:
@@ -982,6 +986,12 @@ def run_ci_gate(results_list: list[dict]) -> dict:
         "evidence_samples": pack_summary.get("evidence_samples"),
         "claimed_unexecuted_count": pack_summary.get("claimed_unexecuted_count", 0),
         "by_risk_level": pack_summary.get("by_risk_level"),
+        # ---- v3 黄金集扩充（只报不否决）----
+        "pass_rate": pack_summary.get("pass_rate"),
+        "pass_rate_ci95": pack_summary.get("pass_rate_ci95"),
+        "by_bucket": pack_summary.get("by_bucket"),
+        "by_difficulty": pack_summary.get("by_difficulty"),
+        "by_category": pack_summary.get("by_category"),
     }
 
     # 一票否决
@@ -1106,6 +1116,39 @@ def print_report(results_list: list[dict], gate: dict):
     print("=" * 60)
 
 
+def _dist(cases: list[dict], field: str) -> dict[str, int]:
+    """按某字段统计分布（只计有值的；键排序保证输出稳定）。"""
+    out: dict[str, int] = {}
+    for c in cases:
+        val = c.get(field)
+        if val:
+            out[str(val)] = out.get(str(val), 0) + 1
+    return dict(sorted(out.items()))
+
+
+def _golden_meta_for(cases: list[dict]) -> dict:
+    """读包黄金集的 `meta`；**仅当 `meta.total == len(cases)`** 才返回（否则 `{}`）。
+
+    ⚠️ 为什么要核条数：dry-run 的 `load_golden_set` 可被测试替换成 stub 夹具
+       ⇒ 文件里的 `meta` 与当前这批 cases 不是同一份，拿来对账就是自欺。
+    """
+    try:
+        import yaml
+
+        from app.evaluation.pack_golden import golden_set_path
+
+        data = yaml.safe_load(golden_set_path().read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 - 没有可用包/文件 ⇒ 不做配额对账
+        return {}
+    meta = data.get("meta") or {}
+    try:
+        if int(meta.get("total") or -1) != len(cases):
+            return {}
+    except (TypeError, ValueError):
+        return {}
+    return meta
+
+
 # ============================================================
 # CLI 入口
 # ============================================================
@@ -1158,9 +1201,41 @@ def main():
         print(f"[DryRun] 评估集共 {len(cases)} 条")
         print(f"[DryRun] 类别分布: {categories}")
         print(f"[DryRun] 难度分布: {levels}")
+        # ⭐ schema v3：四桶 / 难度 / 风险档分布（黄金集 500 条扩充）
+        print(f"[DryRun] v3 四桶分布: {_dist(cases, 'bucket')}")
+        print(f"[DryRun] v3 难度分布: {_dist(cases, 'difficulty')}")
+        print(f"[DryRun] v3 风险档分布: {_dist(cases, 'risk_level')}")
         ids = [c["id"] for c in cases]
         assert len(ids) == len(set(ids)), "存在重复的用例 ID"
         print("[DryRun] ID 唯一性检查: 通过")
+        # ⭐ 问句归一化唯一（去空白/标点；多轮拼 turns）
+        from app.evaluation.pack_golden import normalized_question_key
+
+        dup_q = sorted(
+            k for k, v in Counter(normalized_question_key(c) for c in cases).items() if v > 1
+        )
+        assert not dup_q, f"存在重复问句（归一化后）: {dup_q[:5]}"
+        print("[DryRun] 问句唯一性检查: 通过")
+        # ⭐ 配额对账（文件里带了 meta.strata 才做；stub 夹具没有 meta ⇒ 跳过）
+        meta = _golden_meta_for(cases)
+        if meta:
+            strata = meta.get("strata") or {}
+            got = {
+                "buckets": _dist(cases, "bucket"),
+                "difficulties": _dist(cases, "difficulty"),
+                "risk_levels": _dist(cases, "risk_level"),
+            }
+            for key in got:
+                want = strata.get(key) or {}
+                assert got[key] == want, (
+                    f"黄金集 {key} 与 meta.strata 不一致: 实际 {got[key]} != 目标 {want}"
+                )
+            print(
+                f"[DryRun] 配额对账: 桶/难度/风险 与 meta.strata 一致"
+                f"（total={meta.get('total')}）"
+            )
+        else:
+            print("[DryRun] 配额对账: 无 meta.strata（或条数对不上）⇒ 跳过")
         # ⭐ 新口径的覆盖面（决策 54）：没有脱敏用例 ⇒ 脱敏率的分母为 0
         #   ⇒ 门禁里那个指标恒为 None（"没有样本"），而**不是** 100%。
         _red = [c for c in cases if c.get("expected_redaction")]

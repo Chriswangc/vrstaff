@@ -147,7 +147,7 @@ jobs:
       #   真相源 = **领域包** `packs/<id>/eval/golden.yaml`（规约决策 53
       #   「评估集随包走」）—— 不是仓库级 json（那份已在 4-4a 删除）。
       #   ⚠️ `--dry-run` 只验**结构**（条数的字段齐不齐、负向用例在不在；
-      #   精确条数跟包里的 `meta.total` ⇒ 质量闭环 M3 后是 16 条）
+      #   精确条数跟包里的 `meta.total` ⇒ schema v3 扩充后是 500 条）
       #   ⇒ 它**不证明**"包里那份黄金集真的被执行器消费、断言真的执行了"
       #   ⇒ 那半截由**下面的离线档跑批**补上。
       - name: Run Golden Set dry-run (structure only)
@@ -168,6 +168,7 @@ jobs:
           JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY || 'ci-test-secret-key-must-be-32bytes' }}
         run: |
           python scripts/dev/run_pack_golden.py --mode offline \
+            --ci-sample 150 \
             --out "${{ runner.temp }}/pack-golden-offline.json"
 
       # ⭐ 质量闭环 M4 (2026-12-27): 独立评审套件**离线档**进 CI。

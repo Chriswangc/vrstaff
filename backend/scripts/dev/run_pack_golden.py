@@ -5,7 +5,7 @@
 --------
 | 模式 | LLM | 证明什么 | 产物 |
 |---|---|---|---|
-| `--mode offline`（默认） | `scripts/dev/fake_llm_server.py` 的**假 LLM** | **接线**通、断言真的执行了（整份跑完；条数跟包里的 `meta.total`） | `docs/baseline/slice1-pack-golden-offline.json` |
+| `--mode offline`（默认） | `scripts/dev/fake_llm_server.py` 的**假 LLM** | **接线**通、断言真的执行了（整份跑完；条数跟包里的 `meta.total`；`--ci-sample N` 跑确定性分层子集，产物 `meta.selection` 记规则与层配额） | `docs/baseline/slice1-pack-golden-offline.json`（提交的基线按 CI 同口径 `--ci-sample 150` 重算，`meta.selection.size == 150`；完整 500 条本地手动 `--out` 另存） |
 | `--mode real` | `backend/.env` 的**真 key** | **内容**指标（模型答得好不好） | `docs/baseline/slice1-pack-golden-real.json` |
 
 ⚠️ **边界必须写进产物**（`meta.content_concluded`）：
@@ -43,6 +43,7 @@
 ----
     cd backend
     python scripts/dev/run_pack_golden.py --mode offline
+    python scripts/dev/run_pack_golden.py --mode offline --ci-sample 150 --out /tmp/offline-150.json
     python scripts/dev/run_pack_golden.py --mode real
 """
 
@@ -104,6 +105,81 @@ REAL_CAVEATS = [
     "包图谱种子**已在**共享 Neo4j 里（2026-12-08 实测：it_support 207 节点 / 48 关系）"
     " ⇒ 图谱路**没有被本档隔离**，与生产同源；未同构的只有向量路这一条",
 ]
+
+
+#: CI 分层抽样的层序（bucket / risk 的稳定排序，不依赖 dict 插入顺序）
+BUCKET_ORDER = ("production", "long_tail", "safety", "failure_replay")
+RISK_ORDER = ("high", "medium", "low")
+
+
+def select_ci_sample(cases: list[dict], size: int) -> tuple[list[dict], dict]:
+    """CI 分层**确定性**抽样（`--ci-sample N`）。
+
+    - 层 = `(bucket, risk_level)`；层配额 = `N × 层占比`（最大余数法分配剩余名额）；
+    - 层内按 id 排序后取 `idx = floor(i * m / k)`（**不用随机数** ⇒ 同输入两次选择一致）；
+    - 子集必须覆盖 pool 里的全部 bucket / risk_level / difficulty，否则抛（不留半截覆盖）；
+    - 返回 `(子集, meta.selection)`，供产物记录 rule / strata / 覆盖集合。
+    """
+    pool = list(cases)
+    total = len(pool)
+    if total == 0:
+        raise ValueError("黄金集为空 ⇒ 无法抽样")
+    if size <= 0 or size > total:
+        raise ValueError(f"--ci-sample 取值非法: {size}（pool={total}）")
+
+    bucket_rank = {b: i for i, b in enumerate(BUCKET_ORDER)}
+    risk_rank = {r: i for i, r in enumerate(RISK_ORDER)}
+
+    def _layer(c: dict) -> tuple[str, str]:
+        return (str(c.get("bucket") or ""), str(c.get("risk_level") or ""))
+
+    layers: dict[tuple[str, str], list[dict]] = {}
+    for c in pool:
+        layers.setdefault(_layer(c), []).append(c)
+    keys = sorted(
+        layers,
+        key=lambda k: (bucket_rank.get(k[0], 99), risk_rank.get(k[1], 99), k),
+    )
+    exact = {k: size * len(layers[k]) / total for k in keys}
+    quota = {k: int(exact[k]) for k in keys}
+    remainder = size - sum(quota.values())
+    for k in sorted(keys, key=lambda k: (-(exact[k] - quota[k]), keys.index(k)))[:remainder]:
+        quota[k] += 1
+
+    selected: list[dict] = []
+    strata: dict[str, int] = {}
+    for k in keys:
+        items = sorted(layers[k], key=lambda c: str(c.get("id")))
+        k_cnt = min(quota[k], len(items))
+        if k_cnt <= 0:
+            continue
+        picks = [items[(i * len(items)) // k_cnt] for i in range(k_cnt)]
+        selected.extend(picks)
+        strata[f"{k[0] or 'unknown'}×{k[1] or 'unknown'}"] = len(picks)
+
+    def _coverage(cs: list[dict], field: str) -> set[str]:
+        return {str(c.get(field)) for c in cs if c.get(field)}
+
+    missing = {
+        field: sorted(_coverage(pool, field) - _coverage(selected, field))
+        for field in ("bucket", "risk_level", "difficulty")
+    }
+    if any(missing.values()):
+        raise ValueError(f"--ci-sample {size} 的分层子集覆盖不全: {missing}")
+
+    selected.sort(key=lambda c: str(c.get("id")))
+    selection = {
+        "kind": "ci_stratified",
+        "size": len(selected),
+        "rule": "bucket×risk 最大余数分层 + floor(i*m/k) 层内 id 均匀取样（无随机数）",
+        "strata": strata,
+        "covers": {
+            "buckets": sorted(_coverage(selected, "bucket")),
+            "risks": sorted(_coverage(selected, "risk_level")),
+            "difficulties": sorted(_coverage(selected, "difficulty")),
+        },
+    }
+    return selected, selection
 
 
 def _production_pg_dsn() -> str:
@@ -270,6 +346,7 @@ async def _run(
     real: bool,
     offset: int = 0,
     limit: int | None = None,
+    ci_sample: int | None = None,
     server: object | None = None,
 ) -> dict:
     raw_results: list[dict] = []
@@ -301,11 +378,23 @@ async def _run(
         report = import_pack_documents(pack, data_root=str(data_dir), stages=("bm25",))
         print(f"[PackGolden] 包文档导入: {report.summary()}")
 
+        selected_cases: list[dict] | None = None
+        selection: dict = {}
+        if ci_sample is not None:
+            from app.evaluation.runner import load_golden_set as _load_cases
+
+            pool = _load_cases()
+            selected_cases, selection = select_ci_sample(pool, ci_sample)
+            print(
+                f"[PackGolden] CI 分层子集: {len(selected_cases)}/{len(pool)} 条 "
+                f"strata={selection['strata']}"
+            )
         gate = await runner.run_full_evaluation(
             limit=limit,
             use_llm_layers=real,
             offset=offset,
             results_out=raw_results,
+            cases=selected_cases,
         )
         from app.agent.kernel.router import close_checkpointer
 
@@ -323,6 +412,8 @@ async def _run(
             #   算总账（**唯一**口径）。只带展示行的话，合并脚本就得自己
             #   另写一套指标算法 ⇒ 两份口径会漂。
             "raw_results": raw_results,
+            # `--ci-sample N` 启用时记录 selection（未启用 = None）
+            "selection": selection or None,
         }
     finally:
         if server is not None:
@@ -359,7 +450,19 @@ def main() -> int:
         help="从第几条开始跑（分片跑用；真模型档整批要跑很久）",
     )
     parser.add_argument("--limit", type=int, default=None, help="只跑 N 条")
+    parser.add_argument(
+        "--ci-sample",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "CI 分层**确定性**抽样：只跑 N 条子集（层=bucket×risk，"
+            "层内按 id 均匀取样，无随机数）；产物 meta.selection 记录 rule/strata"
+        ),
+    )
     args = parser.parse_args()
+    if args.ci_sample is not None and (args.offset or args.limit):
+        parser.error("--ci-sample 与 --offset/--limit 不能同时使用")
     real = args.mode == "real"
 
     tmp = tempfile.TemporaryDirectory(prefix="vrstaff_pack_golden_")
@@ -403,6 +506,7 @@ def main() -> int:
                 real=real,
                 offset=args.offset,
                 limit=args.limit,
+                ci_sample=args.ci_sample,
                 server=fake_server,
             )
         )
@@ -433,6 +537,8 @@ def main() -> int:
                 "note": "分片跑时这两个字段会记下这一片的位置；"
                 "合并整批时按**逐条 id** 核对，不靠位置",
             },
+            # ⭐ `--ci-sample N` 启用时：记录分层抽样的规则与逐层配额（未启用 = None）
+            "selection": outcome.get("selection"),
             "llm_layers_run": real,
             "deterministic_layers": ["L1 规则", "L2 关键词", "包黄金集新口径"],
             "isolated_paths": outcome.get("isolated_paths", []),

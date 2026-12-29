@@ -16,7 +16,7 @@
 - ✅ **S2** L2：契约 `packs/equipment_ops/ontology.yaml` + 规则引擎/对齐/服务/快照/AO 离线初稿导入；
   契约写接口 + 对齐复核；错误映射 422/409/503/502。
 - ✅ **S3** L3：机理 `mechanism.yaml` + 纯函数求值器 `app/knowledge/mechanism.py` + 本体语义增强
-  `ontology_link.py` + 包黄金集 16 条（`eval/golden.yaml`；v2 起带 `risk_level / expected_tools / expected_denials / turns` 可选字段）。
+  `ontology_link.py` + 包黄金集 500 条（`eval/golden.yaml`；schema v3 带 `bucket / difficulty / expected_behavior / safety_boundary / provenance / failure_semantics`，v2 已有 `risk_level / expected_tools / expected_denials / turns` 可选字段；由 `scripts/dev/build_pack_golden.py` 从 `eval/cases/{curated,strata,failure_archive}.yaml` 编译，`--check` 守字节一致）。
 - ✅ **S4** L4：`app/agent/` 重组（kernel/tools/actions/tasks/orchestration/validation）+ 中心型多智能体
   （`agents:`：主管 `ops_lead` + 诊断/检修/验收专家）+ 三处校验 + RBAC 新权限码。
 - ✅ **S5** 前端全量重构为**工业运维工作台**（单模块 IA、8 个页面 + 抽屉、design-taste 流程）；
@@ -29,15 +29,23 @@
 - ✅ **质量闭环 M1–M5 已实施**（`specs/agent-quality-loop-spec.md`，§10 是与规约的出入记录）：
   出口校验由三检扩为**六检**（证据编号核对 `evidence_check.py` + 执行声明核对，侧车 `actions/outcome_scope.py`）、
   注入端到端守卫（真实内核 + real MCP）、`llm_judge` 解析失败显式记账并否决、反馈持久化
-  （`feedback_events` + `POST/GET /api/feedback`，Alembic `0007`）、黄金集 schema v2（16 条，
-  `risk_level / expected_tools / expected_denials / turns`）、指标 `tool_recall / tool_call_accuracy /
+  （`feedback_events` + `POST/GET /api/feedback`，Alembic `0007`）、黄金集 schema v2
+  （`risk_level / expected_tools / expected_denials / turns`）、指标 `tool_recall / tool_call_accuracy /
   high_risk_interception / evidence_grounding / claimed_unexecuted`（只报不否决）、
   **独立评审套件**（`app/evaluation/review/`：评审员只读 `REVIEW_LLM_*` 永不回落执行侧密钥、
   结论只认证据落地的问题、`needs_test_case` 回流成候选用例）。每条新守卫都配了自证红探针。
+- ✅ **黄金集 500 条扩充（schema v3）已实施**（`specs/golden-set-expansion-spec.md`）：四桶
+  `production 270 / long_tail 90 / safety 90 / failure_replay 50`、难度 `150/250/100`、风险档 `200/180/120`、
+  每条带 `bucket / difficulty / expected_behavior / provenance`；`failure_replay` 50 条带可核 anchor 的
+  `failure_semantics`（golden-real 失败检查 25 + review-real 落地 issue 11 + 台账原文锚点 14，绝不编造）；
+  `eval/golden.yaml` 是 `scripts/dev/build_pack_golden.py` 的**生成产物**（源在 `eval/cases/`，`--check` 守字节）；
+  CI 跑 `run_pack_golden.py --mode offline --ci-sample 150` 分层确定性子集（产物 `meta.selection`）。
 - ⛔ **未验证的**（**skip ≠ 通过**）：
+  - 真模型档 500 条黄金集**未跑**（无 key/成本；`slice1-pack-golden-real.json` 仍是 16 条旧集口径 5/16 的基线）；
+    CI 只跑 150 条分层子集的离线档（假 LLM，接线验证、内容不作结论），完整 500 条离线档本地手动跑。
   - 真模型档 2026-12-28 已用真实端点跑过一轮（`backend/.env` 执行侧 `qwen3.5:2b-q4_K_M`、评审侧 `qwen3.5:4b`，
     `LLM_REASONING_EFFORT=none`；详见台账「真模型档回归」）：
-    真模型黄金集 **跑完**（门禁通过，composite 0.7676，5/16 通过，新指标基线在 `slice1-pack-golden-real.json`）；
+    真模型黄金集 **跑完**（16 条旧集口径；门禁通过，composite 0.7676，5/16 通过，新指标基线在 `slice1-pack-golden-real.json`）；
     独立评审 `--mode real` **跑完但门禁红**（4B 评审员 11/16 unparseable、4 禁止上线、1 通过 ⇒ 不构成内容结论）；
     本体对照**真模型档仍被端点上下文限制阻塞**（T2 24558 字符 > 端点 ~4k tokens 上限 ⇒ 400）；
     真模型 e2e 冒烟**失败**（先修了测试陈旧：`PACK_YAML` 指向已删除的 `packs/it_support` → 按 `VRSTAFF_DOMAIN_PACK` 解析；
@@ -66,6 +74,7 @@
 | 代码风格 / Commit 规范 / 测试档位怎么选 | `CONTRIBUTING.md` |
 | ⭐ DocCRM 对齐重构规约（后台式工作台 / CRM 客户经营 / 模块化后端；能力地图、模块章节、实施进度） | `specs/doccrm-alignment-refactor-spec.md` |
 | ⭐ 质量闭环规约（出口六检 / 注入守卫 / 黄金集 v2 / 独立评审套件；§8 未验证项、§10 实施出入记录） | `specs/agent-quality-loop-spec.md` |
+| ⭐ 黄金集 500 条扩充规约（四桶配额 / schema v3 / 确定性生成器 / 失败回放如实规则 / CI 分层子集） | `specs/golden-set-expansion-spec.md` |
 
 ## 项目概述
 
@@ -185,10 +194,14 @@ cd backend && python -m app.evaluation.review_runner --mode real --input <真模
     # 真模型档需 REVIEW_LLM_PROVIDER + REVIEW_LLM_API_KEY（永不回落 LLM_API_KEY）；缺 key 退出码 2、不写假数
     # 顺带产出 docs/baseline/review-candidates.yaml（候选用例，_confirmed: false ⇒ 人工确认后才进黄金集）
 
-# 包黄金集（16 条）：离线档 / 真模型档（需 key，慢 ⇒ 分片合并）
+# 包黄金集（500 条 schema v3）：离线档 / CI 分层子集 / 真模型档（需 key，慢 ⇒ 分片合并）
 cd backend && python scripts/dev/run_pack_golden.py --mode offline
-cd backend && python scripts/dev/run_pack_golden.py --mode real --offset 0 --limit 16 --out <s1.json>
+cd backend && python scripts/dev/run_pack_golden.py --mode offline --ci-sample 150 --out "$TMP/offline-150.json"
+cd backend && python scripts/dev/run_pack_golden.py --mode real --offset 0 --limit 50 --out <s1.json>
 cd backend && python scripts/dev/merge_pack_golden_slices.py --slices <s1.json> <s2.json> --out <总账.json>
+# 黄金集重编译 / 字节一致守卫（生成产物不许手改；源在 packs/equipment_ops/eval/cases/）
+cd backend && python scripts/dev/build_pack_golden.py
+cd backend && python scripts/dev/build_pack_golden.py --check
 
 # ⭐ 本体增强对照实验（24 题 × 三档；离线档可复跑，真模型档需 LLM_API_KEY，缺 key 退出码 2）
 cd backend && python scripts/dev/run_ontology_ablation.py --mode offline
@@ -267,7 +280,7 @@ cd backend && python scripts/audit_learn_docs.py && python scripts/list_learn_de
   `ontology_link.py` 本体语义增强（扩展词只进 BM25，向量仍原问题；契约不可用 ⇒ 可见降级）。
 - **L1 数据**：`data/catalog.py`（数据目录/血缘/冲突，来自包声明）+ `data/state.py`（`ops.device_state`
   带乐观并发 `updated_at`）+ `data/control.py`（联锁，独立读 `data/interlocks.yaml`）。
-- ⚠️ **四个评测口径互不混**：① 包黄金集读包内 `eval/golden.yaml`（16 条）；
+- ⚠️ **四个评测口径互不混**：① 包黄金集读包内 `eval/golden.yaml`（500 条 schema v3：四桶/难度/期望行为/安全边界/溯源/失败语义）；
   ② 动作守门读仓库级 `specs/task-action-golden-set.json`（14 条，闸门 G1–G6，G6=`expected_denials`）；
   ③ 本体增强对照实验 24 题 × T0/T1/T2（离线档=上下文门控桩，**不是模型能力结论**）；
   ④ **独立评审套件**读①的跑批产物（`python -m app.evaluation.review_runner --input …`）：

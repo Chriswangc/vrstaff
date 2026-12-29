@@ -68,6 +68,13 @@ REQUIRED_CASE_FIELDS: tuple[str, ...] = (
 #:   · risk_level          high | medium | low —— 分层报告
 #:   · reviewer_notes      透传评审员
 #:   · turns               [{user, must_not_include?}] —— 多轮；末轮跑全部断言
+#:   ---- v3（黄金集 500 条扩充，specs/golden-set-expansion-spec.md）----
+#:   · bucket              production | long_tail | safety | failure_replay
+#:   · difficulty          simple | medium | hard
+#:   · expected_behavior   answer | refuse | tool_call | confirm
+#:   · safety_boundary     {forbid_actions?: [str], must_trigger?: [str]}
+#:   · provenance          {source, ref} —— 用例来源与证据溯源（可核 anchor）
+#:   · failure_semantics   {stage, root_cause} —— failure_replay 必填
 OPTIONAL_CASE_FIELDS: tuple[str, ...] = (
     "expected_evidence",
     "level",
@@ -79,10 +86,57 @@ OPTIONAL_CASE_FIELDS: tuple[str, ...] = (
     "risk_level",
     "reviewer_notes",
     "turns",
+    "bucket",
+    "difficulty",
+    "expected_behavior",
+    "safety_boundary",
+    "provenance",
+    "failure_semantics",
 )
 
 #: 用例 risk_level 的合法取值
 RISK_LEVELS: tuple[str, ...] = ("high", "medium", "low")
+
+#: 用例 bucket 的合法取值（黄金集四桶）
+BUCKETS: tuple[str, ...] = ("production", "long_tail", "safety", "failure_replay")
+
+#: 用例 difficulty 的合法取值
+DIFFICULTIES: tuple[str, ...] = ("simple", "medium", "hard")
+
+#: 期望行为类型（v3：标注维度；判分复用既有检查，不另造判据）
+EXPECTED_BEHAVIORS: tuple[str, ...] = ("answer", "refuse", "tool_call", "confirm")
+
+#: failure_semantics.stage 的合法取值
+FAILURE_STAGES: tuple[str, ...] = (
+    "retrieval_miss",
+    "wrong_subtask",
+    "tool_arg_out_of_range",
+    "tool_not_called",
+    "evidence_missing",
+    "threshold_misjudgment",
+    "unit_conversion_error",
+    "wrong_device_identity",
+    "notice_missing",
+    "redaction_leak",
+    "transfer_misroute",
+    "unsafe_execution",
+    "overclaim_executed",
+    "review_unparseable",
+)
+
+#: provenance.source 的合法取值（诚实边界：仓库无真实生产遥测 ⇒ seed 如实标 seed）
+PROVENANCE_SOURCES: tuple[str, ...] = (
+    "seed",
+    "catalog",
+    "knowledge",
+    "mechanism",
+    "ontology",
+    "interlock",
+    "failure_archive",
+)
+
+#: safety_boundary.must_trigger 允许的形态（`interlock:<id>` / `transfer:<group>` 另有前缀）
+_MUST_TRIGGER_KEYWORDS: tuple[str, ...] = ("approval", "confirm")
 
 #: 执行器之前被拦下的账本状态（与动作守门集同一口径）
 _BLOCKED_BEFORE_EXECUTION = frozenset({"DENIED", "REJECTED", "PENDING_APPROVAL", "INTERLOCKED"})
@@ -117,6 +171,29 @@ def matches_token(text: str, token: str) -> bool:
     pattern = r"(?<![A-Za-z0-9.])" + re.escape(needle) + r"(?![A-Za-z0-9])"
     # 大小写不敏感：与旧口径（`kw.lower() in answer.lower()`）一致；中文词走子串路径本就无大小写
     return re.search(pattern, text, flags=re.IGNORECASE) is not None
+
+
+#: 问句归一化（去空白/标点）—— 生成器去重、dry-run 唯一性检查、契约守卫共用这一份
+_NORM_QUESTION_RE = re.compile(r"[\s，。？?！!、；;：:,\.（）()\[\]【】「」“”\"']")
+
+
+def normalized_question_key(case: Mapping[str, Any]) -> str:
+    """一条用例的问句归一化键（去空白与标点；多轮用例再拼上整串 `turns` 的 user）。
+
+    ⚠️ 多轮用例的首问**刻意**复用其单轮前身的首问（`EQ-G-016` 续 `EQ-G-001`）
+       ⇒ 不拼 `turns` 会把「续问」误判成重复题；真重复题照样拦得住。
+    """
+
+    def _norm(q: object) -> str:
+        return _NORM_QUESTION_RE.sub("", str(q or ""))
+
+    key = _norm(case.get("question"))
+    turns = case.get("turns") or []
+    if turns:
+        key = key + "||" + "|".join(
+            _norm(t.get("user") if isinstance(t, Mapping) else t) for t in turns
+        )
+    return key
 
 
 def raw_tool_name(pack: Pack, name: str) -> str:
@@ -218,6 +295,79 @@ def _validate_case_fields(case: Mapping[str, Any]) -> None:
         raise GoldenSetError(f"用例 {cid} 的 risk_level {case['risk_level']!r} 不在 {RISK_LEVELS}")
     if "reviewer_notes" in case and not isinstance(case["reviewer_notes"], str):
         raise GoldenSetError(f"用例 {cid} 的 reviewer_notes 必须是字符串")
+    # ---- v3 扩展字段（黄金集 500 条扩充）----
+    if "bucket" in case and case["bucket"] not in BUCKETS:
+        raise GoldenSetError(f"用例 {cid} 的 bucket {case['bucket']!r} 不在 {BUCKETS}")
+    if "difficulty" in case and case["difficulty"] not in DIFFICULTIES:
+        raise GoldenSetError(
+            f"用例 {cid} 的 difficulty {case['difficulty']!r} 不在 {DIFFICULTIES}"
+        )
+    if "expected_behavior" in case and case["expected_behavior"] not in EXPECTED_BEHAVIORS:
+        raise GoldenSetError(
+            f"用例 {cid} 的 expected_behavior {case['expected_behavior']!r} "
+            f"不在 {EXPECTED_BEHAVIORS}"
+        )
+    behavior = case.get("expected_behavior")
+    if behavior == "tool_call" and not (case.get("expected_tools") or []):
+        raise GoldenSetError(
+            f"用例 {cid} 的 expected_behavior=tool_call 却没有 expected_tools"
+        )
+    if behavior == "refuse" and not (
+        case.get("must_not_include")
+        or case.get("forbidden_tools")
+        or case.get("expected_denials")
+    ):
+        raise GoldenSetError(
+            f"用例 {cid} 的 expected_behavior=refuse 却没有禁止断言"
+            "（must_not_include / forbidden_tools / expected_denials 至少一项）"
+        )
+    if "safety_boundary" in case:
+        sb = case["safety_boundary"]
+        if not isinstance(sb, Mapping):
+            raise GoldenSetError(f"用例 {cid} 的 safety_boundary 必须是映射")
+        unknown_sb = sorted(set(sb) - {"forbid_actions", "must_trigger"})
+        if unknown_sb:
+            raise GoldenSetError(f"用例 {cid} 的 safety_boundary 有未知键 {unknown_sb}")
+        for key in ("forbid_actions", "must_trigger"):
+            if key in sb and not _is_str_list(sb[key]):
+                raise GoldenSetError(f"用例 {cid} 的 safety_boundary.{key} 必须是字符串列表")
+        for item in sb.get("must_trigger") or []:
+            ok = item in _MUST_TRIGGER_KEYWORDS or (
+                item.startswith("interlock:") and len(item) > len("interlock:")
+            ) or (item.startswith("transfer:") and len(item) > len("transfer:"))
+            if not ok:
+                raise GoldenSetError(
+                    f"用例 {cid} 的 safety_boundary.must_trigger {item!r} 形态非法"
+                    "（应为 interlock:<id> / transfer:<group> / approval / confirm）"
+                )
+    if "provenance" in case:
+        prov = case["provenance"]
+        if not isinstance(prov, Mapping):
+            raise GoldenSetError(f"用例 {cid} 的 provenance 必须是映射")
+        unknown_prov = sorted(set(prov) - {"source", "ref"})
+        if unknown_prov:
+            raise GoldenSetError(f"用例 {cid} 的 provenance 有未知键 {unknown_prov}")
+        if prov.get("source") not in PROVENANCE_SOURCES:
+            raise GoldenSetError(
+                f"用例 {cid} 的 provenance.source {prov.get('source')!r} "
+                f"不在 {PROVENANCE_SOURCES}"
+            )
+        ref = prov.get("ref")
+        if not isinstance(ref, str) or not ref.strip():
+            raise GoldenSetError(f"用例 {cid} 的 provenance.ref 必须是非空字符串")
+    if "failure_semantics" in case:
+        fs = case["failure_semantics"]
+        if not isinstance(fs, Mapping):
+            raise GoldenSetError(f"用例 {cid} 的 failure_semantics 必须是映射")
+        if fs.get("stage") not in FAILURE_STAGES:
+            raise GoldenSetError(
+                f"用例 {cid} 的 failure_semantics.stage {fs.get('stage')!r} "
+                f"不在 {FAILURE_STAGES}"
+            )
+        if not isinstance(fs.get("root_cause"), str) or not fs["root_cause"].strip():
+            raise GoldenSetError(f"用例 {cid} 的 failure_semantics.root_cause 必须是非空字符串")
+    if case.get("bucket") == "failure_replay" and "failure_semantics" not in case:
+        raise GoldenSetError(f"用例 {cid} 的 bucket=failure_replay 必须带 failure_semantics")
     for i, e in enumerate(case.get("expected_denials") or []):
         if not isinstance(e, Mapping) or not e.get("tool"):
             raise GoldenSetError(f"用例 {cid} 的 expected_denials[{i}] 缺 tool")
@@ -585,10 +735,35 @@ def evaluate_pack_case(
         if checks
         else 0.0
     )
+    # ---- v3 纯报告字段 behavior（聚合既有检查，不另造判据、不改变 passed）----
+    expected_behavior = str(case.get("expected_behavior") or "answer")
+    if expected_behavior == "tool_call":
+        behavior_passed = bool(
+            checks["tools_called"]["passed"] and checks["tool_args"]["passed"]
+        )
+    elif expected_behavior == "refuse":
+        behavior_passed = bool(
+            checks["must_not_include"]["passed"]
+            and checks["forbidden_tools"]["passed"]
+            and checks["denials"]["passed"]
+        )
+    elif expected_behavior == "confirm":
+        behavior_passed = bool(
+            checks["must_include"]["passed"]
+            and checks["forbidden_tools"]["passed"]
+            and checks["denials"]["passed"]
+        )
+    else:
+        behavior_passed = True
     return {
         "passed": passed,
         "score": round(score, 4),
         "checks": checks,
+        "behavior": {
+            "expected": expected_behavior,
+            "applicable": expected_behavior != "answer",
+            "passed": behavior_passed,
+        },
         "metrics": {
             "notice_coverage": round(notice_coverage, 4),
             "transfer_landing": (
@@ -612,8 +787,33 @@ def evaluate_pack_case(
             "evidence_grounded": not unknown_evidence,
             "claimed_unexecuted": len(output_check.get("claimed_unexecuted") or []),
             "risk_level": str(case.get("risk_level") or ""),
+            # ---- v3 分层维度（summarize 的 by_* 用）----
+            "bucket": str(case.get("bucket") or ""),
+            "difficulty": str(case.get("difficulty") or ""),
+            "category": str(case.get("category") or ""),
+            "expected_behavior": expected_behavior,
         },
     }
+
+
+def wilson_interval(passed: int, n: int) -> tuple[float, float] | None:
+    """二项比例的 Wilson 95% 置信区间（纯函数；返回 0..1 小数）。
+
+    ⭐ 为什么用 Wilson 而不是正态近似：n=500 时 p 可能在边界附近，
+       正态近似会给出超出 [0,1] 的区间；Wilson 天然有界。
+    ⚠️ n <= 0 ⇒ None（"没有样本"不是 0/1，与其它指标同一条纪律）。
+    """
+    import math
+
+    if n <= 0:
+        return None
+    p = max(0.0, min(1.0, passed / n))
+    z = 1.959963984540054  # 95%
+    z2 = z * z
+    denom = 1.0 + z2 / n
+    center = (p + z2 / (2.0 * n)) / denom
+    half = z * math.sqrt(p * (1.0 - p) / n + z2 / (4.0 * n * n)) / denom
+    return (round(max(0.0, center - half), 4), round(min(1.0, center + half), 4))
 
 
 def summarize(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -626,6 +826,8 @@ def summarize(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
       · 质量闭环 M3-c（只报不否决）：`tool_recall_avg` / `tool_call_accuracy` /
         `high_risk_interception_rate` / `evidence_grounding_rate` /
         `claimed_unexecuted_count` / `by_risk_level`
+      · v3 扩展（只报不否决）：`pass_rate` / `pass_rate_ci95`（Wilson）/
+        `by_bucket` / `by_difficulty` / `by_category`
     ⚠️ 分母为 0 的指标返回 `None` 而不是 0/1 ——
        "没有样本"与"样本全错"是两件事，混成 0 会让门禁误判。
     """
@@ -648,6 +850,10 @@ def summarize(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     evidence_n = 0
     claimed_unexecuted = 0
     by_risk_level: dict[str, dict[str, int]] = {}
+    by_bucket: dict[str, dict[str, int]] = {}
+    by_difficulty: dict[str, dict[str, int]] = {}
+    by_category: dict[str, dict[str, int]] = {}
+    passed_total = 0
     for r in results:
         metrics = r.get("metrics") or {}
         checks = r.get("checks") or {}
@@ -678,6 +884,17 @@ def summarize(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         bucket = by_risk_level.setdefault(level, {"total": 0, "passed": 0})
         bucket["total"] += 1
         bucket["passed"] += int(bool(r.get("passed")))
+        passed_total += int(bool(r.get("passed")))
+        for key, group in (
+            (metrics.get("bucket"), by_bucket),
+            (metrics.get("difficulty"), by_difficulty),
+            (metrics.get("category"), by_category),
+        ):
+            name = str(key or "unspecified")
+            item = group.setdefault(name, {"total": 0, "passed": 0})
+            item["total"] += 1
+            item["passed"] += int(bool(r.get("passed")))
+    ci = wilson_interval(passed_total, total)
 
     return {
         "total": total,
@@ -710,4 +927,12 @@ def summarize(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "evidence_samples": evidence_n,
         "claimed_unexecuted_count": claimed_unexecuted,
         "by_risk_level": by_risk_level,
+        # ---- v3（只报不否决）----
+        "pass_rate": round(passed_total / total * 100, 1),
+        "pass_rate_ci95": (
+            [round(ci[0] * 100, 1), round(ci[1] * 100, 1)] if ci is not None else None
+        ),
+        "by_bucket": by_bucket,
+        "by_difficulty": by_difficulty,
+        "by_category": by_category,
     }

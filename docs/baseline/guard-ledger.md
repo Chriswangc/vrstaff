@@ -407,3 +407,25 @@ CI 新增：`test-backend` 的「Independent review suite (offline wiring, no re
 评审产物 ⇒ 候选用例 YAML（`app/evaluation/review/candidates.py`）：字段名与黄金集一致（人采纳时不用改）、
 每条带 `_source_case_id` / `_confirmed: false` 溯源、**绝不**自动写进 `packs/*/eval/golden.yaml`
 （探针第 7 条变异「候选用例直接写进黄金集」已自证红）。⇒ 探针 `probe_review_grounding_red.py` 变更为 **7 条变异**。
+
+## 7. 黄金集 16 → 500 条（schema v3，2026-12-28）新增 / 改写的守卫
+
+规约 `specs/golden-set-expansion-spec.md`。四桶 270/90/90/50、难度 150/250/100、风险 200/180/120，
+生成器 `backend/scripts/dev/build_pack_golden.py` 编译 `eval/cases/{curated,strata,failure_archive}.yaml`
+⇒ `eval/golden.yaml`。**新守卫一律配探针自证红（退出码 4 = 假红 = 失败）**。
+
+| 守卫 / 探针 | 钉住的性质 | 自证红 |
+|---|---|---|
+| `tests/evaluation/test_pack_golden_expansion_guard.py`（G1/G2/G4） | G1 生成物**字节一致**（`--check` 子进程）+ 两次 `--out` 字节一致（确定性）；G2 失败回放 50 条 `provenance.ref` 锚点在目标 artifact / 文档里**真的存在**（含反向自检：编造锚点必须红）；G4 `select_ci_sample` 确定性与 4 桶 / 3 难度 / 3 风险覆盖 + 非法 N 拒绝 | `probe_golden_expansion_red.py` **10/10 红，rc=0** |
+| `tests/test_pack_golden_set_contract.py` v3 段（G3 归并） | 500 条 / 桶比例带 / 难度 ±3pp / 每档风险 ≥50 / `safety` high ≥70 / `production` high ≤30% / 设备子群 ≥50 / 每条有 6 个结构化字段 / `failure_replay` 全带 `failure_semantics` / `safety_boundary` id 在包内存在 / 问句归一化唯一 / 原 16 条 id 与断言语义保留 | 同上探针变异 ②③④⑦⑧⑨⑩ |
+| `tests/evaluation/test_pack_golden_schema.py` v3 参数化 | 新字段闭合枚举校验（`bucket` 越界、`tool_call` 缺 `expected_tools`、`failure_replay` 缺 `failure_semantics`、`refuse` 无禁止断言、`safety_boundary` / `provenance` 形状）/ `wilson_interval` 边界 / `summarize` 的 `by_bucket` / `by_difficulty` / `pass_rate` | `probe_golden_schema_red.py` rc=0（3/3） |
+| `tests/test_equipment_golden_set.py`（追加） | `behavior` 是**纯报告**（不参与 passed / score） | —（既有守卫追加用例） |
+| `run_pack_golden.py --ci-sample`（CI 口径） | 层 = `bucket×risk` 最大余数 + 层内 `floor(i*m/k)`，无随机数；产物 `meta.selection` 记录 rule / strata / covers；CI 步骤 `--ci-sample 150` | `probe_ci_eval_caliber_red.py` rc=0（8/8） |
+| 既有探针重跑 | `probe_pack_golden_checks_red.py` rc=0（8/8，变异 ⑥ 锚点随 `matches_token` 改写重定）、`probe_slice4_eval_truth_red.py` rc=0（16/16）、`probe_merge_pack_golden_slices_red.py` rc=0（4/4）、`probe_slice4_docs_red.py` rc=0（15/15） | — |
+
+硬编码 16 清理：`test_evaluation_runner.py:284` / `test_runner_extra.py:195` 改断言 `== meta.total`；
+`ObservabilityPage.tsx` `GOLDEN_SNAPSHOT` total `'16'` → `'500'`（`test_observability_snapshot_truth.py` 对账）。
+`ci_timeout_budget.py check` ✅（命令只加 `--ci-sample 150`，步骤预算未变）。
+
+**仍未验证**：真模型 500 条内容结论（无 key / 成本）；离线产物（`slice1-pack-golden-offline.json`，按 CI 同口径
+`--ci-sample 150` 重算，`meta.selection` 写明抽样）只证明接线；完整 500 条离线档本地手动实跑结果见台账。

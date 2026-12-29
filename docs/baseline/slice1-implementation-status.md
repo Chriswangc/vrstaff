@@ -5577,3 +5577,66 @@ EQ-G-012 没调 `get_equipment` 只调了 `knowledge_search` ⇒ `tools_called` 
   （chat 流式 400 → 熔断 LLMCircuitOpen）⇒ 需要更长上下文模型后才能作为验收证据。
 - 独立评审真模型档**门禁红**：4B 评审员结构化输出不可靠 ⇒ 换更强（且更长上下文）评审模型前，不构成内容结论。
 - 本轮真模型档跑批仍走**词法路**（脚本主动关向量路）⇒ 与生产不同构。
+
+---
+
+## 黄金集 16 → 500 条（schema v3，2026-12-28）— 四桶配额 / 确定性编译器 / CI 分层子集
+
+规约 `specs/golden-set-expansion-spec.md`。**只扩答案黄金集**；`specs/task-action-golden-set.json`（14 条动作守门）、
+`judgment_bench` 48 条、本体对照 24 题、`ask_user` 中断轮口径、CI 一票否决项清单**全部未动**。
+
+### 做了什么
+
+- **schema v3**（`app/evaluation/pack_golden.py`）：`OPTIONAL_CASE_FIELDS` 追加 6 个闭合字段
+  `bucket / difficulty / expected_behavior / safety_boundary / provenance / failure_semantics` + 校验
+  （`tool_call` 必带 `expected_tools`、`refuse` 必带禁止断言、`failure_replay` 必带 `failure_semantics` 等）；
+  `normalized_question_key`（多轮拼 `turns` 避免误判重复）；`evaluate_pack_case.behavior`（**纯报告**，不改 passed/score）；
+  `wilson_interval` + `summarize` 的 `pass_rate / pass_rate_ci95 / by_bucket / by_difficulty / by_category`；
+  `run_ci_gate` 透传（只报不否决）。
+- **源与生成器**：`packs/equipment_ops/eval/cases/{curated,strata,failure_archive}.yaml` +
+  `backend/scripts/dev/build_pack_golden.py`（`--out` / `--check` 字节一致）⇒ `eval/golden.yaml` **500 条**
+  （原 16 条 id 与断言语义保留并置顶，`cases[0].id == EQ-G-001`）。
+- **配额实况**：四桶 270/90/90/50；难度 150/250/100；风险 200/180/120；设备子群 rotating 245 / static 105
+  （`by_category`：泵类 128 / 换热器 69 / 风机 48 / 压缩机 45 / 阀门 36 / 电机 24 —— 夹具只有 1 台电机，不凑数）。
+- **失败回放 50 条**（`EQ-F-001..050`）全部锚定可核真实记录：golden-real 失败检查 25 + review-real 落地 issue 11 +
+  台账文档事故锚点 14（`provenance.ref` 逐条由守卫核存在；不编造）。
+- **CI / 跑批**：`run_pack_golden.py --ci-sample 150`（层 = `bucket×risk` 最大余数 + 层内 `floor(i*m/k)`，无随机数）
+  ⇒ 产物 `meta.selection = {kind: ci_stratified, size: 150, rule, strata(12 层), covers}`；
+  `runner.run_full_evaluation(cases=)` 预选子集参数；`runner --dry-run` 打印分布 + 配额对账 + 问句去重断言；
+  `.github/workflows/ci.yml` 离线跑批步骤命令追加 `--ci-sample 150`。
+- **守卫 / 探针**：`tests/evaluation/test_pack_golden_expansion_guard.py`（G1 字节一致 + 确定性、G2 锚点可核 + 反向自检、
+  G4 抽样确定性与覆盖）、`test_pack_golden_set_contract.py` v3 段（配额/字段/去重/边界 id/原 16 条保留）、
+  `test_pack_golden_schema.py` v3 参数化、`test_equipment_golden_set.py` behavior 纯报告；
+  新探针 `probe_golden_expansion_red.py`（10 条变异）；硬编码 16 清理（`test_evaluation_runner.py:284` /
+  `test_runner_extra.py:195` 改断言 `== meta.total`；`ObservabilityPage.tsx` `GOLDEN_SNAPSHOT` total → `'500'`）；
+  `AGENTS.md` / `docs/architecture.md` / `docs/baseline/guard-ledger.md` §7 同步。
+
+### 实跑证据（2026-12-28）
+
+| 项 | 结果 |
+|---|---|
+| `build_pack_golden.py --check` | rc=0（500 条；桶 270/90/90/50、难度 150/250/100、风险 200/180/120） |
+| 黄金集 / schema / 契约 / expansion guard | **83 passed**（4 个文件，另跑 `tests/evaluation/` 全目录等共 **430 passed**） |
+| runner / 文档 / snapshot / CI 口径 / eval truth | 含在上面 430 passed 里 |
+| `probe_golden_expansion_red.py` | **10/10 红，rc=0** |
+| 旧探针重跑 | `probe_golden_schema_red.py` 3/3、`probe_ci_eval_caliber_red.py` 8/8、`probe_slice4_eval_truth_red.py` 16/16、`probe_pack_golden_checks_red.py` 8/8、`probe_merge_pack_golden_slices_red.py` 4/4、`probe_slice4_docs_red.py` 15/15、`probe_review_grounding_red.py` 7/7、`probe_evaluation_kernel_red.py` rc=0（全部 rc=0） |
+| `runner --dry-run` | rc=0，打印四桶/难度/风险分布 + 配额对账「与 meta.strata 一致（total=500）」+ 问句去重断言 |
+| 离线 150 分层子集 | rc=0，门禁通过 `True` / 否决项 `[]`，`meta.cases == 150`，`meta.selection.size == 150`（桶 81/27/27/15、风险 60/54/36、难度 47/71/32）；`review_runner --mode offline --input` rc=0（**只验接线**） |
+| 完整离线 500 条（本地手动，`--out /tmp/offline-500b.json`） | rc=0，门禁通过 `True` / 否决项 `[]`，**500/500 全部执行**；composite 0.5847、关键词覆盖 17.0%、证据落地 99.8%、脱敏 100%、pass_rate 5.0%（Wilson 95% [3.4, 7.3]）—— 假 LLM 回声口径，**不是内容结论** |
+| `ci_timeout_budget.py check` | rc=0 |
+| `cd frontend && npx vitest run` | **838 passed**（108 文件） |
+
+### 未验证 / 边界（skip ≠ 通过）
+
+- **真模型 500 条未跑**（无 key / 成本）⇒ 真模型内容结论、真模型下的新指标基线全部**未验证**；
+  `review_runner --mode real` 在 500 条上的评审判力同样**未验证**。
+- 离线档是假 LLM（回声）口径 ⇒ pass_rate 5.0% 没有内容参考价值，只证明 500 条断言真的执行了、接线通。
+- 完整 500 条离线档**首次**实跑有 1 条（EQ-P-112）遇到 PG 瞬时 `DeadlockDetected`（执行失败未计入分母 ⇒ 499）；
+  复跑 500/500 全部执行、门禁通过。⇒ 该条是环境瞬时问题，不是用例缺陷。
+- 提交的 `docs/baseline/slice1-pack-golden-offline.json` 按 CI 同口径 `--ci-sample 150` 重算（2.5MB，
+  `meta.selection.size == 150`）；完整 500 条离线产物 8.4MB 不进 git（本地手动 `--out` 另存）。
+- `ruff check app/ tests/ scripts/`：本次改动/新增文件**全清净**；仓库仍有 133 条存量错误（不在本次改动文件里）。
+  `mypy --no-warn-unused-ignores`：剩 4 条存量错误（`app/agent/validation/action_gate.py` / `app/agent/kernel/graph.py`，均未改动）。
+- 顺带修了两个旧探针锚点：`probe_pack_golden_checks_red.py` ⑥（`matches_token` 上边界改写后锚点重定）；
+  `probe_evaluation_kernel_red.py`（裸行锚点在 runner.py 命中两处，之前改到 `ask_user` 中断判定 ⇒ 守卫不红；
+  锚点带上下一行后 rc=0）。

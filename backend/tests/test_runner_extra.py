@@ -192,7 +192,8 @@ def test_load_golden_set():
     declared = yaml.safe_load(
         (repo_root / "packs" / "equipment_ops" / "eval" / "golden.yaml").read_text(encoding="utf-8")
     )
-    assert len(out) == declared["meta"]["total"] == 16
+    assert len(out) == declared["meta"]["total"]
+    assert declared["meta"]["total"] > 16
     assert out[0]["id"] == "EQ-G-001"
 
 

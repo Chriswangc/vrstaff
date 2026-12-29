@@ -349,7 +349,7 @@ export const GOLDEN_SNAPSHOT = {
   metrics: [
     // ⭐ `key` 是**稳定语义键** —— 断言靠它定位, 不靠中文文案
     //   (AGENTS.md: 不写死业务文案)。改 label 不会让守卫假红。
-    { key: 'total', label: '用例总数', value: '16' },
+    { key: 'total', label: '用例总数', value: '500' },
     { key: 'threshold', label: '意图门禁', value: '≥95% (只算非对抗档)' },
   ],
   cases: [
